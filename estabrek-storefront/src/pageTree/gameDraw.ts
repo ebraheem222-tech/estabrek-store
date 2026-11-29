@@ -35,15 +35,16 @@ export function lookCanvas(look: GameLook, w: number, h: number, fill: string, f
     if (fit > c.width * 0.96) { size *= (c.width * 0.96) / fit; x.font = `${look.kind === "emoji" ? 400 : 700} ${size}px ${look.kind === "emoji" ? EMOJI_FONT : font}`; }
     x.fillText(text, c.width / 2, c.height / 2 + size * 0.04);
   } else if (look.kind === "image" && look.src) {
-    box();
+    // A frame's picture sits inside its box (nothing round it); any other covers it (a box in its colour till then).
+    const inside = look.fit === "contain";
+    if (!inside) box();
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
-      // Covering its box, as a picture on the page does.
-      const r = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight);
+      const r = (inside ? Math.min : Math.max)(c.width / img.naturalWidth, c.height / img.naturalHeight);
       const iw = img.naturalWidth * r, ih = img.naturalHeight * r;
       x.clearRect(0, 0, c.width, c.height);
-      try { x.drawImage(img, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { box(); }
+      try { x.drawImage(img, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { if (!inside) box(); }
     };
     img.src = look.src;
   } else if (look.poly && look.poly.length >= 3) {

@@ -32,9 +32,13 @@
  *  - G4b: real 3D physics (gamePhysics3d.ts) when the game asks for it and is given Rapier's 3D build: its rigid
  *    things and walkers are that world's (their height and turn read back); a walker goes across the ground as the
  *    arrows say and jumps on Space; a thing that tips over has its rules; things meet only when their heights meet.
+ *  - M1: a thing's actions (its key pressed or its button tapped, its wait over: its move, its pictures for a while,
+ *    its rules); a pose shown for a while (a life lost shows the player's hurt pictures); a dash the way it faces;
+ *    a copy made in front of a thing, going its way; the state each body's pictures show and since when; a second
+ *    player on W A S D, the camera between the two, and those that chase going after the nearer.
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
-import { GAME_LIMITS, isWho, type GameAct, type GameRule, type GameSpec, type GameThing, type GameTileKind } from "./gameSpec";
+import { GAME_LIMITS, hasState, isWho, type GameAct, type GameAction, type GameRule, type GameSpec, type GameThing, type GameTileKind } from "./gameSpec";
 import { findPath, mazeOf, onTrack, rayBox, rayCells, trackOf, type Track } from "./gameWorld";
 import { noteFreq } from "./gameSound";
 import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d, physStep3d, physWorld3d, type Phys3, type Rapier3 } from "./gamePhysics3d";
@@ -86,6 +90,15 @@ export type Body = {
   shotAt: number;
   flying: boolean;
   slow: number;
+  /** M1: a state shown for a while (an action's, hurt) and until when; the state its pictures show now and since
+   *  when; the way it last went (seen from above, its facing); a dash until when; when each action can be done again. */
+  pose: string;
+  poseUntil: number;
+  shown: string;
+  shownAt: number;
+  dx: number; dy: number;
+  dashUntil: number;
+  cool: Record<string, number>;
 };
 export type GameInput = {
   left: boolean; right: boolean; up: boolean; down: boolean;
@@ -98,8 +111,24 @@ export type GameInput = {
   pointerDown: boolean;
   /** Taps since the last step, in the world's units. */
   taps: Array<{ x: number; y: number }>;
+  /** M1: the second player's keys held (W A S D). */
+  p2?: { left: boolean; right: boolean; up: boolean; down: boolean };
 };
 export const NO_INPUT: GameInput = { left: false, right: false, up: false, down: false, pressed: [], pointer: null, pointerDown: false, taps: [] };
+/** A key held or let go (its name, gameSpec.ts keyName): the arrows and Space for the first player, W A S D for a second (M1). */
+export function holdKey(i: GameInput, k: string, on: boolean, two = false) {
+  if (k === "ArrowLeft") i.left = on;
+  else if (k === "ArrowRight") i.right = on;
+  else if (k === "ArrowUp") { i.up = on; i.jumpHeld = on; }
+  else if (k === "ArrowDown") i.down = on;
+  else if (k === "Space") i.jumpHeld = on;
+  if (!two) return;
+  const p = (i.p2 ??= { left: false, right: false, up: false, down: false });
+  if (k === "A") p.left = on;
+  else if (k === "D") p.right = on;
+  else if (k === "W") p.up = on;
+  else if (k === "S") p.down = on;
+}
 
 export type Effect =
   | { kind: "sound"; sound: string; x?: number }
@@ -165,12 +194,17 @@ function random(s: GameState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
+/** A body as it begins. */
+function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, vy: number, born: number): Body {
+  return {
+    n, of: thing.id, thing, x, y, w: thing.w, h: thing.h, vx, vy, rot: 0, born, grounded: false, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false,
+    mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
+    pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
+  };
+}
 function make(s: GameState, thing: GameThing, x: number, y: number, vx: number, vy: number): Body | null {
   if (s.bodies.filter((b) => !b.dead).length >= GAME_LIMITS.alive) return null;
-  const b: Body = {
-    n: s.next++, of: thing.id, thing, x, y, w: thing.w, h: thing.h, vx, vy, rot: 0, born: s.t, grounded: false, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false,
-    mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
-  };
+  const b = bodyOf(s.next++, thing, x, y, vx, vy, s.t);
   s.bodies.push(b);
   if (s.phys) physAdd(s.phys, b);
   if (s.phys3) physAdd3d(s.phys3, b);
@@ -312,8 +346,48 @@ function spot(s: GameState, at: string, w: number, h: number, ctx: Ctx): [number
     case "floorLeft": return [X - w / 2, s.spec.wh - h / 2];
     case "self": return ctx.self ? [ctx.self.x, ctx.self.y] : [X + W / 2, Y + H / 2];
     case "other": return ctx.other ? [ctx.other.x, ctx.other.y] : [X + W / 2, Y + H / 2];
+    case "front": {
+      // Just in front of the first, the way it faces.
+      const b = ctx.self;
+      if (!b) return [X + W / 2, Y + H / 2];
+      const [fx, fy] = facing(s, b);
+      return [b.x + fx * (b.w / 2 + w / 2 + 2), b.y + fy * (b.h / 2 + h / 2 + 2)];
+    }
     default: return [X + W / 2, Y + H / 2];
   }
+}
+
+/** The way a thing faces (M1): along the ground in a world seen from the side, a car its heading, else the way it last went. */
+function facing(s: GameState, b: Body): [number, number] {
+  const c = b.thing.control;
+  if (c === "car") return [Math.sin(b.rot), -Math.cos(b.rot)];
+  if (c === "platform" || c === "leftRight" || (b.thing.body === "dynamic" && s.spec.gravity * b.thing.gravity > 0)) return [b.face, 0];
+  return [b.dx, b.dy];
+}
+/** A dash the way it faces (M1): its speed for a moment, while its controls and gravity let it go. */
+function dash(s: GameState, b: Body, power: number) {
+  const [fx, fy] = facing(s, b), sp = power || Math.max(300, b.thing.speed * 2.5);
+  if (!physSpeed3d(s.phys3, b, fx * sp, fy * sp)) physSpeed(s.phys, b, fx * sp, fy * sp);
+  b.dashUntil = s.t + 0.18;
+  s.effects.push({ kind: "sound", sound: "whoosh", x: b.x });
+}
+/** A jump by an action (M1): from the ground (or a moment after leaving it), as strong as given or the thing's own. */
+function jumpNow(s: GameState, b: Body, power: number) {
+  // A walker in real 3D jumps in its world's step.
+  if (s.phys3?.bodies.has(b.n)) { b.jumpAt = s.t; return; }
+  if (!b.grounded && b.air > 0.1) return;
+  physSpeed(s.phys, b, b.vx, -(power || b.thing.jump));
+  // Not cut short when no jump key is held.
+  b.grounded = false; b.air = 1; b.jumpAt = -9; b.cut = true;
+  s.effects.push({ kind: "sound", sound: "jump", x: b.x });
+}
+/** An action done (M1): its wait begun, its move, its pictures for a while, and its rules. */
+function doAction(s: GameState, b: Body, a: GameAction) {
+  b.cool[a.name] = s.t + a.cooldown;
+  if (a.move === "jump") jumpNow(s, b, a.power);
+  else if (a.move === "dash") dash(s, b, a.power);
+  if (a.pose > 0) { b.pose = a.name; b.poseUntil = s.t + a.pose; }
+  run(s, (w) => w.on === "action" && w.name === a.name && isWho(w.who, { id: b.of, tags: b.thing.tags }), { self: b });
 }
 
 /** The camera moves toward what it follows (the player when the world is bigger and it names nothing), kept inside the world. */
@@ -321,10 +395,14 @@ function camera(s: GameState, ease: number) {
   const { spec } = s;
   if (spec.ww <= spec.w && spec.wh <= spec.h) { s.cx = 0; s.cy = 0; return; }
   const follow = spec.camera.follow;
-  const target = follow ? s.bodies.find((b) => !b.dead && isWho(follow, { id: b.of, tags: b.thing.tags })) : s.bodies.find((b) => !b.dead && b.thing.control !== "none");
+  const players = follow ? [] : s.bodies.filter((b) => !b.dead && b.thing.control !== "none");
+  const target = follow ? s.bodies.find((b) => !b.dead && isWho(follow, { id: b.of, tags: b.thing.tags })) : players[0];
   if (!target) return;
+  // Two players: between them.
+  const two = players.find((b) => b.thing.player !== target.thing.player);
+  const px = two ? (target.x + two.x) / 2 : target.x, py = two ? (target.y + two.y) / 2 : target.y;
   const clamp = (v: number, hi: number) => Math.max(0, Math.min(hi, v));
-  const tx = clamp(target.x - spec.w / 2, spec.ww - spec.w), ty = clamp(target.y - spec.h / 2, spec.wh - spec.h);
+  const tx = clamp(px - spec.w / 2, spec.ww - spec.w), ty = clamp(py - spec.h / 2, spec.wh - spec.h);
   s.cx += (tx - s.cx) * ease;
   s.cy += (ty - s.cy) * ease;
 }
@@ -479,6 +557,13 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
       if (!thing) return;
       // "own": where the template itself stands (a lane's top, a spawner's place).
       const [x, y] = a.at === "own" ? [thing.x, thing.y] : spot(s, a.at, thing.w, thing.h, ctx);
+      if (a.at === "front" && ctx.self) {
+        // In front of the first, going its way: as fast as the rule says, else as its template.
+        const [fx, fy] = facing(s, ctx.self), sp = Math.hypot(a.vx || thing.vx, a.vy || thing.vy) || thing.speed;
+        const b = make(s, thing, x, y, fx * sp, fy * sp);
+        if (b) { b.face = fx < 0 ? -1 : 1; b.dx = fx; b.dy = fy; }
+        return;
+      }
       const vx = (a.vx || thing.vx) * s.speed, vy = (a.vy || thing.vy) * s.speed;
       make(s, thing, x, y, vx, vy);
       return;
@@ -488,7 +573,14 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
       if ((a.who === "other" || a.who === "both") && ctx.other) ctx.other.dead = true;
       return;
     case "score": s.score += a.add; return;
-    case "lives": s.lives = Math.max(0, s.lives + a.add); return;
+    case "lives": {
+      s.lives = Math.max(0, s.lives + a.add);
+      // A life lost: the player in it shows its hurt pictures a moment.
+      if (a.add < 0) { const p = [ctx.self, ctx.other].find((x) => x && x.thing.control !== "none"); if (p) { p.pose = "hurt"; p.poseUntil = s.t + 0.6; } }
+      return;
+    }
+    case "pose": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) { b.pose = a.state; b.poseUntil = s.t + a.time; } return; }
+    case "dash": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) dash(s, b, a.power); return; }
     case "win": s.phase = "won"; s.effects.push({ kind: "sound", sound: "success" }); return;
     case "lose": s.phase = "lost"; return;
     case "speed": { const b = a.who === "self" ? ctx.self : ctx.other; if (b && !physSpeed3d(s.phys3, b, a.vx, a.vy)) physSpeed(s.phys, b, a.vx, a.vy); return; }
@@ -548,7 +640,17 @@ function boxOf(b: Body): Box {
 const overlap = (a: Box, b: Box, pad = 0) => Math.abs(a.x - b.x) * 2 < a.w + b.w + pad && Math.abs(a.y - b.y) * 2 < a.h + b.h + pad;
 const at = (b: Body, x: number, y: number) => Math.abs(b.x - x) * 2 <= b.w && Math.abs(b.y - y) * 2 <= b.h;
 const moves = (b: Body) => b.thing.body !== "static";
-const player = (s: GameState) => s.bodies.find((b) => !b.dead && b.thing.control !== "none");
+/** The player (the nearer of two, M1) to a thing. */
+function player(s: GameState, near?: Body): Body | undefined {
+  let best: Body | undefined, far = Infinity;
+  for (const b of s.bodies) {
+    if (b.dead || b.thing.control === "none" || b === near) continue;
+    const d = near ? Math.hypot(b.x - near.x, b.y - near.y) : 0;
+    if (d < far) { far = d; best = b; }
+    if (!near) break;
+  }
+  return best;
+}
 
 /** One step of the game. */
 export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
@@ -578,6 +680,11 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     } else if (r.when.on === "time" && !s.fired.has(i) && s.t >= r.when.at) { s.fired.add(i); for (const a of r.do) act(s, a, {}); }
   });
   for (const key of input.pressed) run(s, (w) => w.on === "key" && w.key === key, {});
+  // Each thing's actions: its key pressed (or its button tapped), its wait over.
+  if (input.pressed.length) for (const b of [...s.bodies]) {
+    if (b.dead || !b.thing.actions.length) continue;
+    for (const a of b.thing.actions) if (input.pressed.includes(a.key) && s.t >= (b.cool[a.name] ?? -9)) doAction(s, b, a);
+  }
   // On the beat of the game's tempo: each rule its beats, from its offset in.
   const beat = 60 / spec.music.tempo;
   spec.rules.forEach((r, i) => {
@@ -602,20 +709,26 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     }
   }
 
-  /* ---- controls and behaviours */
-  const jumpPressed = input.pressed.some((k) => k === "Space" || k === "ArrowUp") || input.taps.length > 0;
-  const jumpHeld = input.up || input.jumpHeld === true || input.pointerDown;
+  /* ---- controls and behaviours: the first player's keys (and the pointer), the second's W A S D (M1) */
+  const p2 = input.p2;
+  const pads = [
+    { left: input.left, right: input.right, up: input.up, down: input.down, jump: input.pressed.some((k) => k === "Space" || k === "ArrowUp") || input.taps.length > 0, held: input.up || input.jumpHeld === true || input.pointerDown, hop: input.pressed.includes("Space"), pointer: true },
+    { left: p2?.left === true, right: p2?.right === true, up: p2?.up === true, down: p2?.down === true, jump: input.pressed.includes("W"), held: p2?.up === true, hop: input.pressed.includes("Q"), pointer: false },
+  ];
   for (const b of s.bodies) {
-    if (b.dead) continue;
+    // Dashing: neither its controls nor its behaviour steer it.
+    if (b.dead || s.t < b.dashUntil) continue;
     const t = b.thing;
+    const k = pads[t.player === 2 ? 1 : 0];
+    const pointing = k.pointer && input.pointerDown && input.pointer;
     const toward = (target: number, from: number, max: number) => Math.max(-max, Math.min(max, (target - from) * 12));
     switch (t.control) {
       case "leftRight":
-        b.vx = input.pointerDown && input.pointer ? toward(input.pointer.x, b.x, t.speed * 1.6) : ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * t.speed;
+        b.vx = pointing ? toward(input.pointer!.x, b.x, t.speed * 1.6) : ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * t.speed;
         break;
       case "fourWay": {
-        if (input.pointerDown && input.pointer) { b.vx = toward(input.pointer.x, b.x, t.speed * 1.6); b.vy = toward(input.pointer.y, b.y, t.speed * 1.6); break; }
-        const x = (input.right ? 1 : 0) - (input.left ? 1 : 0), y = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+        if (pointing) { b.vx = toward(input.pointer!.x, b.x, t.speed * 1.6); b.vy = toward(input.pointer!.y, b.y, t.speed * 1.6); break; }
+        const x = (k.right ? 1 : 0) - (k.left ? 1 : 0), y = (k.down ? 1 : 0) - (k.up ? 1 : 0);
         const len = Math.hypot(x, y) || 1;
         b.vx = (x / len) * t.speed; b.vy = (y / len) * t.speed;
         // In a tile map's corridors: kept to the middle across its way, so it turns into an opening.
@@ -627,15 +740,15 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         break;
       }
       case "platform": {
-        const want = ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * t.speed;
+        const want = ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * t.speed;
         // Quicker to start than to stop on the ground; slower to turn in the air.
         b.vx += (want - b.vx) * Math.min(1, dt * (b.grounded ? (want ? 14 : 18) : 7));
-        if (jumpPressed) b.jumpAt = s.t;
+        if (k.jump) b.jumpAt = s.t;
         // A press a moment before landing still jumps, and so does one a moment after leaving an edge.
         if (s.t - b.jumpAt <= 0.12 && (b.grounded || b.air <= 0.1)) {
           b.vy = -t.jump; b.grounded = false; b.air = 1; b.jumpAt = -9; b.cut = false;
           s.effects.push({ kind: "sound", sound: "jump", x: b.x });
-        } else if (b.vy < 0 && !jumpHeld && !b.cut && b.air < 1.5 && b.air > 0) {
+        } else if (b.vy < 0 && !k.held && !b.cut && b.air < 1.5 && b.air > 0) {
           // Let go early: a shorter jump.
           b.vy *= 0.5; b.cut = true;
         }
@@ -646,9 +759,9 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         break;
       case "walk": {
         // Across the ground as the arrows say (up the world for up); Space jumps it in real 3D physics.
-        const x = (input.right ? 1 : 0) - (input.left ? 1 : 0), y = (input.down ? 1 : 0) - (input.up ? 1 : 0), len = Math.hypot(x, y) || 1;
+        const x = (k.right ? 1 : 0) - (k.left ? 1 : 0), y = (k.down ? 1 : 0) - (k.up ? 1 : 0), len = Math.hypot(x, y) || 1;
         b.vx = (x / len) * t.speed; b.vy = (y / len) * t.speed;
-        if (input.pressed.includes("Space")) b.jumpAt = s.t;
+        if (k.hop) b.jumpAt = s.t;
         if (x || y) b.face = x < 0 ? -1 : x > 0 ? 1 : b.face;
         break;
       }
@@ -656,7 +769,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         // Its speed along where it faces, and across: it speeds up and slows down along, and grips across.
         const fx = Math.sin(b.rot), fy = -Math.cos(b.rot);
         let along = b.vx * fx + b.vy * fy, across = b.vx * Math.cos(b.rot) + b.vy * Math.sin(b.rot);
-        const thr = (input.up ? 1 : 0) - (input.down ? 1 : 0), steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+        const thr = (k.up ? 1 : 0) - (k.down ? 1 : 0), steer = (k.right ? 1 : 0) - (k.left ? 1 : 0);
         const top = t.speed, accel = t.speed * 1.4;
         if (thr > 0) along += accel * dt;
         else if (thr < 0) along -= (along > 0 ? accel * 1.6 : accel * 0.6) * dt;
@@ -695,13 +808,13 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     }
     switch (t.behave) {
       case "patrol": b.vx = t.speed * b.dir; break;
-      case "chase": { const p = player(s); if (p && p !== b) { const dx = p.x - b.x, dy = p.y - b.y, len = Math.hypot(dx, dy) || 1; b.vx = (dx / len) * t.speed; if (t.body !== "dynamic") b.vy = (dy / len) * t.speed; } break; }
+      case "chase": { const p = player(s, b); if (p && p !== b) { const dx = p.x - b.x, dy = p.y - b.y, len = Math.hypot(dx, dy) || 1; b.vx = (dx / len) * t.speed; if (t.body !== "dynamic") b.vy = (dy / len) * t.speed; } break; }
       case "wander":
         if (s.t >= b.turnAt) { const a = random(s) * Math.PI * 2; b.vx = Math.cos(a) * t.speed; if (t.body !== "dynamic") b.vy = Math.sin(a) * t.speed; b.turnAt = s.t + 0.8 + random(s) * 1.4; }
         break;
       case "spin": b.rot += dt * Math.PI; break;
       case "guard": {
-        const p = player(s);
+        const p = player(s, b);
         if (p && p !== b && sees(s, b, p)) {
           if (b.mind !== "chase") s.effects.push({ kind: "alert", x: b.x, y: b.y - b.h / 2 - 14 });
           b.mind = "chase"; b.seen = s.t; b.lx = p.x; b.ly = p.y;
@@ -712,7 +825,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         break;
       }
       case "flee": {
-        const p = player(s);
+        const p = player(s, b);
         if (!p || p === b || !sees(s, b, p, false)) { goRound(s, b); break; }
         if (spec.tiles && s.tiles && flies(s, b)) {
           // The open cell beside it furthest from the player.
@@ -735,7 +848,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
       }
       case "homing": {
         // It turns toward the player a little at a time (it can be dodged), pointing the way it goes.
-        const p = player(s);
+        const p = player(s, b);
         if (p && p !== b) {
           const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1, k = Math.min(1, dt * 2.5);
           b.vx += ((dx / d) * t.speed - b.vx) * k;
@@ -760,7 +873,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   const solids = s.bodies.filter((b) => !b.dead && b.thing.solid);
   for (const b of s.bodies) {
     if (b.dead || !moves(b) || isRigid(b) || s.phys3?.bodies.has(b.n)) continue;
-    if (b.thing.body === "dynamic") b.vy += spec.gravity * b.thing.gravity * dt;
+    if (b.thing.body === "dynamic" && s.t >= b.dashUntil) b.vy += spec.gravity * b.thing.gravity * dt;
     const dynamicOnTiles = b.thing.body === "dynamic" && s.tiles;
     // Carried by the moving thing it stands on.
     if (b.ride) {
@@ -834,7 +947,13 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (b.thing.life && s.t - b.born >= b.thing.life) b.dead = true;
     b.air = b.grounded ? 0 : b.air + dt;
     if (b.vx > 4) b.face = 1; else if (b.vx < -4) b.face = -1;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > 20) { b.dx = b.vx / sp; b.dy = b.vy / sp; }
     b.anim = b.grounded || b.thing.body !== "dynamic" ? (Math.abs(b.vx) > 20 ? "run" : "idle") : b.vy < 0 ? "jump" : "fall";
+    // The state its pictures show: a pose while it lasts (if its look has pictures for it), else what it's doing.
+    const pose = s.t < b.poseUntil ? b.pose : "";
+    const shown = pose && hasState(b.thing.look, pose) ? pose : b.anim;
+    if (shown !== b.shown) { b.shown = shown; b.shownAt = s.t; }
   }
 
   /* ---- meetings: each pair once, as it begins to touch */
@@ -878,7 +997,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         let tile = cells.get(cell);
         if (!tile) {
           const thing = { id: `tile-${s.tiles[r][c]}`, look: k.look, tags: k.tags } as unknown as GameThing;
-          tile = { n: -1 - cell, of: thing.id, thing, x: c * z + z / 2, y: r * z + z / 2, w: z, h: z, vx: 0, vy: 0, rot: 0, born: 0, grounded: true, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false, mind: "patrol", seen: -9, lx: 0, ly: 0, route: [], thinkAt: 0, along: 0, ox: 0, oy: 0, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null };
+          tile = { ...bodyOf(-1 - cell, thing, c * z + z / 2, r * z + z / 2, 0, 0, 0), w: z, h: z, grounded: true };
           cells.set(cell, tile);
         }
         for (const rule of hits) {

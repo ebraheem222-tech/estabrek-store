@@ -522,6 +522,94 @@ const GOLF_3D: Raw = {
   words: words(w("ميني غولف 3D", "Mini golf 3D", "מיני גולף בתלת־ממד"), w("نفس الغولف بالـ 3D: اسحب الطابة لورا وفلّتها لتوصل للحفرة بأقل ضربات.", "The same golf in 3D: pull the ball back and let go to reach the hole in the fewest strokes.", "אותו גולף בתלת־ממד: משכו את הכדור אחורה ושחררו כדי להגיע לגומה בכמה שפחות מכות.")),
 };
 
+/** Pictures for each state (M1), each a run of emoji: `[state, pics, fps?]`. */
+const faces = (color: string, ...states: Array<[string, string[], number?]>) => ({ kind: "frames", color, frames: { states: Object.fromEntries(states.map(([s, pics, fps]) => [s, { pics, ...(fps ? { fps } : {}) }])) } });
+
+/** Moods (M1): a face that shows how it feels (still, running, jumping, falling, hurt, zapping, dashing), each state its
+ *  own emoji; X zaps a bolt ahead, Z dashes; two levels of floors with gaps, platforms, stars and grumps on patrol. */
+const MOOD_Z = 45, MOOD_COLS = 56, MOOD_ROWS = 12;
+function moodMap(gaps: number[], plats: Array<[number, number, number]>, marks: Array<[number, number, string]>): string[] {
+  const rows = Array.from({ length: MOOD_ROWS }, () => Array<string>(MOOD_COLS).fill("."));
+  for (let c = 0; c < MOOD_COLS; c++) if (!gaps.some((g) => c >= g && c < g + 2)) { rows[10][c] = "#"; rows[11][c] = "#"; }
+  for (const [r, c0, n] of plats) for (let c = c0; c < c0 + n; c++) rows[r][c] = "=";
+  for (const [r, c, ch] of marks) rows[r][c] = ch;
+  return rows.map((r) => r.join(""));
+}
+const stars = (r: number, c0: number, n: number): Array<[number, number, string]> => Array.from({ length: n }, (_, i) => [r, c0 + i, "o"]);
+const moodMap1 = moodMap([14, 30], [[7, 18, 4], [6, 34, 5]], [
+  [9, 2, "P"], ...stars(9, 5, 5), ...stars(6, 18, 4), ...stars(5, 34, 5), [9, 23, "e"], [9, 40, "e"], [9, 46, "e"], [9, 53, "F"],
+]);
+const moodMap2 = moodMap([10, 24, 38], [[7, 12, 4], [6, 26, 5], [7, 40, 4]], [
+  [9, 2, "P"], ...stars(9, 4, 4), ...stars(6, 12, 4), ...stars(5, 26, 5), ...stars(6, 40, 4), [9, 16, "e"], [9, 20, "e"], [9, 31, "e"], [9, 34, "e"], [9, 45, "e"], [9, 49, "e"], [9, 53, "F"],
+]);
+const MOODS: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "sides", gravity: 2500, lives: 3, time: 150, seed: 307, transition: "wipe",
+  camera: { follow: "#player", lerp: 0.14 },
+  layers: [{ kind: "gradient", color: "accent-soft", color2: "surface", factor: 0, y: 0, h: 1 }],
+  tiles: {
+    size: MOOD_Z, cols: MOOD_COLS, rows: MOOD_ROWS, map: moodMap1, levels: [moodMap2],
+    kinds: {
+      "#": { look: { kind: "box", color: "text" }, solid: true },
+      "=": { look: { kind: "box", color: "accent" }, oneWay: true },
+      "P": { look: { kind: "emoji", emoji: "🙂", color: "accent" }, thing: "face" },
+      "o": { look: { kind: "emoji", emoji: "⭐", color: "accent" }, thing: "star" },
+      "e": { look: { kind: "emoji", emoji: "😈", color: "accent" }, thing: "grump" },
+      "F": { look: { kind: "emoji", emoji: "🏁", color: "accent" }, thing: "flag" },
+    },
+  },
+  things: [
+    {
+      id: "face", look: faces("accent", ["idle", ["🙂"]], ["run", ["😀", "😃"], 8], ["jump", ["😮"]], ["fall", ["😯"]], ["hurt", ["😵"]], ["zap", ["😠"]], ["dash", ["😤"]]),
+      x: 2 * MOOD_Z + MOOD_Z / 2, y: 9 * MOOD_Z, w: 50, h: 50, body: "dynamic", control: "platform", speed: 320, jump: 960, tags: ["player"],
+      actions: [
+        { name: "zap", key: "X", button: true, icon: "⚡", cooldown: 0.35, pose: 0.25 },
+        { name: "dash", key: "Z", button: true, icon: "💨", cooldown: 0.9, pose: 0.3, move: "dash", power: 950 },
+      ],
+    },
+    { id: "bolt", look: emoji("⚡"), x: 0, y: 0, w: 30, h: 30, body: "kinematic", speed: 760, life: 1.1, template: true, trail: "sparkle", tags: ["bolt"] },
+    { id: "star", look: faces("accent", ["idle", ["⭐", "🌟"], 3]), x: 0, y: 0, w: 32, h: 32, body: "none", template: true, tags: ["star"] },
+    { id: "grump", look: faces("accent", ["idle", ["😈"]], ["run", ["😈", "👿"], 4]), x: 0, y: 0, w: 46, h: 46, body: "dynamic", behave: "patrol", speed: 90, template: true, tags: ["bad"] },
+    { id: "flag", look: emoji("🏁"), x: 0, y: 0, w: 56, h: 70, body: "none", template: true, tags: ["goal"] },
+  ],
+  rules: [
+    { when: { on: "action", who: "face", name: "zap" }, do: [{ act: "spawn", what: "bolt", at: "front" }, { act: "sound", kind: "laser" }] },
+    { when: { on: "hit", a: "#bolt", b: "#bad" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "both" }, { act: "score", add: 5 }, { act: "sound", kind: "pop" }] },
+    { when: { on: "hit", a: "#player", b: "#star" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] },
+    { when: { on: "hit", a: "#player", b: "#bad" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "lives", add: -1 }, { act: "shake" }, { act: "sound", kind: "hit" }] },
+    { when: { on: "hit", a: "#player", b: "#goal" }, do: [{ act: "pose", who: "self", state: "zap", time: 0.6 }, { act: "sound", kind: "chime" }, { act: "next" }] },
+    { when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "retry" }] },
+  ],
+  words: words(w("وجوه", "Moods", "פרצופים"), w("الأسهم بتركّض والمسافة بتنطّ، X بيرمي برق وZ بيندفع: لمّ النجوم، نقّي الزعلانين، ووصل للعلم بالمرحلتين. الوجه بتتغيّر صورته مع كل حالة.", "Arrows to run, Space to jump, X to zap a bolt, Z to dash: gather the stars, zap the grumps and reach the flag on both levels. The face changes its picture with each state.", "חצים לריצה, רווח לקפיצה, X ליריית ברק, Z לזינוק: אספו כוכבים, פגעו בכועסים והגיעו לדגל בשני השלבים. הפרצוף מחליף תמונה בכל מצב.")),
+};
+
+/** Two friends (M1): a cat on the arrows and a dog on W A S D, on one keyboard, gather the fruit together before the
+ *  clock runs out, away from the bees; Space and E dash. The camera keeps between them. */
+const FRIENDS: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "walls", gravity: 0, lives: 3, time: 60, winScore: 30, seed: 311,
+  things: [
+    {
+      id: "cat", look: faces("accent", ["idle", ["🐱"]], ["run", ["😺", "😸"], 6], ["hurt", ["🙀"]], ["dash", ["😼"]]),
+      x: 330, y: 270, w: 58, h: 58, body: "kinematic", control: "fourWay", speed: 330, keepIn: true, tags: ["player"],
+      actions: [{ name: "dash", key: "Space", button: true, icon: "💨", cooldown: 0.8, pose: 0.25, move: "dash", power: 900 }],
+    },
+    {
+      id: "dog", look: faces("accent", ["idle", ["🐶"]], ["run", ["🐶", "🐕"], 6], ["hurt", ["😵"]]),
+      x: 630, y: 270, w: 58, h: 58, body: "kinematic", control: "fourWay", speed: 330, keepIn: true, player: 2, tags: ["player"],
+      actions: [{ name: "rush", key: "E", cooldown: 0.8, pose: 0, move: "dash", power: 900 }],
+    },
+    { id: "fruit", look: faces("accent", ["idle", ["🍓", "🍒"], 2]), x: 0, y: 0, w: 40, h: 40, body: "none", life: 7, template: true, tags: ["fruit"] },
+    { id: "bee", look: faces("accent", ["idle", ["🐝"]]), x: 0, y: 0, w: 44, h: 44, body: "kinematic", behave: "wander", speed: 170, life: 14, keepIn: true, template: true, tags: ["bad"] },
+  ],
+  rules: [
+    { when: { on: "every", seconds: 0.8 }, do: [{ act: "spawn", what: "fruit", at: "random" }] },
+    { when: { on: "every", seconds: 4.5 }, do: [{ act: "spawn", what: "bee", at: "random" }] },
+    { when: { on: "hit", a: "#player", b: "#fruit" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] },
+    { when: { on: "hit", a: "#player", b: "#bad" }, do: [{ act: "destroy", who: "other" }, { act: "lives", add: -1 }, { act: "shake" }, { act: "sound", kind: "hit" }] },
+    { when: { on: "time", at: 30 }, do: [{ act: "faster", by: 1.2 }] },
+  ],
+  words: words(w("صحاب", "Two friends", "שני חברים"), w("لاعبين عنفس الكيبورد: القطة بالأسهم والكلب بـ W A S D. لمّوا 30 فاكهة سوا قبل ما يخلص الوقت وتفادوا النحل. المسافة وحرف E: اندفاع.", "Two players on one keyboard: the cat on the arrows, the dog on W A S D. Gather 30 fruit together before the time runs out, away from the bees. Space and E: a dash.", "שני שחקנים על מקלדת אחת: החתול בחצים והכלב ב־W A S D. אספו 30 פירות יחד לפני שהזמן נגמר, והתרחקו מהדבורים. רווח ו־E: זינוק.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -542,5 +630,7 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "hop", name: w("نطّ نطّ", "Hop", "קפיצות"), line: w("ضفدع بينطّ عدرج بالـ 3D", "A frog jumping up a stair in 3D", "צפרדע קופצת במדרגות בתלת־ממד"), icon: "🐸", game: HOP },
   { key: "golf3d", name: w("ميني غولف 3D", "Mini golf 3D", "מיני גולף בתלת־ממד"), line: w("الطابة بتتدحرج عن جد", "The ball rolls for real", "הכדור מתגלגל באמת"), icon: "⛳", game: GOLF_3D },
   { key: "balloons", name: w("بالونات", "Balloons", "בלונים"), line: w("فقّعها قبل ما تطير", "Pop them before they float off", "פוצצו לפני שהם עפים"), icon: "🎈", game: BALLOONS },
+  { key: "moods", name: w("وجوه", "Moods", "פרצופים"), line: w("صورة لكل حالة وأزرار للأفعال", "A picture for each state, and keys for actions", "תמונה לכל מצב ומקשים לפעולות"), icon: "😀", game: MOODS },
+  { key: "friends", name: w("صحاب", "Two friends", "שני חברים"), line: w("لاعبين اتنين عنفس الكيبورد", "Two players on one keyboard", "שני שחקנים על מקלדת אחת"), icon: "🐱", game: FRIENDS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

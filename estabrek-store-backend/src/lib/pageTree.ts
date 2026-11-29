@@ -875,12 +875,27 @@ const GAME_TAG = z.string().regex(/^[a-z][a-z0-9-]{0,15}$/);
 const GAME_WHO = z.string().regex(/^([a-z][a-z0-9-]{0,23}|#[a-z][a-z0-9-]{0,15})$/);
 const gnum = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const gint = (lo: number, hi: number) => z.number().int().min(lo).max(hi);
+/** The keys a game can use: the arrows, Space, Enter; M1: Shift, the letters and the digits. */
+const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")] as [string, ...string[]]);
+/** A frame (M1): a picture's address, or an emoji. */
+const GamePic = src.or(z.string().min(1).max(8).regex(/^[^<>"'`\\/]+$/));
 /** A sprite sheet (G1): cols × rows frames, each state a run of them ([first, how many]), at fps. */
 const GameSheet = z.object({
   cols: gint(1, 16), rows: gint(1, 16), fps: gint(1, 30).optional(),
   anims: z.object(Object.fromEntries(["idle", "run", "jump", "fall"].map((a) => [a, z.tuple([gint(0, 255), gint(1, 256)]).optional()]))).strict().optional(),
 }).strict();
-const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional() }).strict();
+/** Pictures for each state (M1): each state (a plain name) its pictures, their speed, once or over and over. */
+const GameFrames = z.object({
+  states: z.record(GAME_TAG, z.object({ pics: z.array(GamePic).max(8), fps: gnum(1, 30).optional(), once: z.boolean().optional() }).strict()).refine((s) => Object.keys(s).length <= 12, "At most 12 states"),
+  mirror: z.boolean().optional(),
+}).strict();
+const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional() }).strict()
+  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] });
+/** An action of a thing (M1): its name, key, touch button and its icon, its wait, how long its pictures show, its move. */
+const GameAction = z.object({
+  name: GAME_TAG, key: GAME_KEY.optional(), button: z.boolean().optional(), icon: z.string().min(1).max(4).regex(/^[^<>"'`]+$/).optional(),
+  cooldown: gnum(0, 30).optional(), pose: gnum(0, 5).optional(), move: z.enum(["", "jump", "dash"]).optional(), power: gnum(0, 3000).optional(),
+}).strict();
 /** The tile map (G1): its kinds by letter (solid, one-way, tags, or a thing put in its cells), and its rows; G1b: the
  *  levels after the first (maps of the same size), and "maze" (each level's walls made from the seed). */
 const GameMap = z.array(z.string().max(200)).max(60);
@@ -926,6 +941,9 @@ const GameThing = z.object({
   // G4a: its shape in 3D (a model needs its file), its height, how high it floats, how metal and rough.
   d3: z.object({ shape: z.enum(["auto", "box", "ball", "cylinder", "cone", "card", "model"]).optional(), height: gnum(0, 2000).optional(), lift: gnum(-500, 2000).optional(), src: src.optional(), metal: gnum(0, 1).optional(), rough: gnum(0, 1).optional() }).strict()
     .refine((d) => d.shape !== "model" || Boolean(d.src), { message: "A model needs its file (.glb)", path: ["src"] }).optional(),
+  // M1: its actions (each name once), and which player moves it.
+  actions: z.array(GameAction).max(8).refine((a) => new Set(a.map((x) => x.name)).size === a.length, "Each action needs its own name").optional(),
+  player: z.union([z.literal(1), z.literal(2)]).optional(),
 }).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "A convex shape needs three points or more", path: ["points"] });
 const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("start") }).strict(),
@@ -933,7 +951,7 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("hit"), a: GAME_WHO, b: GAME_WHO }).strict(),
   z.object({ on: z.literal("out"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("tap"), who: GAME_WHO }).strict(),
-  z.object({ on: z.literal("key"), key: z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) }).strict(),
+  z.object({ on: z.literal("key"), key: GAME_KEY }).strict(),
   z.object({ on: z.literal("score"), at: gint(-9999, 99999) }).strict(),
   z.object({ on: z.literal("time"), at: gnum(0, 600) }).strict(),
   z.object({ on: z.literal("see"), a: GAME_WHO, b: GAME_WHO }).strict(),
@@ -942,12 +960,13 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("rest"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("break"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("beat"), every: gnum(0.25, 16), offset: gnum(0, 16).optional() }).strict(),
-  z.object({ on: z.literal("press"), key: z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]), a: GAME_WHO, b: GAME_WHO }).strict(),
+  z.object({ on: z.literal("press"), key: GAME_KEY, a: GAME_WHO, b: GAME_WHO }).strict(),
   z.object({ on: z.literal("tip"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("action"), who: GAME_WHO, name: GAME_TAG }).strict(),
 ]);
 const GAME_SELF = z.enum(["self", "other"]);
 const GameAct = z.discriminatedUnion("act", [
-  z.object({ act: z.literal("spawn"), what: GAME_ID, at: z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own"]).optional(), vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional() }).strict(),
+  z.object({ act: z.literal("spawn"), what: GAME_ID, at: z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]).optional(), vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional() }).strict(),
   z.object({ act: z.literal("destroy"), who: z.enum(["self", "other", "both"]).optional() }).strict(),
   z.object({ act: z.literal("score"), add: gint(-999, 999) }).strict(),
   z.object({ act: z.literal("lives"), add: gint(-9, 9) }).strict(),
@@ -966,8 +985,9 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("note"), instrument: z.enum(["piano", "bell", "pluck", "bass", "drum"]).optional(), scale: z.enum(["major", "minor", "pentatonic", "blues"]).optional(), step: gint(-2, 20).optional() }).strict(),
   z.object({ act: z.literal("confetti") }).strict(),
   z.object({ act: z.literal("flash"), who: GAME_SELF.optional() }).strict(),
+  z.object({ act: z.literal("pose"), who: GAME_SELF.optional(), state: GAME_TAG, time: gnum(0.1, 10).optional() }).strict(),
+  z.object({ act: z.literal("dash"), who: GAME_SELF.optional(), power: gnum(0, 3000).optional() }).strict(),
 ]);
-const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 /** A joint (G2b): a and b (another thing in the world, or "" for the world), anchors, length, a spring's stiffness,
  *  limits (a pin's degrees, a slider's pixels), a slider's axis, a motor (always or on a key), the force that breaks it. */
 const GameJoint = z.object({

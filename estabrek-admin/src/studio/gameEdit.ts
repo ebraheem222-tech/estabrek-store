@@ -3,8 +3,10 @@
  * (its props.game, as the shop's pageTree/gameSpec.ts reads it): a new thing with its own name, a thing taken out
  * with every rule that named it, the names a rule can pick (each thing and each tag), a new rule's or action's
  * first values, and a rule told in a sentence. The names in Arabic, English and Hebrew. No React.
+ * M1: pictures for each state (a look's states and their pictures), a thing's actions (a new one on a free key, one
+ * renamed or taken away with its rules, a ready rule that throws a copy ahead), the new rules' names and sentences.
  */
-import { GAME_LIMITS } from "../../../estabrek-storefront/src/pageTree/gameSpec";
+import { GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
 
 export type Obj = Record<string, unknown>;
@@ -30,6 +32,7 @@ export const WHEN_NAMES = {
   beat: "عالإيقاع|On the beat|לפי הקצב",
   press: "لما ينكبس زر وشي بيلمس شي|When a key is pressed as one thing touches another|כשנלחץ מקש בזמן שדבר נוגע בדבר",
   tip: "لما شي يوقع على جنبه (فيزياء 3D)|When a thing tips over (3D physics)|כשדבר נופל על הצד (פיזיקה תלת־ממדית)",
+  action: "لما شي يعمل فعل من أفعاله|When a thing does one of its actions|כשדבר עושה אחת מהפעולות שלו",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -51,7 +54,18 @@ export const ACT_NAMES = {
   note: "نغمة على آلة|A note on an instrument|צליל בכלי נגינה",
   confetti: "قصاقيص ملوّنة|Confetti|קונפטי",
   flash: "خلّيه يلمع|Light it up|הדליקו אותו",
+  pose: "ورجّي صور حالة شوي|Show a state's pictures a while|הציגו תמונות של מצב לרגע",
+  dash: "اندفاع لقدّام|A dash ahead|זינוק קדימה",
 } as const;
+/** M1: the states a body is in by itself, for its pictures. */
+export const STATE_NAMES = { idle: "واقف|Still|עומד", run: "ماشي|Moving|זז", jump: "طالع|Going up|עולה", fall: "نازل|Coming down|יורד", hurt: "مصاب (لما يخسر روح)|Hurt (a life lost)|נפגע (כשמאבד חיים)" } as const;
+/** What an action does by itself. */
+export const MOVE_NAMES = { "": "ولا إشي (بس قواعده)|Nothing (only its rules)|כלום (רק הכללים שלו)", jump: "نطّة|A jump|קפיצה", dash: "اندفاع لقدّام|A dash ahead|זינוק קדימה" } as const;
+/** Names an action can take, with what they mean (the name itself is a plain English word). */
+export const ACTION_PRESETS: Array<[string, string]> = [
+  ["shoot", "رمي|Shoot|ירי"], ["zap", "برق|Zap|ברק"], ["jump", "نطّ|Jump|קפיצה"], ["dash", "اندفاع|Dash|זינוק"], ["punch", "ضربة|Punch|אגרוף"],
+  ["kick", "ركلة|Kick|בעיטה"], ["shield", "درع|Shield|מגן"], ["spin", "دوران|Spin|סיבוב"], ["magic", "سحر|Magic|קסם"], ["wave", "تلويح|Wave|נפנוף"],
+];
 /* G3: effects and sound. */
 export const TRAIL_NAMES = { "": "ولا إشي|Nothing|כלום", sparkle: "لمعة|Sparkles|ניצוצות", smoke: "دخان|Smoke|עשן", fire: "نار|Fire|אש", bubbles: "فقاقيع|Bubbles|בועות" } as const;
 export const FX_NAMES = { "": "ولا إشي|Nothing|כלום", glow: "توهّج|Glow|זוהר", pulse: "نبض|Pulse|פעימה", wobble: "تموّج|Wobble|רעידה", rainbow: "قوس قزح|Rainbow|קשת" } as const;
@@ -73,6 +87,7 @@ export const SPOT_NAMES = {
   random: "بأي مكان|Anywhere|בכל מקום", floorRight: "عالأرض من اليمين|On the floor, from the right|על הרצפה, מימין", floorLeft: "عالأرض من الشمال|On the floor, from the left|על הרצפה, משמאל",
   self: "مكان الأول|Where the first one is|איפה שהראשון", other: "مكان التاني|Where the second one is|איפה שהשני", center: "بالنص|In the middle|באמצע",
   own: "مكانه هو (وين حطّيتيه)|Where it was put|איפה שהוא הונח",
+  front: "قدّام الأول وباتجاهه|In front of the first, going its way|לפני הראשון, בכיוון שלו",
 } as const;
 export const BODY_NAMES = { none: "بلا جسم|No body|בלי גוף", static: "ثابت|Fixed|קבוע", dynamic: "بيوقع ويندفع|Falls and is pushed|נופל ונדחף", kinematic: "بيمشي بسرعته|Moves by its speed|זז במהירותו", rigid: "جسم حقيقي: بيوقع وبيدور وبينكوّم|Rigid: falls, tumbles and stacks|קשיח: נופל, מתגלגל ונערם" } as const;
 /** A rigid thing's shapes: its box, a circle, and convex shapes made of points in the box (-0.5…0.5). */
@@ -109,7 +124,8 @@ export const SOUND_NAMES = {
   click: "كبسة|Click|קליק", pop: "فقعة|Pop|פופ", chime: "رنّة|Chime|צלצול", whoosh: "ووش|Whoosh|ווש", success: "نجاح|Success|הצלחה", hit: "ضربة|Hit|מכה",
   coin: "عملة|Coin|מטבע", jump: "نطّة|Jump|קפיצה", laser: "ليزر|Laser|לייזר", boom: "بوم|Boom|בום", power: "قوّة|Power-up|כוח", blip: "بيب|Blip|ביפ",
 } as const;
-export const KEY_NAMES = { Space: "المسافة|Space|רווח", Enter: "Enter|Enter|Enter", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡" } as const;
+/** Each key a game can use (M1: Shift, the letters and the digits too). */
+export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
 export const SIZES: Array<[number, number, string]> = [
   [960, 540, "عريض 16:9|Wide 16:9|רחב 16:9"], [800, 600, "4:3|4:3|4:3"], [640, 640, "مربّع|Square|ריבוע"], [540, 960, "طولي للموبايل|Tall, for phones|גבוה, לטלפון"],
 ];
@@ -183,6 +199,11 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
     case "beat": return { on, every: 1, offset: 0 };
     case "press": return { on, key: "Space", a: who, b: whoOptions(game)[1]?.[0] ?? who };
     case "level": return { on, at: 0 };
+    case "action": {
+      // The first thing with an action, and that action.
+      const t = thingsOf(game).find((x) => list(x.actions).length);
+      return { on, who: String(t?.id ?? who), name: String(list(t?.actions)[0]?.name ?? "action") };
+    }
     default: return { on: "start" };
   }
 }
@@ -200,6 +221,8 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
     case "home": case "cut": case "flash": return { act, who: "self" };
     case "explode": return { act, who: "self", radius: 160, power: 900 };
     case "note": return { act, instrument: "bell", scale: "pentatonic", step: -1 };
+    case "pose": return { act, who: "self", state: "hurt", time: 0.5 };
+    case "dash": return { act, who: "self", power: 0 };
     default: return { act };
   }
 }
@@ -226,19 +249,21 @@ export function ruleText(rule: Obj): string {
       case "press": return say(`لما ينكبس ${say(KEY_NAMES[w.key as keyof typeof KEY_NAMES] ?? n(w.key))} و${n(w.a)} بيلمس ${n(w.b)}|When ${n(w.key)} is pressed as ${n(w.a)} touches ${n(w.b)}|כשנלחץ ${n(w.key)} בזמן ש־${n(w.a)} נוגע ב־${n(w.b)}`);
       case "tip": return say(`لما يوقع ${n(w.who)}|When ${n(w.who)} tips over|כש־${n(w.who)} נופל`);
       case "break": return say(`لما ينكسر مفصل ${n(w.who)}|When ${n(w.who)}'s joint breaks|כשמפרק של ${n(w.who)} נשבר`);
+      case "action": return say(`لما ${n(w.who)} يعمل «${n(w.name)}»|When ${n(w.who)} does «${n(w.name)}»|כש־${n(w.who)} עושה «${n(w.name)}»`);
       case "level": return Number(w.at) ? say(`لما تبلّش المرحلة ${n(w.at)}|When level ${n(w.at)} begins|כששלב ${n(w.at)} מתחיל`) : say("لما تبلّش أي مرحلة|When any level begins|כשכל שלב מתחיל");
       default: return say(WHEN_NAMES.start);
     }
   })();
   const acts = list(rule.do).map((a) => {
     switch (a.act) {
-      case "spawn": return say(`نسخة من ${n(a.what)}|a copy of ${n(a.what)}|עותק של ${n(a.what)}`);
       case "destroy": return say(`امحي ${a.who === "self" ? "الأول" : a.who === "both" ? "التنين" : "التاني"}|remove ${a.who === "self" ? "the first" : a.who === "both" ? "both" : "the second"}|הסירו ${a.who === "self" ? "את הראשון" : a.who === "both" ? "את שניהם" : "את השני"}`);
       case "score": return `${Number(a.add) >= 0 ? "+" : ""}${n(a.add)} ${say("نقاط|points|נקודות")}`;
       case "lives": return `${Number(a.add) >= 0 ? "+" : ""}${n(a.add)} ${say("أرواح|lives|חיים")}`;
       case "faster": return `${say("أسرع|faster|מהר יותר")} ×${n(a.by)}`;
       case "sound": return `${say("صوت|sound|צליל")} ${say(SOUND_NAMES[a.kind as keyof typeof SOUND_NAMES] ?? n(a.kind))}`;
       case "note": return `${say("نغمة|a note|צליל")} ${say(INSTRUMENT_NAMES[a.instrument as keyof typeof INSTRUMENT_NAMES] ?? n(a.instrument))}`;
+      case "pose": return say(`صور «${stateWord(n(a.state))}»|«${stateWord(n(a.state))}» pictures|תמונות «${stateWord(n(a.state))}»`);
+      case "spawn": if (a.at === "front") return say(`نسخة من ${n(a.what)} لقدّام|a copy of ${n(a.what)} ahead|עותק של ${n(a.what)} קדימה`); return say(`نسخة من ${n(a.what)}|a copy of ${n(a.what)}|עותק של ${n(a.what)}`);
       default: return say(ACT_NAMES[a.act as keyof typeof ACT_NAMES] ?? n(a.act));
     }
   });
@@ -341,3 +366,82 @@ export function withPathPoint(thing: Obj, x: number, y: number, i?: number): Obj
   const points = i === undefined ? [...pts, at].slice(0, GAME_LIMITS.path) : pts.map((p, j) => (j === i ? at : p));
   return { ...obj(thing.path), points };
 }
+
+/* ---------------------------------------------------------------- M1: pictures for each state, actions */
+
+/** A state's name in words: the built-in ones by their meaning, an action's by its own name. */
+export const stateWord = (st: string) => (st in STATE_NAMES ? say(STATE_NAMES[st as keyof typeof STATE_NAMES]) : st);
+/** Is a frame a picture's address (else an emoji). */
+export const isPicture = (pic: string) => /^(https:\/\/|\/)/.test(pic);
+/** A thing's states for its pictures: the built-in ones, its actions', and any of its own it already has. */
+export function statesOf(thing: Obj): string[] {
+  const own = Object.keys(obj(obj(obj(thing.look).frames).states));
+  const acts = list(thing.actions).map((a) => String(a.name ?? "")).filter(Boolean);
+  return [...new Set<string>([...GAME_STATES, ...acts, ...own])];
+}
+/** Every state any thing of the game has pictures for or could (what a rule's pose can show). */
+export const gameStates = (game: Obj) => [...new Set(thingsOf(game).flatMap(statesOf))];
+/** A look made into pictures for each state: still, with its emoji or its picture (else a smile). */
+export function framesFrom(look: Obj): Obj {
+  if (obj(look.frames).states) return { ...look, kind: "frames" };
+  const first = look.kind === "image" && typeof look.src === "string" ? look.src : look.kind === "emoji" && typeof look.emoji === "string" ? look.emoji : "🙂";
+  return { ...look, kind: "frames", frames: { states: { idle: { pics: [first] } } } };
+}
+/** A look's state with a picture more (at its end), or without the one at `at` (a state with none left goes). */
+export function withPic(look: Obj, state: string, pic: string | null, at = -1): Obj {
+  const frames = obj(look.frames), states = { ...obj(frames.states) };
+  const st = obj(states[state]);
+  const pics = list(st.pics) as unknown as string[];
+  const next = pic === null ? pics.filter((_, i) => i !== at) : [...pics, pic].slice(0, GAME_LIMITS.pics);
+  if (next.length) states[state] = { ...st, pics: next }; else delete states[state];
+  return { ...look, frames: { ...frames, states } };
+}
+/** A look's state's speed or once, kept. */
+export function withStateOpt(look: Obj, state: string, change: Obj): Obj {
+  const frames = obj(look.frames), states = obj(frames.states);
+  return { ...look, frames: { ...frames, states: { ...states, [state]: { ...obj(states[state]), ...change } } } };
+}
+
+/** The keys a new action takes first, those not yet any action's. */
+const FREE_KEYS: GameKey[] = ["X", "Z", "C", "V", "E", "R", "F", "Shift", "1", "2", "3", "4"];
+/** A thing given a new action: its own name, a key no action of the game has, a touch button (null: it has all it may). */
+export function withNewAction(game: Obj, id: string): Obj | null {
+  const thing = thingsOf(game).find((t) => t.id === id);
+  if (!thing || list(thing.actions).length >= GAME_LIMITS.actions) return null;
+  const taken = new Set(thingsOf(game).flatMap((t) => list(t.actions).map((a) => String(a.key ?? "Space"))));
+  const names = new Set(list(thing.actions).map((a) => String(a.name)));
+  const name = ACTION_PRESETS.map(([k]) => k).find((k) => !names.has(k)) ?? `action-${names.size + 1}`;
+  const key = FREE_KEYS.find((k) => !taken.has(k)) ?? "X";
+  const action = { name, key, button: true, cooldown: 0.3, pose: 0.3 };
+  return { ...game, things: thingsOf(game).map((t) => (t.id === id ? { ...t, actions: [...list(t.actions), action] } : t)) };
+}
+/** An action's settings changed. */
+export function withActionAt(game: Obj, id: string, i: number, change: Obj): Obj {
+  return { ...game, things: thingsOf(game).map((t) => (t.id === id ? { ...t, actions: list(t.actions).map((a, j) => (j === i ? { ...a, ...change } : a)) } : t)) };
+}
+/** An action renamed: its pictures' state and the rules for it follow (null: the name isn't a plain one, or is taken). */
+export function withActionName(game: Obj, id: string, from: string, to: string): Obj | null {
+  const thing = thingsOf(game).find((t) => t.id === id);
+  const name = to.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "").slice(0, 16);
+  if (!thing || !name || name === from || list(thing.actions).some((a) => a.name === name)) return null;
+  const look = obj(thing.look), frames = obj(look.frames), states = { ...obj(frames.states) };
+  if (states[from]) { states[name] = states[from]; delete states[from]; }
+  const things = thingsOf(game).map((t) => (t.id !== id ? t : {
+    ...t, actions: list(t.actions).map((a) => (a.name === from ? { ...a, name } : a)), ...(look.frames ? { look: { ...look, frames: { ...frames, states } } } : {}),
+  }));
+  const rules = rulesOf(game).map((r) => (obj(r.when).on === "action" && obj(r.when).who === id && obj(r.when).name === from ? { ...r, when: { ...obj(r.when), name } } : r));
+  return { ...game, things, rules };
+}
+/** An action taken away, with its rules (those of that thing's by its id). */
+export function withoutAction(game: Obj, id: string, name: string): Obj {
+  const things = thingsOf(game).map((t) => (t.id === id ? { ...t, actions: list(t.actions).filter((a) => a.name !== name) } : t));
+  return { ...game, things, rules: rulesOf(game).filter((r) => !(obj(r.when).on === "action" && obj(r.when).who === id && obj(r.when).name === name)) };
+}
+/** Does a rule do this action's work (when that thing does it). */
+export const actionHasRule = (game: Obj, id: string, name: string) => rulesOf(game).some((r) => obj(r.when).on === "action" && obj(r.when).name === name && (obj(r.when).who === id || String(obj(r.when).who).startsWith("#")));
+/** A ready rule for an action: a copy of a template thrown ahead of the thing, its way, with a sound. */
+export function withShotRule(game: Obj, id: string, name: string, what: string): Obj {
+  return { ...game, rules: [...rulesOf(game), { when: { on: "action", who: id, name }, do: [{ act: "spawn", what, at: "front" }, { act: "sound", kind: "laser" }] }] };
+}
+/** Every action name of the game (what a rule's "does an action" can pick). */
+export const actionNames = (game: Obj) => [...new Set(thingsOf(game).flatMap((t) => list(t.actions).map((a) => String(a.name ?? "")).filter(Boolean)))];

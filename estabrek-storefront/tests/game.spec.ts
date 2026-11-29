@@ -389,6 +389,77 @@ test("G4b: the hop and golf in 3D on a shop page: the frog walks and jumps, the 
   expect(errors).toEqual([]);
 });
 
+test("M1: the moods on a shop page: X zaps, Z dashes, the face's pictures drawn; a phone gets the arrows, the jump and a button for each action", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "moods")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  // Running right, zapping and dashing: stars and grumps score.
+  await page.keyboard.down("ArrowRight");
+  for (let k = 0; k < 8; k++) { await page.keyboard.press("x"); await page.waitForTimeout(220); }
+  await page.keyboard.press("z");
+  await page.waitForTimeout(300);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "moods.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  // Left, right, the action buttons (⚡ and 💨) and the jump.
+  await expect(p.locator(".pt-gs-pad button")).toHaveCount(5);
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["⚡", "💨"]);
+  await p.locator('[data-pt-game-act="zap"]').tap();
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  if (OUT) await p.locator('[data-tree-node="stage"]').screenshot({ path: path.join(OUT, "moods-phone.png") });
+  await phone.close();
+});
+
+test("M1: the two friends on a shop page: the cat on the arrows, the dog on W A S D, a box on the page keeps its letters; a phone gets a stick", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "friends")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.keyboard.down("ArrowLeft");
+  await page.keyboard.down("w");
+  await page.waitForTimeout(600);
+  await page.keyboard.up("ArrowLeft");
+  await page.keyboard.up("w");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("e");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "friends.png") });
+  // A box on the page: its letters (W A S D too) are typed, not taken by the game.
+  await page.evaluate(() => { const i = document.createElement("input"); i.id = "typing"; document.body.prepend(i); });
+  await page.locator("#typing").fill("");
+  await page.locator("#typing").pressSequentially("wasd");
+  await expect(page.locator("#typing")).toHaveValue("wasd");
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  const stick = p.locator("[data-pt-game-stick]");
+  await expect(stick).toBeVisible();
+  // The cat's dash has a button; the dog plays on the keyboard only.
+  await expect(p.locator(".pt-gs-pad button")).toHaveCount(1);
+  const b = (await stick.boundingBox())!;
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(b.x + b.width / 2 - 40, b.y + b.height / 2 - 30);
+  await p.waitForTimeout(300);
+  expect(await p.locator(".pt-gs-knob").evaluate((k) => getComputedStyle(k).transform)).not.toBe("none");
+  await p.mouse.up();
+  if (OUT) await p.locator('[data-tree-node="stage"]').screenshot({ path: path.join(OUT, "friends-phone.png") });
+  await phone.close();
+});
+
 test("a game with nothing in its world isn't shown", async ({ page }) => {
   await publish(page, { things: [{ id: "a", look: { kind: "box" }, x: 1, y: 1, w: 10, h: 10, template: true }] });
   await page.goto(PATH);

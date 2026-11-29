@@ -19,14 +19,18 @@
  * thing's 3D (its shape, a GLB model's address, height, how high it floats, metal, rough), a tile's height, the car;
  * trying it stays flat here (the store shows it in 3D).
  * G4b: real 3D physics on the ground (its gravity down), the walker, the rule for a thing that tips over.
+ * M1: pictures for each state (each state's pictures from the library or emoji, their speed, once; states of its own;
+ * which way they face), a thing's actions (name, key, touch button, move, wait, pictures' time, a ready rule to throw
+ * a copy ahead), the second player, and the rules for them (does an action; show a state's pictures; dash); trying
+ * it plays every key of the game and W A S D for a second player, and draws each state's picture.
  * Each change is one change of the page's draft (Undo takes it back); a drag is one change, made when it ends.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { Modal } from "../components/ui/Modal";
 import { MediaLibraryModal } from "../components/media/MediaLibraryModal";
 import type { Lang } from "../lib/lang";
-import { gameOf, type GameLook } from "../../../estabrek-storefront/src/pageTree/gameSpec";
-import { NO_INPUT, STEP, coverOf, endGame, levelCount, levelMap, newGame, startGame, stepGame, timeLeft, type GameInput, type GameState } from "../../../estabrek-storefront/src/pageTree/gameEngine";
+import { frameLook, framePic, gameOf, keyName, keysOf, type GameLook } from "../../../estabrek-storefront/src/pageTree/gameSpec";
+import { NO_INPUT, STEP, coverOf, endGame, holdKey, levelCount, levelMap, newGame, startGame, stepGame, timeLeft, type GameInput, type GameState } from "../../../estabrek-storefront/src/pageTree/gameEngine";
 import { drawCover, lookCanvas, sheetFrame } from "../../../estabrek-storefront/src/pageTree/gameDraw";
 import { needsPhysics, physJoints, type Rapier } from "../../../estabrek-storefront/src/pageTree/gamePhysics";
 import { Music, playNote, playSound, type Mood } from "../../../estabrek-storefront/src/pageTree/gameSound";
@@ -41,6 +45,8 @@ import {
   JOINT_NAMES, jointable, jointsOf, withNewJoint,
   FX_NAMES, INSTRUMENT_NAMES, MOOD_NAMES, POST_NAMES, SCALE_NAMES, TRAIL_NAMES, WEATHER_NAMES,
   CAMERA3D_NAMES, LIGHT3D_NAMES, SHAPE3D_NAMES, VIEW3D_NAMES,
+  ACTION_PRESETS, MOVE_NAMES, actionHasRule, actionNames, framesFrom, gameStates, isPicture, stateWord, statesOf,
+  withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction,
 } from "./gameEdit";
 import { say } from "./say";
 
@@ -104,6 +110,13 @@ function LookView({ look, colours, lang, poly }: { look: Obj; colours: Record<st
       </svg>
     );
   }
+  if (look.kind === "frames") {
+    // Pictures for each state: the first of standing still (or of any state).
+    const states = obj(obj(look.frames).states);
+    const pics = [obj(states.idle).pics, ...Object.values(states).map((s) => obj(s).pics)].find((p) => Array.isArray(p) && p.length) as unknown[] | undefined;
+    const first = String(pics?.[0] ?? "🙂");
+    return isPicture(first) ? <img src={first} alt="" draggable={false} className="h-full w-full object-contain" /> : <LookView look={{ kind: "emoji", emoji: first, color: look.color }} colours={colours} lang={lang} />;
+  }
   if (look.kind === "image" && typeof look.src === "string") return <img src={look.src} alt="" draggable={false} className="h-full w-full object-cover" />;
   if (look.kind === "emoji" || look.kind === "text") {
     const words = look.kind === "emoji" ? String(look.emoji ?? "⭐") : String(obj(look.text)[lang] ?? obj(look.text).ar ?? obj(look.text).en ?? "");
@@ -138,7 +151,8 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
   const [rule, setRule] = useState(0);
   const [trying, setTrying] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [picking, setPicking] = useState<null | "image" | "sprite">(null);
+  // A thing's picture, its sprite sheet, or a picture for one of its states ("frame:run").
+  const [picking, setPicking] = useState<null | string>(null);
   const stage = useRef<HTMLDivElement>(null);
   const thing = things.find((t) => t.id === sel) ?? null;
   // G1b: the level painted and shown; a thing's path being drawn.
@@ -291,7 +305,8 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
                 </button>
               ))}
             </div>
-            {thing ? <ThingSettings key={String(thing.id)} thing={thing} is3d={Boolean(obj(game.view3d).mode)} lang={lang} busy={busy || trying} set={(c, l) => setThing(String(thing.id), c, l)} onRemove={() => removeThing(String(thing.id))} onPicture={(kind) => setPicking(kind)} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : <p className="text-[11px] text-white/40">{say("اختار شي لتعدّله، أو اسحبه بالعالم.|Choose a thing to change it, or drag it in the world.|בחרו פריט כדי לשנות אותו, או גררו אותו בעולם.")}</p>}
+            {thing ? <ThingSettings key={String(thing.id)} thing={thing} is3d={Boolean(obj(game.view3d).mode)} lang={lang} busy={busy || trying} set={(c, l) => setThing(String(thing.id), c, l)} onRemove={() => removeThing(String(thing.id))} onPicture={(kind) => setPicking(kind)} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : null}
+            {thing ? <ActionsSettings key={`actions-${String(thing.id)}`} game={game} id={String(thing.id)} busy={busy || trying} onChange={onChange} /> : <p className="text-[11px] text-white/40">{say("اختار شي لتعدّله، أو اسحبه بالعالم.|Choose a thing to change it, or drag it in the world.|בחרו פריט כדי לשנות אותו, או גררו אותו בעולם.")}</p>}
             </> : null}
           </div>
 
@@ -367,11 +382,12 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
           </div>
         </div>
       </div>
-      <MediaLibraryModal open={picking !== null} onClose={() => setPicking(null)} title={picking === "sprite" ? say("صورة الحركات|The sprite sheet|גיליון הספרייטים") : say("صورة الشي|The thing's picture|תמונת הפריט")} onSelect={(u) => {
+      <MediaLibraryModal open={picking !== null} onClose={() => setPicking(null)} title={picking === "sprite" ? say("صورة الحركات|The sprite sheet|גיליון הספרייטים") : picking?.startsWith("frame:") ? say("صورة للحالة|A picture for the state|תמונה למצב") : say("صورة الشي|The thing's picture|תמונת הפריט")} onSelect={(u) => {
         const kind = picking;
         setPicking(null);
         if (!thing) return;
         const look = obj(thing.look);
+        if (kind?.startsWith("frame:")) { setThing(String(thing.id), { look: withPic(look, kind.slice(6), u) }, say("صورة للحالة|A picture for the state|תמונה למצב")); return; }
         setThing(String(thing.id), { look: kind === "sprite" ? { ...look, kind: "sprite", src: u, sheet: obj(look.sheet).cols ? look.sheet : { cols: 4, rows: 1, fps: 10, anims: { idle: [0, 1], run: [0, 4] } } } : { ...look, kind: "image", src: u } });
       }} />
     </Modal>
@@ -380,7 +396,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
 
 /* ---------------------------------------------------------------- a thing's settings */
 
-function ThingSettings({ thing, is3d, lang, busy, set, onRemove, onPicture, pathAdd, setPathAdd }: { thing: Obj; is3d: boolean; lang: Lang; busy: boolean; set: (change: Obj, label?: string) => void; onRemove: () => void; onPicture: (kind: "image" | "sprite") => void; pathAdd: boolean; setPathAdd: (on: boolean) => void }) {
+function ThingSettings({ thing, is3d, lang, busy, set, onRemove, onPicture, pathAdd, setPathAdd }: { thing: Obj; is3d: boolean; lang: Lang; busy: boolean; set: (change: Obj, label?: string) => void; onRemove: () => void; onPicture: (kind: string) => void; pathAdd: boolean; setPathAdd: (on: boolean) => void }) {
   const look = obj(thing.look);
   const setLook = (c: Obj) => set({ look: { ...look, ...c } }, say("شكل الشي|A thing's look|מראה הפריט"));
   const tags = (Array.isArray(thing.tags) ? thing.tags : []).map(String).join(", ");
@@ -389,13 +405,15 @@ function ThingSettings({ thing, is3d, lang, busy, set, onRemove, onPicture, path
     <div className="space-y-1.5 rounded-lg bg-white/4 p-2" data-testid="game-ed-thing-settings">
       <div className="flex items-center justify-between text-[11px] text-white/75"><b>{String(thing.id)}</b><button type="button" className="text-red-300 hover:text-red-200" disabled={busy} onClick={onRemove} data-testid="game-ed-remove">{say("امحيه|Remove it|הסירו")}</button></div>
       <Row label={say("بيطلع بالقواعد بس ✦|Made by rules only ✦|נוצר רק בכללים ✦")}><input type="checkbox" checked={thing.template === true} disabled={busy} onChange={(e) => set({ template: e.target.checked || undefined })} data-testid="game-ed-template-box" /></Row>
-      <Row label={say("شكله|Its look|המראה")}><Choose label={say("شكله|Its look|המראה")} value={String(look.kind ?? "box")} options={[["emoji", "⭐"], ["box", say("مربّع|Box|ריבוע")], ["circle", say("دائرة|Circle|עיגול")], ["image", say("صورة|Picture|תמונה")], ["sprite", say("صورة حركات|Sprite sheet|גיליון ספרייטים")], ["text", say("كلام|Words|מילים")]] as const} onPick={(k) => { if (k === "image" || k === "sprite") onPicture(k); else setLook({ kind: k, ...(k === "emoji" && !look.emoji ? { emoji: "⭐" } : {}), ...(k === "text" && !look.text ? { text: { [lang]: say("نص|Text|טקסט") } } : {}) }); }} disabled={busy} testId="game-ed-look" /></Row>
+      <Row label={say("شكله|Its look|המראה")}><Choose label={say("شكله|Its look|המראה")} value={String(look.kind ?? "box")} options={[["emoji", "⭐"], ["box", say("مربّع|Box|ריבוע")], ["circle", say("دائرة|Circle|עיגול")], ["image", say("صورة|Picture|תמונה")], ["sprite", say("صورة حركات|Sprite sheet|גיליון ספרייטים")], ["frames", say("صور لكل حالة|Pictures for each state|תמונות לכל מצב")], ["text", say("كلام|Words|מילים")]] as const} onPick={(k) => { if (k === "image" || k === "sprite") onPicture(k); else if (k === "frames") set({ look: framesFrom(look) }, say("صور لكل حالة|Pictures for each state|תמונות לכל מצב")); else setLook({ kind: k, ...(k === "emoji" && !look.emoji ? { emoji: "⭐" } : {}), ...(k === "text" && !look.text ? { text: { [lang]: say("نص|Text|טקסט") } } : {}) }); }} disabled={busy} testId="game-ed-look" /></Row>
       {look.kind === "emoji" ? <Row label={say("الإيموجي|The emoji|האימוג'י")}><input className={`${ctl} w-20`} defaultValue={String(look.emoji ?? "")} maxLength={8} onBlur={(e) => e.target.value.trim() && setLook({ emoji: e.target.value.trim() })} data-testid="game-ed-emoji" /></Row> : null}
       {look.kind === "text" ? <Row label={say("الكلام|The words|המילים")}><input className={`${ctl} w-28`} defaultValue={String(obj(look.text)[lang] ?? "")} maxLength={40} onBlur={(e) => setLook({ text: { ...obj(look.text), [lang]: e.target.value.trim() } })} data-testid="game-ed-words" /></Row> : null}
       {look.kind === "sprite" ? <SheetSettings look={look} busy={busy} set={setLook} onPicture={() => onPicture("sprite")} /> : null}
-      {look.kind !== "image" && look.kind !== "sprite" ? <Row label={say("لونه|Its colour|הצבע")}><Choose label={say("لونه|Its colour|הצבע")} value={String(look.color ?? "accent")} options={COLOUR_TOKENS.map((c) => [c, c] as const)} onPick={(c) => setLook({ color: c })} disabled={busy} testId="game-ed-colour" /></Row> : look.kind === "image" ? <button type="button" className={btn} disabled={busy} onClick={() => onPicture("image")}>{say("بدّل الصورة|Change the picture|החליפו תמונה")}</button> : null}
+      {look.kind === "frames" ? <FramesSettings thing={thing} busy={busy} setLook={(l) => set({ look: l }, say("صور الحالات|The states' pictures|תמונות המצבים"))} onPicture={(st) => onPicture(`frame:${st}`)} /> : null}
+      {look.kind !== "image" && look.kind !== "sprite" && look.kind !== "frames" ? <Row label={say("لونه|Its colour|הצבע")}><Choose label={say("لونه|Its colour|הצבע")} value={String(look.color ?? "accent")} options={COLOUR_TOKENS.map((c) => [c, c] as const)} onPick={(c) => setLook({ color: c })} disabled={busy} testId="game-ed-colour" /></Row> : look.kind === "image" ? <button type="button" className={btn} disabled={busy} onClick={() => onPicture("image")}>{say("بدّل الصورة|Change the picture|החליפו תמונה")}</button> : null}
       <Row label={say("جسمه|Its body|הגוף")}><Choose label={say("جسمه|Its body|הגוף")} value={String(thing.body ?? "none")} options={named(BODY_NAMES)} onPick={(v) => set({ body: v })} disabled={busy} testId="game-ed-body" /></Row>
       <Row label={say("مين بيحرّكه|Who moves it|מי מזיז")}><Choose label={say("مين بيحرّكه|Who moves it|מי מזיז")} value={String(thing.control ?? "none")} options={named(CONTROL_NAMES)} onPick={(v) => set({ control: v })} disabled={busy} testId="game-ed-control" /></Row>
+      {thing.control && thing.control !== "none" ? <Row label={say("مين بيلعب فيه|Who plays it|מי משחק בו")}><Choose label={say("مين بيلعب فيه|Who plays it|מי משחק בו")} value={String(thing.player ?? 1)} options={[["1", say("اللاعب 1: الأسهم|Player 1: the arrows|שחקן 1: החצים")], ["2", say("اللاعب 2: W A S D|Player 2: W A S D|שחקן 2: W A S D")]] as const} onPick={(v) => set({ player: v === "2" ? 2 : undefined })} disabled={busy} testId="game-ed-player" /></Row> : null}
       <Row label={say("تصرّفه|Its behaviour|ההתנהגות")}><Choose label={say("تصرّفه|Its behaviour|ההתנהגות")} value={String(thing.behave ?? "none")} options={named(BEHAVE_NAMES)} onPick={(v) => set({ behave: v, ...(v === "path" && !pathPoints(thing).length ? { path: { points: [[200, 0]] } } : {}) })} disabled={busy} testId="game-ed-behave" /></Row>
       {thing.behave === "guard" || thing.behave === "flee" ? <Num label={say("قدّيش بيشوف|How far it sees|כמה רחוק הוא רואה")} value={num(thing.sight, 320)} min={0} max={3000} step={10} onSave={(v) => set({ sight: v })} testId="game-ed-sight" /> : null}
       {thing.behave === "path" ? <PathSettings thing={thing} busy={busy} set={set} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : null}
@@ -618,10 +636,12 @@ function RuleBuilder({ rule, game, whos, templates, busy, set, onRemove }: {
   const setAct = (i: number, c: Obj) => set({ ...rule, do: acts.map((a, j) => (j === i ? { ...a, ...c } : a)) });
   const who = (value: unknown, onPick: (v: string) => void, label: string, testId?: string) => <Choose label={label} value={String(value ?? "")} options={whos} onPick={onPick} disabled={busy} testId={testId} />;
   const actOptions = named(ACT_NAMES).filter(([k]) => actPossible(k, game));
+  const actions = actionNames(game);
   return (
     <div className="space-y-2 rounded-lg bg-white/4 p-2" data-testid="game-ed-rule-builder">
       <div className="space-y-1">
-        <Choose label={say("لما|When|כאשר")} value={String(when.on ?? "start")} options={named(WHEN_NAMES)} onPick={(v) => set({ ...rule, when: newWhen(v, game) })} disabled={busy} testId="game-ed-when" />
+        <Choose label={say("لما|When|כאשר")} value={String(when.on ?? "start")} options={named(WHEN_NAMES).filter(([k]) => k !== "action" || actions.length > 0 || when.on === "action")} onPick={(v) => set({ ...rule, when: newWhen(v, game) })} disabled={busy} testId="game-ed-when" />
+        {when.on === "action" ? <div className="flex flex-wrap items-center gap-1 text-[11px] text-white/55">{who(when.who, (v) => setWhen({ who: v }), say("مين|Which|מי"), "game-ed-who")}<span>{say("يعمل|does|עושה")}</span><Choose label={say("الفعل|The action|הפעולה")} value={String(when.name ?? "")} options={[...new Set([...actions, String(when.name ?? "")])].filter(Boolean).map((n) => [n, n] as const)} onPick={(v) => setWhen({ name: v })} disabled={busy} testId="game-ed-action-pick" /></div> : null}
         {when.on === "every" ? <Num label={say("كل (ثانية)|Every (seconds)|כל (שניות)")} value={num(when.seconds, 1)} min={0.2} max={60} step={0.1} onSave={(v) => setWhen({ seconds: v })} testId="game-ed-every" /> : null}
         {when.on === "press" ? <Choose label={say("الزر|The key|המקש")} value={String(when.key ?? "Space")} options={named(KEY_NAMES)} onPick={(v) => setWhen({ key: v })} disabled={busy} testId="game-ed-press-key" /> : null}
         {when.on === "beat" ? <div className="flex gap-1">
@@ -654,6 +674,15 @@ function RuleBuilder({ rule, game, whos, templates, busy, set, onRemove }: {
               <Choose label={say("السلّم|The scale|הסולם")} value={String(a.scale ?? "pentatonic")} options={named(SCALE_NAMES)} onPick={(v) => setAct(i, { scale: v })} disabled={busy} testId="game-ed-note-scale" />
               <Choose label={say("أي نغمة|Which note|איזה צליל")} value={String(a.step ?? -1)} options={[["-1", say("اللي بعدها (لحن طالع)|The next (a tune going up)|הבא (מנגינה עולה)")], ["-2", say("عشوائية|At random|אקראי")], ...Array.from({ length: 15 }, (_, k) => [String(k), `${k + 1}`] as const)] as const} onPick={(v) => setAct(i, { step: Number(v) })} disabled={busy} testId="game-ed-note-step" />
             </div> : null}
+            {a.act === "pose" ? <div className="flex flex-wrap gap-1">
+              <Choose label={say("مين|Which|מי")} value={String(a.who ?? "self")} options={[["self", say("الأول|The first|הראשון")], ["other", say("التاني|The second|השני")]] as const} onPick={(v) => setAct(i, { who: v })} disabled={busy} />
+              <Choose label={say("أي حالة|Which state|איזה מצב")} value={String(a.state ?? "hurt")} options={[...new Set([...gameStates(game), String(a.state ?? "hurt")])].map((st) => [st, stateWord(st)] as const)} onPick={(v) => setAct(i, { state: v })} disabled={busy} testId="game-ed-pose-state" />
+              <Num label={say("لكم ثانية|For how long (s)|לכמה זמן (שנ׳)")} value={num(a.time, 0.5)} min={0.1} max={10} step={0.1} onSave={(v) => setAct(i, { time: v })} testId="game-ed-pose-time" />
+            </div> : null}
+            {a.act === "dash" ? <>
+              <Choose label={say("مين|Which|מי")} value={String(a.who ?? "self")} options={[["self", say("الأول|The first|הראשון")], ["other", say("التاني|The second|השני")]] as const} onPick={(v) => setAct(i, { who: v })} disabled={busy} />
+              <Num label={say("سرعته (0 = تلقائي)|Its speed (0 = automatic)|המהירות (0 = אוטומטי)")} value={num(a.power, 0)} min={0} max={3000} step={50} onSave={(v) => setAct(i, { power: v || undefined })} testId="game-ed-dash-power" />
+            </> : null}
             {a.act === "home" || a.act === "cut" || a.act === "flash" ? <Choose label={say("مين|Which|מי")} value={String(a.who ?? "self")} options={[["self", say("الأول|The first|הראשון")], ["other", say("التاني|The second|השני")]] as const} onPick={(v) => setAct(i, { who: v })} disabled={busy} /> : null}
             {a.act === "explode" ? <>
               <Choose label={say("وين|Where|איפה")} value={String(a.who ?? "self")} options={[["self", say("عند الأول|At the first|אצל הראשון")], ["other", say("عند التاني|At the second|אצל השני")]] as const} onPick={(v) => setAct(i, { who: v })} disabled={busy} />
@@ -788,7 +817,15 @@ function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, s
           ctx.translate(b.x, b.y);
           ctx.rotate(b.rot);
           const look = b.thing.look;
-          if (look.kind === "sprite" && look.src) {
+          if (look.frames) {
+            // Pictures for each state: its state's picture now, turned the way it faces (flashed: brighter).
+            const pic = framePic(look, b.shown, s.t - b.shownAt);
+            ctx.scale(look.frames.mirror ? -b.face : b.face, 1);
+            const lit = Math.max(0, 1 - (s.t - b.flash) / 0.25);
+            if (lit) { ctx.scale(1 + 0.15 * lit, 1 + 0.15 * lit); ctx.filter = `brightness(${(1 + 0.9 * lit).toFixed(2)})`; }
+            if (pic) ctx.drawImage(lookOf(`${b.of}|${pic}`, frameLook(pic, look.color), b.thing.w, b.thing.h), -b.w / 2, -b.h / 2, b.w, b.h);
+            ctx.filter = "none";
+          } else if (look.kind === "sprite" && look.src) {
             // The frame of its state, turned the way it faces.
             const img = pictureOf(look.src);
             if (img.complete && img.naturalWidth) {
@@ -850,27 +887,17 @@ function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, s
       setHud((h) => (h.phase === s.phase && h.score === s.score && h.lives === s.lives && h.time === timeLeft(s) && h.cam === cam && h.level === lvl ? h : { phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), cam, level: lvl }));
     };
     frame = requestAnimationFrame(loop);
-    const keys = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"]);
-    const name = (e: KeyboardEvent) => (e.code === "Space" || e.key === " " ? "Space" : e.key);
+    // The game's own keys (M1: letters, digits, Shift; W A S D for a second player), not while typing in a box.
+    const keys = keysOf(spec), two = spec.things.some((t) => t.player === 2);
+    const typing = (e: KeyboardEvent) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "");
     const down = (e: KeyboardEvent) => {
-      const k = name(e);
-      if (!keys.has(k) || s.phase !== "playing") return;
+      const k = keyName(e);
+      if (!keys.has(k) || s.phase !== "playing" || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault();
-      if (k === "ArrowLeft") input.current.left = true;
-      if (k === "ArrowRight") input.current.right = true;
-      if (k === "ArrowUp") input.current.up = true;
-      if (k === "ArrowDown") input.current.down = true;
-      if (k === "Space" || k === "ArrowUp") input.current.jumpHeld = true;
+      holdKey(input.current, k, true, two);
       if (!e.repeat) input.current.pressed.push(k);
     };
-    const up = (e: KeyboardEvent) => {
-      const k = name(e);
-      if (k === "ArrowLeft") input.current.left = false;
-      if (k === "ArrowRight") input.current.right = false;
-      if (k === "ArrowUp") input.current.up = false;
-      if (k === "ArrowDown") input.current.down = false;
-      if (k === "Space" || k === "ArrowUp") input.current.jumpHeld = false;
-    };
+    const up = (e: KeyboardEvent) => holdKey(input.current, keyName(e), false, two);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { cancelAnimationFrame(frame); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); endGame(s); };
@@ -890,7 +917,7 @@ function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, s
           <button type="button" className={main} disabled={waiting} onClick={() => { if (state.current) { startGame(state.current); setHud({ phase: "playing", score: 0, lives: spec.lives, time: timeLeft(state.current), cam: Math.round(state.current.cx), level: state.current.level + 1 }); } }} data-testid="game-ed-play">
             {hud.phase === "ready" ? say("▶ ابدأ|▶ Start|▶ התחלה") : hud.phase === "won" ? say("ربحت! العب كمان|Won! Play again|ניצחת! שוב") : say("خسرت، العب كمان|Lost, play again|הפסדת, שוב")}
           </button>
-        ) : <span className="text-white/45">{say("الأسهم والمسافة والماوس|Arrows, Space and the mouse|חצים, רווח והעכבר")}</span>}
+        ) : <span className="text-white/45">{say("الأسهم والمسافة والماوس|Arrows, Space and the mouse|חצים, רווח והעכבר")}{spec.things.some((t) => t.player === 2) ? say(" · اللاعب 2: W A S D| · Player 2: W A S D| · שחקן 2: W A S D") : ""}</span>}
       </div>
       <div className="relative">
       <canvas ref={canvas} className="w-full touch-none rounded-xl" data-post={spec.post || undefined} style={{ aspectRatio: `${spec.w} / ${spec.h}`, imageRendering: spec.post === "pixel" ? "pixelated" : undefined, filter: spec.post === "mono" ? "grayscale(1)" : spec.post === "dream" ? "blur(0.6px) saturate(1.35) brightness(1.05)" : undefined }}
@@ -900,6 +927,106 @@ function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, s
       {/* A vignette and an old screen's lines over the picture. */}
       {spec.post === "vignette" || spec.post === "crt" || spec.post === "dream" ? <div className="pointer-events-none absolute inset-0 rounded-xl" style={{ background: `${spec.post === "crt" ? "repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0 1px, transparent 1px 3px), " : ""}radial-gradient(circle at 50% 50%, transparent 55%, rgba(0,0,0,${spec.post === "vignette" ? 0.55 : 0.35}) 100%)` }} /> : null}
       </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- M1: pictures for each state, actions */
+
+/**
+ * Pictures for each state: each state (still, moving, up, down, hurt, each action's, any of its own) its pictures,
+ * from the media library or an emoji typed in, their speed and whether they show once; which way the pictures face.
+ */
+function FramesSettings({ thing, busy, setLook, onPicture }: { thing: Obj; busy: boolean; setLook: (look: Obj) => void; onPicture: (state: string) => void }) {
+  const look = obj(thing.look);
+  const frames = obj(look.frames), states = obj(frames.states);
+  const [own, setOwn] = useState("");
+  const [extra, setExtra] = useState<string[]>([]);
+  const all = [...new Set([...statesOf(thing), ...extra])];
+  const ownName = own.trim().toLowerCase();
+  return (
+    <div className="space-y-1.5 rounded-md border border-white/8 p-1.5" data-testid="game-ed-frames">
+      <p className="text-[10px] leading-4 text-white/45">{say("لكل حالة صورها: صورة وحدة ثابتة، أو كم صورة بتتبدّل (مثلاً ماشي: صورة 2 و3). الحالة اللي ما إلها صور بتاخد صور «واقف».|Each state its pictures: one that stays, or a few that take turns (moving: pictures 2 and 3, say). A state without pictures uses Still's.|לכל מצב התמונות שלו: אחת קבועה, או כמה שמתחלפות (תנועה: תמונות 2 ו־3, למשל). מצב בלי תמונות משתמש בתמונות של «עומד».")}</p>
+      {all.map((st) => {
+        const x = obj(states[st]);
+        const pics = (Array.isArray(x.pics) ? x.pics : []).map(String);
+        return (
+          <div key={st} className="space-y-1 rounded bg-white/4 p-1" data-testid="game-ed-state" data-state={st}>
+            <div className="flex items-center justify-between gap-1 text-[11px] text-white/70">
+              <b>{stateWord(st)}</b>
+              {pics.length > 1 ? (
+                <span className="flex items-center gap-1">
+                  <input type="number" className={`${ctl} w-12`} min={1} max={30} defaultValue={num(x.fps, 8)} aria-label={say("صور بالثانية|Pictures a second|תמונות לשנייה")} onBlur={(e) => setLook(withStateOpt(look, st, { fps: Math.max(1, Math.min(30, Number(e.target.value) || 8)) }))} data-testid="game-ed-state-fps" />
+                  <label className="flex items-center gap-0.5 text-[10px]"><input type="checkbox" checked={x.once === true} disabled={busy} onChange={(e) => setLook(withStateOpt(look, st, { once: e.target.checked || undefined }))} data-testid="game-ed-state-once" />{say("مرّة|once|פעם")}</label>
+                </span>
+              ) : !pics.length ? <span className="text-[10px] text-white/35">{say("صور «واقف»|Still's pictures|התמונות של «עומד»")}</span> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {pics.map((p, i) => (
+                <span key={`${p}-${i}`} className="group relative flex h-9 w-9 items-center justify-center overflow-hidden rounded bg-white/6 text-lg" data-testid="game-ed-pic">
+                  {isPicture(p) ? <img src={p} alt="" className="h-full w-full object-contain" draggable={false} /> : p}
+                  <button type="button" className="absolute end-0 top-0 hidden h-4 w-4 rounded-full bg-black/70 text-[9px] leading-4 text-white group-hover:block disabled:hidden" disabled={busy || (st === "idle" && pics.length === 1)} onClick={() => setLook(withPic(look, st, null, i))} aria-label={say("امحي الصورة|Remove the picture|הסירו את התמונה")} data-testid="game-ed-pic-remove">✕</button>
+                </span>
+              ))}
+              {pics.length < 8 ? <>
+                <button type="button" className={btn} disabled={busy} onClick={() => onPicture(st)} title={say("صورة من المكتبة|A picture from the library|תמונה מהספרייה")} aria-label={say("صورة من المكتبة|A picture from the library|תמונה מהספרייה")} data-testid="game-ed-pic-add">🖼️+</button>
+                <input className={`${ctl} w-12`} maxLength={8} placeholder="😀" aria-label={say("إيموجي|An emoji|אימוג'י")} disabled={busy} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} onBlur={(e) => { const v = e.target.value.trim(); if (v) { setLook(withPic(look, st, v)); e.target.value = ""; } }} data-testid="game-ed-pic-emoji" />
+              </> : null}
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex items-center gap-1">
+        <input className={`${ctl} w-28`} value={own} onChange={(e) => setOwn(e.target.value)} placeholder={say("حالة إلك (بالإنجليزي)|A state of your own|מצב משלכם")} aria-label={say("حالة إلك|A state of your own|מצב משלכם")} data-testid="game-ed-state-new" />
+        <button type="button" className={btn} disabled={busy || !TAG.test(ownName) || all.includes(ownName)} onClick={() => { setExtra((x) => [...x, ownName]); setOwn(""); }} data-testid="game-ed-state-add">+ {say("حالة|State|מצב")}</button>
+      </div>
+      <Row label={say("الصور بتطلّع عالشمال|The pictures face left|התמונות פונות שמאלה")}><input type="checkbox" checked={frames.mirror === true} disabled={busy} onChange={(e) => setLook({ ...look, frames: { ...frames, mirror: e.target.checked || undefined } })} data-testid="game-ed-frames-mirror" /></Row>
+    </div>
+  );
+}
+
+/** A thing's actions: each its name, key, touch button (and its icon), what it does by itself, its wait, how long its
+ *  pictures show, and a ready rule that throws a copy ahead. */
+function ActionsSettings({ game, id, busy, onChange }: { game: Obj; id: string; busy: boolean; onChange: (label: string, next: Obj) => void }) {
+  const thing = thingsOf(game).find((t) => t.id === id);
+  if (!thing) return null;
+  const actions = (Array.isArray(thing.actions) ? thing.actions : []) as Obj[];
+  const tpl = templatesOf(game)[0];
+  const set = (i: number, c: Obj) => onChange(say("فعل|An action|פעולה"), withActionAt(game, id, i, c));
+  return (
+    <div className="space-y-1.5 rounded-lg bg-white/4 p-2" data-testid="game-ed-actions">
+      <div className="flex items-center justify-between text-[11px] text-white/75">
+        <b>{say("أفعاله عالأزرار|Its actions on keys|הפעולות שלו במקשים")}</b>
+        <button type="button" className={btn} disabled={busy || actions.length >= 8} onClick={() => { const next = withNewAction(game, id); if (next) onChange(say("فعل جديد|A new action|פעולה חדשה"), next); }} data-testid="game-ed-action-add">+ {say("فعل|Action|פעולה")}</button>
+      </div>
+      {!actions.length ? <p className="text-[10px] leading-4 text-white/40">{say("فعل لأي زر: رمي، اندفاع، ضربة… بصوره وقواعده.|An action on any key: shoot, dash, punch… with its pictures and rules.|פעולה על כל מקש: ירי, זינוק, אגרוף… עם התמונות והכללים שלה.")}</p> : null}
+      {actions.map((a, i) => {
+        const name = String(a.name ?? "");
+        return (
+          <div key={`${name}-${i}`} className="space-y-1 rounded-md border border-white/8 p-1.5" data-testid="game-ed-action" data-action={name}>
+            <div className="flex items-center gap-1">
+              <input className={`${ctl} w-24`} defaultValue={name} list="game-ed-action-names" disabled={busy} aria-label={say("اسم الفعل|The action's name|שם הפעולה")} onBlur={(e) => { if (e.target.value === name) return; const next = withActionName(game, id, name, e.target.value); if (next) onChange(say("اسم الفعل|The action's name|שם הפעולה"), next); else e.target.value = name; }} data-testid="game-ed-action-name" />
+              <Choose label={say("الزر|The key|המקש")} value={String(a.key ?? "Space")} options={named(KEY_NAMES)} onPick={(v) => set(i, { key: v })} disabled={busy} testId="game-ed-action-key" />
+              <span className="flex-1" />
+              <button type="button" className="text-[11px] text-white/40 hover:text-red-300" disabled={busy} onClick={() => onChange(say("محيت فعل|An action removed|פעולה הוסרה"), withoutAction(game, id, name))} aria-label={say("امحي الفعل|Remove the action|הסירו את הפעולה")} data-testid="game-ed-action-remove">✕</button>
+            </div>
+            <Row label={say("زر عالموبايل|A button on phones|כפתור בטלפון")}>
+              <span className="flex items-center gap-1">
+                <input type="checkbox" checked={a.button === true} disabled={busy} onChange={(e) => set(i, { button: e.target.checked || undefined })} data-testid="game-ed-action-button" />
+                {a.button ? <input className={`${ctl} w-12`} defaultValue={String(a.icon ?? "")} maxLength={4} placeholder="⚡" disabled={busy} aria-label={say("شكل الزر|The button's icon|סמל הכפתור")} onBlur={(e) => set(i, { icon: e.target.value.trim() || undefined })} data-testid="game-ed-action-icon" /> : null}
+              </span>
+            </Row>
+            <Row label={say("شو بيعمل لحاله|What it does by itself|מה היא עושה לבד")}><Choose label={say("شو بيعمل لحاله|What it does by itself|מה היא עושה לבד")} value={String(a.move ?? "")} options={named(MOVE_NAMES)} onPick={(v) => set(i, { move: v || undefined })} disabled={busy} testId="game-ed-action-move" /></Row>
+            {a.move ? <Num label={a.move === "jump" ? say("قوّة النطّة (0 = قوّته)|Jump strength (0 = its own)|כוח הקפיצה (0 = שלו)") : say("سرعة الاندفاع (0 = تلقائي)|Dash speed (0 = automatic)|מהירות הזינוק (0 = אוטומטי)")} value={num(a.power, 0)} min={0} max={3000} step={50} onSave={(v) => set(i, { power: v || undefined })} testId="game-ed-action-power" /> : null}
+            <Num label={say("انتظار بين مرّة ومرّة (ث)|Wait between times (s)|המתנה בין פעם לפעם (שנ׳)")} value={num(a.cooldown, 0.3)} min={0} max={30} step={0.05} onSave={(v) => set(i, { cooldown: v })} testId="game-ed-action-cooldown" />
+            <Num label={say("قدّيش بتنعرض صوره (ث)|How long its pictures show (s)|כמה זמן מוצגות התמונות (שנ׳)")} value={num(a.pose, 0.3)} min={0} max={5} step={0.05} onSave={(v) => set(i, { pose: v })} testId="game-ed-action-pose" />
+            {!actionHasRule(game, id, name) && tpl ? (
+              <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("قاعدة للفعل|A rule for the action|כלל לפעולה"), withShotRule(game, id, name, String(tpl.id)))} data-testid="game-ed-action-shoot">{say(`＋ قاعدة: يرمي ${String(tpl.id)} لقدّام|＋ A rule: throws ${String(tpl.id)} ahead|＋ כלל: זורק ${String(tpl.id)} קדימה`)}</button>
+            ) : null}
+          </div>
+        );
+      })}
+      <datalist id="game-ed-action-names">{ACTION_PRESETS.map(([k, l]) => <option key={k} value={k}>{say(l)}</option>)}</datalist>
     </div>
   );
 }

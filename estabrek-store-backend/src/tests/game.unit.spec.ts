@@ -206,4 +206,39 @@ describe("a game on the page", () => {
     expect(issues({ ...base, rules: [{ when: { on: "rest", who: "#ghost" }, do: [{ act: "home" }] }] }).join()).toMatch(/No thing or tag “#ghost”/);
     expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "explode", radius: 5 }] }] }).length).toBeGreaterThan(0);
   });
+
+  test("M1: pictures for each state, actions on any key, a second player, and the rules for them", () => {
+    const hero = thing("hero", {
+      control: "platform", player: 2,
+      look: { kind: "frames", frames: { mirror: true, states: { idle: { pics: ["🙂", "https://cdn.example.com/a.png"] }, run: { pics: ["😀", "😃"], fps: 8, once: true }, zap: { pics: [] } } } },
+      actions: [{ name: "zap", key: "X", button: true, icon: "⚡", cooldown: 0.4, pose: 0.3 }, { name: "dash", key: "Shift", move: "dash", power: 900 }],
+    });
+    const bolt = thing("bolt", { template: true });
+    const base = {
+      things: [hero, bolt],
+      rules: [
+        { when: { on: "action", who: "hero", name: "zap" }, do: [{ act: "spawn", what: "bolt", at: "front" }, { act: "pose", state: "zap", time: 0.5 }, { act: "dash", who: "self", power: 0 }] },
+        { when: { on: "key", key: "7" }, do: [{ act: "score", add: 1 }] },
+        { when: { on: "press", key: "Q", a: "hero", b: "bolt" }, do: [{ act: "win" }] },
+      ],
+    };
+    expect(issues(base)).toEqual([]);
+    const bad = (more: Record<string, unknown>) => issues({ ...base, things: [{ ...hero, ...more }, bolt] }).length;
+    expect(bad({ look: { kind: "frames" } })).toBeGreaterThan(0);
+    expect(bad({ look: { kind: "frames", frames: { states: { idle: { pics: ["javascript:alert(1)"] } } } } })).toBeGreaterThan(0);
+    expect(bad({ look: { kind: "frames", frames: { states: { idle: { pics: ["<b>"] } } } } })).toBeGreaterThan(0);
+    expect(bad({ look: { kind: "frames", frames: { states: { "Bad Name": { pics: ["🙂"] } } } } })).toBeGreaterThan(0);
+    expect(bad({ look: { kind: "frames", frames: { states: { idle: { pics: Array(9).fill("🙂") } } } } })).toBeGreaterThan(0);
+    expect(bad({ actions: [{ name: "zap" }, { name: "zap" }] })).toBeGreaterThan(0);
+    expect(bad({ actions: [{ name: "zap", key: "KeyX" }] })).toBeGreaterThan(0);
+    expect(bad({ actions: [{ name: "zap", icon: "<b>" }] })).toBeGreaterThan(0);
+    expect(bad({ actions: [{ name: "zap", move: "fly" }] })).toBeGreaterThan(0);
+    expect(bad({ actions: Array.from({ length: 9 }, (_, i) => ({ name: `a${i}` })) })).toBeGreaterThan(0);
+    expect(bad({ player: 3 })).toBeGreaterThan(0);
+    expect(issues({ ...base, rules: [{ when: { on: "action", who: "#ghost", name: "zap" }, do: [{ act: "win" }] }] }).join()).toMatch(/#ghost/);
+    expect(issues({ ...base, rules: [{ when: { on: "action", who: "hero", name: "Bad Name" }, do: [{ act: "win" }] }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "pose", state: "Bad" }] }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "dash", power: 9999 }] }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, rules: [{ when: { on: "key", key: "F13" }, do: [{ act: "win" }] }] }).length).toBeGreaterThan(0);
+  });
 });

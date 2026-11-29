@@ -467,4 +467,86 @@ describe("the game editor", () => {
     fireEvent.change(screen.getByTestId("game-ed-who"), { target: { value: "#good" } });
     expect((last().rules as Obj[]).at(-1)!.when).toEqual({ on: "tip", who: "#good" });
   });
+
+  test("M1: pictures for each state: the look made so, an emoji added to moving, its speed; the second player", () => {
+    const { things } = mount();
+    fireEvent.change(screen.getByTestId("game-ed-look"), { target: { value: "frames" } });
+    expect(things().find((t) => t.id === "bag")!.look).toMatchObject({ kind: "frames", frames: { states: { idle: { pics: ["🛍️"] } } } });
+    const frames = screen.getByTestId("game-ed-frames");
+    const states = screen.getAllByTestId("game-ed-state").map((s) => s.getAttribute("data-state"));
+    expect(states).toEqual(["idle", "run", "jump", "fall", "hurt"]);
+    const run = screen.getAllByTestId("game-ed-state").find((s) => s.getAttribute("data-state") === "run")!;
+    const emoji = run.querySelector("[data-testid=game-ed-pic-emoji]") as HTMLInputElement;
+    fireEvent.change(emoji, { target: { value: "😀" } });
+    fireEvent.blur(emoji);
+    const again = screen.getAllByTestId("game-ed-state").find((s) => s.getAttribute("data-state") === "run")!.querySelector("[data-testid=game-ed-pic-emoji]") as HTMLInputElement;
+    fireEvent.change(again, { target: { value: "😃" } });
+    fireEvent.blur(again);
+    expect(obj(obj(obj(things().find((t) => t.id === "bag")!.look).frames).states).run).toEqual({ pics: ["😀", "😃"] });
+    const fps = screen.getAllByTestId("game-ed-state").find((s) => s.getAttribute("data-state") === "run")!.querySelector("[data-testid=game-ed-state-fps]") as HTMLInputElement;
+    fireEvent.change(fps, { target: { value: "5" } });
+    fireEvent.blur(fps);
+    expect(obj(obj(obj(things().find((t) => t.id === "bag")!.look).frames).states).run).toEqual({ pics: ["😀", "😃"], fps: 5 });
+    // Its only still picture can't be taken away.
+    const idle = screen.getAllByTestId("game-ed-state").find((s) => s.getAttribute("data-state") === "idle")!;
+    expect((idle.querySelector("[data-testid=game-ed-pic-remove]") as HTMLButtonElement).disabled).toBe(true);
+    expect(frames).toBeTruthy();
+    // The second player.
+    fireEvent.change(screen.getByTestId("game-ed-player"), { target: { value: "2" } });
+    expect(things().find((t) => t.id === "bag")!.player).toBe(2);
+  });
+
+  test("M1: an action added on a free key, its move and button, a ready rule to throw a copy ahead, and the rules for it", () => {
+    const { last, things } = mount();
+    fireEvent.click(screen.getByTestId("game-ed-action-add"));
+    expect(things().find((t) => t.id === "bag")!.actions).toEqual([{ name: "shoot", key: "X", button: true, cooldown: 0.3, pose: 0.3 }]);
+    fireEvent.change(screen.getByTestId("game-ed-action-key"), { target: { value: "C" } });
+    fireEvent.change(screen.getByTestId("game-ed-action-move"), { target: { value: "dash" } });
+    expect((things().find((t) => t.id === "bag")!.actions as Obj[])[0]).toMatchObject({ key: "C", move: "dash" });
+    fireEvent.click(screen.getByTestId("game-ed-action-shoot"));
+    expect((last().rules as Obj[]).at(-1)).toEqual({ when: { on: "action", who: "bag", name: "shoot" }, do: [{ act: "spawn", what: "gift", at: "front" }, { act: "sound", kind: "laser" }] });
+    expect(screen.queryByTestId("game-ed-action-shoot")).toBeNull();
+    // Renamed: the rule follows.
+    const name = screen.getByTestId("game-ed-action-name");
+    fireEvent.change(name, { target: { value: "throw" } });
+    fireEvent.blur(name);
+    expect(obj((last().rules as Obj[]).at(-1)!.when).name).toBe("throw");
+    // A rule built for it: show the hurt pictures a moment, and dash.
+    fireEvent.click(screen.getByTestId("game-ed-rule-add"));
+    fireEvent.change(screen.getByTestId("game-ed-when"), { target: { value: "action" } });
+    expect((last().rules as Obj[]).at(-1)!.when).toEqual({ on: "action", who: "bag", name: "throw" });
+    fireEvent.change(screen.getByTestId("game-ed-act-kind"), { target: { value: "pose" } });
+    fireEvent.change(screen.getByTestId("game-ed-pose-state"), { target: { value: "throw" } });
+    expect(((last().rules as Obj[]).at(-1)!.do as Obj[])[0]).toEqual({ act: "pose", who: "self", state: "throw", time: 0.5 });
+    fireEvent.change(screen.getByTestId("game-ed-act-add"), { target: { value: "dash" } });
+    expect(((last().rules as Obj[]).at(-1)!.do as Obj[])[1]).toEqual({ act: "dash", who: "self", power: 0 });
+    // Taken away: its rules with it.
+    const n = (last().rules as Obj[]).length;
+    fireEvent.click(screen.getByTestId("game-ed-action-remove"));
+    expect(things().find((t) => t.id === "bag")!.actions).toEqual([]);
+    expect((last().rules as Obj[]).length).toBe(n - 2);
+  });
+
+  test("M1: the moods tried here: X zaps, the face's pictures drawn, no hitch", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    mount("moods");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await act(async () => { for (let i = 0; i < 30; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    fireEvent.keyDown(window, { code: "ArrowRight", key: "ArrowRight" });
+    await act(async () => {
+      for (let i = 0; i < 150; i++) {
+        if (i % 20 === 0) { fireEvent.keyDown(window, { code: "KeyX", key: "x" }); fireEvent.keyUp(window, { code: "KeyX", key: "x" }); }
+        now += 1000 / 60; frames.shift()?.(now);
+      }
+    });
+    fireEvent.keyUp(window, { code: "ArrowRight", key: "ArrowRight" });
+    const trying = screen.getByTestId("game-ed-trying");
+    expect(trying.getAttribute("data-phase")).toBe("playing");
+    expect(Number(trying.getAttribute("data-score"))).toBeGreaterThan(0);
+  });
 });

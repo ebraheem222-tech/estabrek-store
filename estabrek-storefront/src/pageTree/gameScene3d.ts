@@ -15,7 +15,7 @@
  */
 import type * as T from "three";
 import type { Body, GameState } from "./gameEngine";
-import { heightOf3d, shapeOf3d, type GameSpec, type GameThing } from "./gameSpec";
+import { frameLook, framePic, heightOf3d, shapeOf3d, type GameSpec, type GameThing } from "./gameSpec";
 import { lookCanvas, sheetFrame } from "./gameDraw";
 import { alphaOf, burst, confetti, type Particles } from "./gameParticles";
 import { physJoints } from "./gamePhysics";
@@ -129,7 +129,15 @@ export function scene3d(o: Opts): Scene3D {
   };
 
   /* ---- things */
-  type Made = { obj: T.Object3D; mat: T.MeshStandardMaterial | null; shape: ReturnType<typeof shapeOf3d>; h3: number; uv?: T.BufferAttribute; mixer?: T.AnimationMixer; clips?: T.AnimationClip[]; playing?: string };
+  type Made = { obj: T.Object3D; mat: T.MeshStandardMaterial | null; shape: ReturnType<typeof shapeOf3d>; h3: number; uv?: T.BufferAttribute; mixer?: T.AnimationMixer; clips?: T.AnimationClip[]; playing?: string; pic?: string; depth?: T.MeshDepthMaterial };
+  // M1: a frame of a thing's pictures, made once.
+  const frameTex = new Map<string, T.Texture>();
+  const frameOf = (t: GameThing, pic: string) => {
+    const key = `${t.id}|${pic}`;
+    let tx = frameTex.get(key);
+    if (!tx) { tx = texOf(frameLook(pic, t.look.color), t.w, t.h, () => {}); frameTex.set(key, tx); }
+    return tx;
+  };
   const made = new Map<number, Made>();
   let loader: Promise<{ load(src: string): Promise<{ scene: T.Group; animations: T.AnimationClip[] }> }> | null = null;
   const modelCache = new Map<string, Promise<{ scene: T.Group; animations: T.AnimationClip[] } | null>>();
@@ -170,14 +178,15 @@ export function scene3d(o: Opts): Scene3D {
         map.magFilter = THREE.NearestFilter;
         textures.push(map);
         uv = geo.getAttribute("uv") as T.BufferAttribute;
-      } else map = texOf(t.look, w, h, () => {});
+      } else map = t.look.frames ? frameOf(t, framePic(t.look, "idle", 0)) : texOf(t.look, w, h, () => {});
       const mat = new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: t.d3.rough, metalness: 0 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
-      mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ map, alphaTest: 0.35, depthPacking: THREE.RGBADepthPacking });
+      const depth = new THREE.MeshDepthMaterial({ map, alphaTest: 0.35, depthPacking: THREE.RGBADepthPacking });
+      mesh.customDepthMaterial = depth;
       holder.add(mesh);
       scene.add(holder);
-      return { obj: holder, mat, shape, h3, uv };
+      return { obj: holder, mat, shape, h3, uv, depth };
     }
     if (shape === "ball") geo = new THREE.SphereGeometry(Math.min(w, h) / 2, 28, 18);
     else if (shape === "cylinder") geo = new THREE.CylinderGeometry(w / 2, w / 2, ground ? h3 : h, 28);
@@ -275,7 +284,11 @@ void main() { vec2 p = gl_PointCoord - 0.5; float d = length(p), a;
       if (m.shape === "card") {
         // A card faces the camera (on the ground, turned about its upright); a runner's faces its way.
         if (ground) m.obj.rotation.set(0, -yaw, 0); else m.obj.rotation.set(0, 0, -b.rot);
-        if (t.control === "platform" || t.control === "walk" || t.look.kind === "sprite") m.obj.scale.x *= b.face;
+        if (t.look.frames) m.obj.scale.x *= t.look.frames.mirror ? -b.face : b.face;
+        else if (t.control === "platform" || t.control === "walk" || t.look.kind === "sprite") m.obj.scale.x *= b.face;
+        // Pictures for each state: its state's picture now (its shadow too).
+        const pic = t.look.frames ? framePic(t.look, b.shown, s.t - b.shownAt) : "";
+        if (pic && pic !== m.pic && m.mat) { m.pic = pic; m.mat.map = frameOf(t, pic); if (m.depth) m.depth.map = m.mat.map; }
         if (m.uv && t.look.kind === "sprite") {
           const f = sheetFrame(t.look, b.anim, s.t);
           const u0 = f.col / f.cols, u1 = (f.col + 1) / f.cols, top = 1 - f.row / f.rows, bottom = 1 - (f.row + 1) / f.rows;
