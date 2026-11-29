@@ -920,8 +920,11 @@ const GameMap = z.array(z.string().max(200)).max(60);
 const GameTiles = z.object({
   size: gint(16, 128), cols: gint(1, 200), rows: gint(1, 60),
   map: GameMap,
-  levels: z.array(GameMap).max(7).optional(),
-  gen: z.enum(["maze"]).optional(),
+  levels: z.array(GameMap).max(49).optional(),
+  // G1b: a maze; M3: levels made of pieces (`piece` columns wide) of the drawn maps, `count` of them.
+  gen: z.enum(["maze", "mix"]).optional(),
+  piece: gint(2, 40).optional(),
+  count: gint(1, 50).optional(),
   kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional() }).strict()).refine((k) => Object.keys(k).length <= 12, "At most 12 kinds of tile"),
 }).strict();
 const GameLayer = z.object({ kind: z.enum(["color", "gradient", "image"]), color: color.optional(), color2: color.optional(), src: src.optional(), factor: gnum(0, 1).optional(), y: gnum(0, 1).optional(), h: gnum(0.05, 1).optional() }).strict();
@@ -980,7 +983,7 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("score"), at: gint(-9999, 99999) }).strict(),
   z.object({ on: z.literal("time"), at: gnum(0, 600) }).strict(),
   z.object({ on: z.literal("see"), a: GAME_WHO, b: GAME_WHO }).strict(),
-  z.object({ on: z.literal("level"), at: gint(0, 8) }).strict(),
+  z.object({ on: z.literal("level"), at: gint(0, 50) }).strict(),
   z.object({ on: z.literal("shot"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("rest"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("break"), who: GAME_WHO }).strict(),
@@ -1027,7 +1030,16 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("damage"), who: GAME_SELF.optional(), amount: gint(1, 999).optional(), knock: z.boolean().optional() }).strict(),
   z.object({ act: z.literal("heal"), who: GAME_SELF.optional(), amount: gint(1, 999).optional() }).strict(),
   z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
+  // M3: the player in the rule starts again from here.
+  z.object({ act: z.literal("checkpoint") }).strict(),
 ]);
+/** M3: a level's own settings (each left out: the game's): its name, clock, ground, music's mood, weather, its stars. */
+const GameLevel = z.object({
+  name: local(40).optional(), time: gint(0, 600).optional(), bg: color.optional(),
+  mood: z.enum(["", "lively", "calm", "spooky", "arcade"]).optional(),
+  weather: z.enum(["", "snow", "rain", "stars", "leaves", "bubbles"]).optional(),
+  stars: z.object({ by: z.enum(["score", "time"]).optional(), two: gnum(0, 99999).optional(), three: gnum(0, 99999).optional() }).strict().optional(),
+}).strict();
 /** A joint (G2b): a and b (another thing in the world, or "" for the world), anchors, length, a spring's stiffness,
  *  limits (a pin's degrees, a slider's pixels), a slider's axis, a motor (always or on a key), the force that breaks it. */
 const GameJoint = z.object({
@@ -1065,6 +1077,9 @@ const GameSpecSchema = z.object({
   // M4: the game's variables and the kinds of thing its bag holds (each name once).
   vars: z.array(GameVar).max(12).refine(uniqueNames, "Each variable needs its own name").optional(),
   items: z.array(GameItem).max(8).refine(uniqueNames, "Each kind in the bag needs its own name").optional(),
+  // M3: each level's own settings, and a map of the levels to pick from.
+  levels: z.array(GameLevel).max(50).optional(),
+  select: z.boolean().optional(),
   lives: gint(0, 9).optional(),
   time: gint(0, 600).optional(),
   timeWins: z.boolean().optional(),
@@ -1107,7 +1122,7 @@ const GameSpecSchema = z.object({
   });
   (g.rules ?? []).forEach((r, i) => {
     const w = r.when as { a?: string; b?: string; who?: string };
-    if (r.when.on === "level" && r.when.at > 1 + (g.tiles?.levels?.length ?? 0)) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
+    if (r.when.on === "level" && r.when.at > (g.tiles?.gen === "mix" ? g.tiles.count ?? 1 + (g.tiles.levels?.length ?? 0) : 1 + (g.tiles?.levels?.length ?? 0))) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
     for (const who of [w.a, w.b, w.who]) if (who !== undefined && !known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
     r.do.forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
     (r.else ?? []).forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });

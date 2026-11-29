@@ -38,29 +38,83 @@
  *  - M4: the bar shows the player's health, the game's variables that show (an icon and a value) and the bag (each
  *    kind with how many, a button that uses it); a thing just hurt is faded while nothing can hurt it; a hurt thing
  *    that isn't a player has a health bar over it.
+ *  - M3: a game of levels played from its map: the levels along a winding path (a walker on the one picked, the ones
+ *    not open yet locked, each won one's stars), arrows and Enter or a tap to play; a level cleared shows its stars,
+ *    the next level and the map; how far it's open and the stars are kept on this device. Each level its own ground
+ *    colour, music and weather.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import type * as T from "three";
 import { saveWonCoupon } from "../lib/wonCoupon";
-import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, newGame, startGame, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
+import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, newGame, startGame, starsOf, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
 import { needsPhysics, physJoints, type Rapier } from "./gamePhysics";
 import { needs3d, type Rapier3 } from "./gamePhysics3d";
 import { Music, playNote, playSound } from "./gameSound";
 import { alphaOf, burst, confetti, newParticles, placeOf, stepParticles } from "./gameParticles";
-import { GAME_FX, GAME_POST, actionButtons, frameLook, framePic, keyName, keysOf } from "./gameSpec";
+import { GAME_FX, GAME_POST, actionButtons, frameLook, framePic, keyName, keysOf, levelOf } from "./gameSpec";
 import { scene3d, type Scene3D } from "./gameScene3d";
 import type { GameSpec } from "./gameSpec";
 import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 const keyOf = (id: string) => `estabrek_game_stage_${id}`;
 const wonBefore = (id: string) => { try { return window.localStorage.getItem(keyOf(id)) === "won"; } catch { return false; } };
 const markWon = (id: string) => { try { window.localStorage.setItem(keyOf(id), "won"); } catch { /* the prize still shows */ } };
+/** M3: a game of levels' progress on this device: how far it's open (a level's index), each level's best stars. */
+type Progress = { open: number; stars: number[] };
+const progressKey = (id: string) => `pt_game_progress_${id}`;
+function readProgress(id: string): Progress {
+  try {
+    const x = JSON.parse(window.localStorage.getItem(progressKey(id)) ?? "null") as { open?: unknown; stars?: unknown } | null;
+    if (x && typeof x.open === "number" && Array.isArray(x.stars)) return { open: Math.max(0, Math.floor(x.open)), stars: x.stars.map((n) => (typeof n === "number" ? Math.max(0, Math.min(3, Math.floor(n))) : 0)) };
+  } catch { /* a fresh start */ }
+  return { open: 0, stars: [] };
+}
+const saveProgress = (id: string, p: Progress) => { try { window.localStorage.setItem(progressKey(id), JSON.stringify(p)); } catch { /* kept for this visit only */ } };
+const starText = (n: number) => `${"★".repeat(n)}${"☆".repeat(Math.max(0, 3 - n))}`;
+
+/** M3: the levels along a winding path, a walker on the one picked; the arrows move it among the open ones. */
+function LevelMap({ count, progress, pick, setPick, onPlay, names, marker, words, disabled }: {
+  count: number; progress: Progress; pick: number; setPick: (i: number) => void; onPlay: (i: number) => void; names: string[]; marker: string; words: StageWords; disabled: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const STEPX = 96, width = 120 + (count - 1) * STEPX;
+  const at = (i: number) => ({ x: 60 + i * STEPX, y: 52 + Math.sin(i * 0.9) * 20 });
+  const last = Math.min(count - 1, progress.open);
+  // The picked level kept in view.
+  useEffect(() => { const el = box.current; if (el) el.scrollLeft = Math.max(0, at(pick).x - el.clientWidth / 2); }, [pick]);
+  const onKey = (e: RKeyboardEvent) => {
+    const k = keyName(e.nativeEvent);
+    if (k === "ArrowRight" || k === "ArrowLeft") { e.preventDefault(); setPick(Math.max(0, Math.min(last, pick + (k === "ArrowRight" ? 1 : -1)))); }
+  };
+  const p = at(pick);
+  return (
+    <div className="pt-gs-map" ref={box} dir="ltr" onKeyDown={onKey} data-pt-game-map-view="">
+      <div className="pt-gs-map-in" style={{ width }}>
+        <svg className="pt-gs-map-path" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
+          <polyline points={Array.from({ length: count }, (_, i) => `${at(i).x},${at(i).y}`).join(" ")} fill="none" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {Array.from({ length: count }, (_, i) => {
+          const open = i <= last, st = progress.stars[i] ?? 0, q = at(i);
+          return (
+            <button key={i} type="button" className="pt-gs-node" style={{ left: q.x, top: `${q.y}%` }} disabled={!open || disabled} aria-pressed={i === pick}
+              aria-label={`${words.level} ${i + 1}${names[i] ? `: ${names[i]}` : ""}${open ? (st ? `, ${st} ${words.stars}` : "") : `, ${words.locked}`}`}
+              onClick={() => (i === pick ? onPlay(i) : setPick(i))} data-pt-game-level-pick={i} data-open={open ? "" : undefined}>
+              <b>{open ? i + 1 : "🔒"}</b>
+              {st ? <small>{starText(st)}</small> : null}
+            </button>
+          );
+        })}
+        <span className="pt-gs-walker" style={{ left: p.x, top: `${p.y}%` }} aria-hidden="true">{marker}</span>
+      </div>
+    </div>
+  );
+}
 
 /** Rapier, loaded once for every game on the page that needs it. */
 let rapierLoad: Promise<Rapier | null> | null = null;
@@ -197,6 +251,11 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const game = useRef<GameState | null>(null);
   const input = useRef<GameInput>({ ...NO_INPUT, pressed: [], taps: [] });
   const [hud, setHud] = useState<Hud>({ phase: "ready", score: 0, lives: spec.lives, time: spec.time || null, level: 1, ...NO_EXTRA });
+  // M3: a game of levels played from its map: how far it's open, the level picked, the last one cleared, the map shown.
+  const [progress, setProgress] = useState<Progress>({ open: 0, stars: [] });
+  const [pick, setPick] = useState(0);
+  const [cleared, setCleared] = useState<{ level: number; stars: number } | null>(null);
+  const [showMap, setShowMap] = useState(false);
   const cover = useRef<HTMLDivElement>(null);
   const levels = levelCount(spec);
   // Real 3D physics (its own build) or the 2D one: whichever the game needs, loaded before it starts.
@@ -208,8 +267,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const [editor, setEditor] = useState(false);
   const [saved, setSaved] = useState(false);
   const [paused, setPaused] = useState(false);
-  // The music for the game's mood, while it plays with the sound on (and is on the screen).
-  const mood = spec.music.mood, tempo = spec.music.tempo, volume = spec.music.volume, seed = spec.seed;
+  // The music for the level's mood (M3: its own, or the game's), while it plays with the sound on (and is on the screen).
+  const mood = levelOf(spec, hud.level - 1).mood, tempo = spec.music.tempo, volume = spec.music.volume, seed = spec.seed;
   const soundRef = useRef(true);
   soundRef.current = sound;
 
@@ -233,13 +292,23 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const needsJump = (controls.has("platform") || motorKeys.has("Space")) && !acts.some((a) => a.key === "Space");
   const keys = useMemo(() => keysOf(spec), [spec]);
   const two = spec.things.some((t) => t.player === 2);
+  const select = spec.select && levels > 1;
+  // The walker on the map: the player's emoji (or its first picture's, if an emoji), else a pin.
+  const marker = useMemo(() => {
+    const p = spec.things.find((t) => !t.template && t.control !== "none")?.look;
+    const pic = p?.kind === "emoji" ? p.emoji ?? "" : p?.frames ? framePic(p, "idle", 0) : "";
+    return pic && !/^(https:\/\/|\/)/.test(pic) ? pic : "📍";
+  }, [spec]);
+  const names = useMemo(() => Array.from({ length: levels }, (_, i) => levelOf(spec, i).name), [spec, levels]);
 
   useEffect(() => {
     setTouch(window.matchMedia?.("(pointer: coarse)").matches === true);
     setEditor(inEditor());
     // Won before on this device, once per shopper: it stays won (the prize shows, no new game).
     if (spec.coupon && spec.once && wonBefore(id) && game.current) { game.current.phase = "won"; setHud((h) => ({ ...h, phase: "won" })); }
-  }, [id, spec.coupon, spec.once]);
+    // M3: how far this device has come on the map, the furthest open level picked.
+    if (spec.select) { const p = readProgress(id); setProgress(p); setPick(Math.min(p.open, levelCount(spec) - 1)); }
+  }, [id, spec]);
 
   /* ---- three.js: drawn from the game's state each frame */
   useEffect(() => {
@@ -569,7 +638,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         } else renderer.render(scene, camera);
       };
 
-      let last = performance.now(), acc = 0, shown = "", wasResting = false, covered = "", partied = false, modelsShown = 0;
+      let last = performance.now(), acc = 0, shown = "", wasResting = false, covered = "", partied = false, modelsShown = 0, ground = -1;
       const ink = colours.text ?? "#111";
       // Less motion asked for: the cover only fades.
       const coverKind = lessMotion() && spec.transition !== "none" ? "fade" : spec.transition;
@@ -609,6 +678,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         // A model that has come in is shown even before the game starts.
         const models = v3?.models() ?? 0;
         if (models !== modelsShown) { modelsShown = models; el.dataset.ptGameModels = String(models); }
+        // M3: each level its own ground colour (or the game's).
+        if (!v3 && s.level !== ground) { ground = s.level; const bg = levelOf(spec, s.level).bg; renderer.setClearColor(new THREE.Color(cssColour(probe, colours[bg] ?? bg))); }
         if (running || sparks.length || parts.list.length || shown !== s.phase || (v3 && models !== Number(el.dataset.ptGameDrawn ?? -1))) {
           if (v3) { v3.draw(s, now); el.dataset.ptGameDrawn = String(models); } else draw(s);
         }
@@ -692,11 +763,13 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const onMove = (e: RPointerEvent) => { if (hud.phase === "playing") input.current.pointer = toWorld(e); };
   const onUp = () => { input.current.pointerDown = false; };
 
-  const play = useCallback(() => {
+  const play = useCallback((level = 0) => {
     if (!physReady) return;
     const s = game.current!;
-    startGame(s);
+    startGame(s, level);
     setSaved(false);
+    setShowMap(false);
+    setCleared(null);
     setHud({ phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), level: s.level + 1, ...hudOf(s) });
     if (soundRef.current) playSound("click");
     host.current?.focus({ preventScroll: true });
@@ -708,6 +781,21 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     music.start(mood, tempo, seed, volume, game.current?.t ?? 0);
     return () => music.stop();
   }, [mood, tempo, volume, seed, hud.phase, sound, paused]);
+
+  // M3: a level of a game played from its map cleared (or the last one won): its stars kept, the next one open.
+  useEffect(() => {
+    if (!select || (hud.phase !== "done" && hud.phase !== "won") || !game.current) return;
+    const s = game.current, lv = s.level, st = starsOf(s);
+    setCleared({ level: lv, stars: st });
+    setProgress((p) => {
+      const stars = [...p.stars];
+      stars[lv] = Math.max(stars[lv] ?? 0, st);
+      const next = { open: Math.min(levels - 1, Math.max(p.open, lv + 1)), stars };
+      saveProgress(id, next);
+      return next;
+    });
+    setPick(Math.min(levels - 1, lv + 1));
+  }, [hud.phase, select, id, levels]);
 
   // Won: the prize, and its code for the bag.
   useEffect(() => {
@@ -790,19 +878,46 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         </div>
       ) : null}
       {paused ? <div className="pt-gs-paused">{words.paused}</div> : null}
-      {hud.phase === "ready" ? (
+      {hud.phase === "ready" && !select ? (
         <div className="pt-gs-screen">
           {spec.words.title ? <div className="pt-gs-title" data-pt-field="title">{spec.words.title}</div> : null}
           {spec.words.help ? <p className="pt-gs-help" data-pt-field="help">{spec.words.help}</p> : null}
-          <button type="button" className="pt-gs-go" onClick={play} disabled={editor || !physReady} aria-busy={!physReady} data-pt-game-start="">{spec.words.start || words.start}</button>
+          <button type="button" className="pt-gs-go" onClick={() => play()} disabled={editor || !physReady} aria-busy={!physReady} data-pt-game-start="">{spec.words.start || words.start}</button>
         </div>
       ) : null}
-      {hud.phase === "won" || hud.phase === "lost" ? (
+      {/* M3: the map of the levels, before playing and when asked for. */}
+      {select && (hud.phase === "ready" || (showMap && hud.phase !== "playing")) ? (
+        <div className="pt-gs-screen pt-gs-mapscreen" data-pt-game-map-screen="">
+          {spec.words.title ? <div className="pt-gs-title" data-pt-field="title">{spec.words.title}</div> : null}
+          {hud.phase === "ready" && spec.words.help ? <p className="pt-gs-help" data-pt-field="help">{spec.words.help}</p> : null}
+          <LevelMap count={levels} progress={progress} pick={pick} setPick={setPick} onPlay={(i) => play(i)} names={names} marker={marker} words={words} disabled={editor || !physReady} />
+          <button type="button" className="pt-gs-go" onClick={() => play(pick)} disabled={editor || !physReady} aria-busy={!physReady} data-pt-game-start="">
+            {spec.words.start || words.start} · {words.level} {pick + 1}{names[pick] ? `: ${names[pick]}` : ""}
+          </button>
+        </div>
+      ) : null}
+      {hud.phase === "done" && !showMap ? (
+        <div className="pt-gs-screen" data-pt-game-end="done">
+          <div className="pt-gs-title">{words.cleared}</div>
+          {names[cleared?.level ?? hud.level - 1] ? <p className="pt-gs-help">{names[cleared?.level ?? hud.level - 1]}</p> : null}
+          <div className="pt-gs-stars" aria-label={`${cleared?.stars ?? 1} ${words.stars}`} data-pt-game-stars={cleared?.stars ?? ""}>{starText(cleared?.stars ?? 1)}</div>
+          <p className="pt-gs-help">{words.score}: <b>{hud.score}</b></p>
+          <div className="pt-gs-row">
+            <button type="button" className="pt-gs-go" onClick={() => play((cleared?.level ?? hud.level - 1) + 1)} data-pt-game-next="">{words.next}</button>
+            <button type="button" className="pt-gs-go pt-gs-ghost" onClick={() => setShowMap(true)} data-pt-game-map="">{words.map}</button>
+          </div>
+        </div>
+      ) : null}
+      {(hud.phase === "won" || hud.phase === "lost") && !(select && showMap) ? (
         <div className="pt-gs-screen" data-pt-game-end={hud.phase}>
           <div className="pt-gs-title">{hud.phase === "won" ? spec.words.win || words.win : spec.words.lose || words.lose}</div>
+          {select && hud.phase === "won" && cleared ? <div className="pt-gs-stars" data-pt-game-stars={cleared.stars}>{starText(cleared.stars)}</div> : null}
           <p className="pt-gs-help">{words.score}: <b>{hud.score}</b></p>
           {hud.phase === "won" && (spec.coupon || spec.words.prize) ? <Prize prize={spec.words.prize} code={spec.coupon} saved={saved && Boolean(spec.coupon)} words={prizeWords} /> : null}
-          {hud.phase === "lost" || !(spec.once && spec.coupon) ? <button type="button" className="pt-gs-go" onClick={play} data-pt-game-again="">{spec.words.again || words.again}</button> : null}
+          <div className="pt-gs-row">
+            {hud.phase === "lost" || !(spec.once && spec.coupon) ? <button type="button" className="pt-gs-go" onClick={() => play(select ? hud.level - 1 : 0)} data-pt-game-again="">{spec.words.again || words.again}</button> : null}
+            {select ? <button type="button" className="pt-gs-go pt-gs-ghost" onClick={() => setShowMap(true)} data-pt-game-map="">{words.map}</button> : null}
+          </div>
         </div>
       ) : null}
     </div>

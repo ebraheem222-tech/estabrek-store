@@ -695,6 +695,78 @@ const VAULT: Raw = {
   words: words(w("الخزنة", "The vault", "הכספת"), w("لاقي المفاتيح 🗝️ لتفتح البواب، لمّ قطع الدهب، واضرب الأشباح بحرف X. حرف H بيشرب دوا 🧪 لما تنصاب. العلم 🏁 بيطلّعك لما يصير معك 6 قطع دهب.", "Find the keys 🗝️ to open the doors, pick up the gold and zap the ghosts with X. H drinks a potion 🧪 when you're hurt. The flag 🏁 lets you out once you have 6 gold.", "מצאו את המפתחות 🗝️ כדי לפתוח את הדלתות, אספו את הזהב וירו ניצוצות ברוחות עם X. המקש H שותה שיקוי 🧪 כשנפגעים. הדגל 🏁 מוציא אתכם כשיש לכם 6 זהב.")),
 };
 
+/**
+ * The trail (M3): six levels picked from a map (each won opens the next, with its stars for the acorns gathered or,
+ * in the rain, for being quick), each made of pieces of the two drawn maps; a red flag keeps the squirrel's place;
+ * hedgehogs and bees are landed on from above; each level its own name, weather, music and ground.
+ */
+const TRAIL_Z = 45, TRAIL_COLS = 48, TRAIL_ROWS = 12;
+function trailMap(gaps: number[], plats: Array<[number, number, number]>, marks: Array<[number, number, string]>): string[] {
+  const rows = Array.from({ length: TRAIL_ROWS }, () => Array<string>(TRAIL_COLS).fill("."));
+  for (let c = 0; c < TRAIL_COLS; c++) if (!gaps.some((g) => c >= g && c < g + 2)) { rows[10][c] = "#"; rows[11][c] = "#"; }
+  for (const [r, c0, n] of plats) for (let c = c0; c < c0 + n; c++) rows[r][c] = "=";
+  for (const [r, c, ch] of marks) rows[r][c] = ch;
+  return rows.map((r) => r.join(""));
+}
+const acorns = (r: number, c0: number, n: number): Array<[number, number, string]> => Array.from({ length: n }, (_, i) => [r, c0 + i, "o"]);
+// Pieces of 8 columns, each with ground at both edges, so any can follow any.
+const trailA = trailMap([11, 27], [[7, 10, 4], [6, 25, 6]], [
+  [9, 2, "P"], ...acorns(9, 4, 3), ...acorns(6, 10, 4), [9, 18, "C"], [9, 21, "h"], ...acorns(5, 26, 4), [6, 35, "b"], ...acorns(9, 33, 6), ...acorns(9, 41, 2), [9, 45, "F"],
+]);
+const trailB = trailMap([18, 34], [[8, 9, 3], [6, 12, 3], [7, 33, 5]], [
+  ...acorns(9, 3, 3), ...acorns(5, 12, 3), [9, 22, "h"], [9, 26, "C"], ...acorns(9, 28, 4), [5, 36, "b"], [9, 45, "F"],
+]);
+const lv = (name: L, more: Record<string, unknown>) => ({ name, stars: { by: "score", two: 6, three: 10 }, ...more });
+const TRAIL: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "sides", gravity: 2500, lives: 3, seed: 503, transition: "circle", select: true,
+  camera: { follow: "#player", lerp: 0.14 },
+  layers: [{ kind: "gradient", color: "accent-soft", color2: "surface", factor: 0, y: 0, h: 1 }],
+  tiles: {
+    size: TRAIL_Z, cols: TRAIL_COLS, rows: TRAIL_ROWS, map: trailA, levels: [trailB], gen: "mix", piece: 8, count: 6,
+    kinds: {
+      "#": { look: { kind: "box", color: "text" }, solid: true },
+      "=": { look: { kind: "box", color: "accent" }, oneWay: true },
+      "P": { look: emoji("🐿️"), thing: "squirrel" },
+      "o": { look: emoji("🌰"), thing: "acorn" },
+      "h": { look: emoji("🦔"), thing: "hedgehog" },
+      "b": { look: emoji("🐝"), thing: "bee" },
+      "C": { look: emoji("🚩"), thing: "camp" },
+      "F": { look: emoji("🏁"), thing: "flag" },
+    },
+  },
+  levels: [
+    lv(w("المرج", "Meadow", "אחו"), { mood: "lively", weather: "" }),
+    lv(w("الغابة", "Woods", "יער"), { mood: "calm", weather: "leaves", bg: "surface" }),
+    lv(w("الشتي", "Rain", "גשם"), { mood: "calm", weather: "rain", stars: { by: "time", two: 60, three: 35 } }),
+    lv(w("الفقاقيع", "Bubbles", "בועות"), { mood: "arcade", weather: "bubbles", bg: "surface" }),
+    lv(w("التلّة", "Hill", "גבעה"), { mood: "lively", weather: "leaves" }),
+    lv(w("القمّة", "Peak", "פסגה"), { mood: "spooky", weather: "", bg: "surface", time: 90 }),
+  ],
+  things: [
+    {
+      id: "squirrel", look: faces("accent", ["idle", ["🐿️"]], ["hurt", ["😵"]]), x: 100, y: 300, w: 42, h: 42, body: "dynamic", control: "platform", speed: 300, jump: 880, tags: ["player"],
+      hp: 3, guard: 1.2, knock: 260,
+    },
+    { id: "acorn", look: emoji("🌰"), x: 0, y: 0, w: 28, h: 28, body: "none", template: true, tags: ["acorn"] },
+    { id: "hedgehog", look: emoji("🦔"), x: 0, y: 0, w: 42, h: 34, body: "dynamic", behave: "patrol", speed: 70, template: true, tags: ["foe"], hp: 1 },
+    { id: "bee", look: emoji("🐝"), x: 0, y: 0, w: 36, h: 36, body: "kinematic", behave: "path", speed: 90, path: { points: [[0, 90]] }, template: true, tags: ["foe"], hp: 1 },
+    { id: "camp", look: emoji("🚩"), x: 0, y: 0, w: 34, h: 46, body: "none", template: true, tags: ["checkpoint"] },
+    { id: "flag", look: emoji("🏁"), x: 0, y: 0, w: 44, h: 44, body: "none", template: true, tags: ["goal"] },
+  ],
+  rules: [
+    { when: { on: "hit", a: "#player", b: "#acorn" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] },
+    {
+      when: { on: "hit", a: "#player", b: "#foe" }, if: [{ test: "above" }],
+      do: [{ act: "damage", who: "other", amount: 1 }, { act: "speed", who: "self", vx: 0, vy: -620 }, { act: "sound", kind: "pop" }],
+      else: [{ act: "damage", who: "self", amount: 1 }, { act: "shake" }],
+    },
+    { when: { on: "hit", a: "#player", b: "#checkpoint" }, do: [{ act: "checkpoint" }, { act: "sound", kind: "chime" }] },
+    { when: { on: "hit", a: "#player", b: "#goal" }, do: [{ act: "next" }] },
+    { when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "home", who: "self" }, { act: "sound", kind: "hit" }] },
+  ],
+  words: words(w("الدرب", "The trail", "השביל"), w("ستّ مراحل عالخريطة، كل وحدة معمولة من قطع. لمّ البلّوط، ونطّ فوق القنافذ والنحل، والعلم الأحمر 🚩 بيحفظلك مكانك. 🏁 بيخلّص المرحلة وبيفتح اللي بعدها، والنجوم عالبلّوط (وبالشتي عالسرعة).", "Six levels on the map, each made of pieces. Gather the acorns, land on the hedgehogs and bees, and a red flag 🚩 keeps your place. 🏁 ends a level and opens the next; the stars are for the acorns (in the rain, for being quick).", "שישה שלבים במפה, כל אחד בנוי מחלקים. אספו בלוטים, נחתו על הקיפודים והדבורים, ודגל אדום 🚩 שומר לכם את המקום. 🏁 מסיים שלב ופותח את הבא; הכוכבים על הבלוטים (בגשם, על המהירות).")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -718,5 +790,6 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "moods", name: w("وجوه", "Moods", "פרצופים"), line: w("صورة لكل حالة وأزرار للأفعال", "A picture for each state, and keys for actions", "תמונה לכל מצב ומקשים לפעולות"), icon: "😀", game: MOODS },
   { key: "friends", name: w("صحاب", "Two friends", "שני חברים"), line: w("لاعبين اتنين عنفس الكيبورد", "Two players on one keyboard", "שני שחקנים על מקלדת אחת"), icon: "🐱", game: FRIENDS },
   { key: "vault", name: w("الخزنة", "The vault", "הכספת"), line: w("مفاتيح وبواب، صحّة وشنطة", "Keys and doors, health and a bag", "מפתחות ודלתות, בריאות ותיק"), icon: "🗝️", game: VAULT },
+  { key: "trail", name: w("الدرب", "The trail", "השביל"), line: w("خريطة مراحل ونجوم ونقاط حفظ", "A map of levels, stars and checkpoints", "מפת שלבים, כוכבים ונקודות שמירה"), icon: "🗺️", game: TRAIL },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

@@ -28,7 +28,7 @@
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 8, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
 export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
 /** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
  *  own state is its name. */
@@ -50,7 +50,9 @@ export const SHAPES3D = ["auto", "box", "ball", "cylinder", "cone", "card", "mod
 export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"] as const;
 export const GAME_EDGES = ["walls", "sides", "floor", "open"] as const;
 export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action", "var", "use", "hurt", "down"] as const;
-export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait"] as const;
+export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait", "checkpoint"] as const;
+/** M3: what a level's stars are for: its points, or how quickly it's done. */
+export const STAR_KINDS = ["score", "time"] as const;
 /** M4: a variable's kind (a number, words, yes or no), how a condition compares, what happens when health runs out. */
 export const VAR_KINDS = ["number", "text", "flag"] as const;
 export const GAME_OPS = ["=", "!=", ">", "<", ">=", "<="] as const;
@@ -135,8 +137,22 @@ export type GameTiles = {
   size: number; cols: number; rows: number; map: string[]; kinds: Record<string, GameTileKind>;
   /** The levels after the first (whose map is `map`), each a map of the same size. */
   levels: string[][];
-  /** "maze": each level's walls made from the seed, its marks (not walls) moved to the nearest corridor. */
-  gen: "" | "maze";
+  /** "maze": each level's walls made from the seed, its marks (not walls) moved to the nearest corridor. M3: "mix":
+   *  `count` levels, each made of pieces `piece` columns wide cut from the drawn maps and joined where their edges
+   *  match (the first map's first piece first, where things start; its last piece last, its goal). */
+  gen: "" | "maze" | "mix";
+  piece: number;
+  count: number;
+};
+/**
+ * M3: a level's own settings (each "" or null: the game's): its name, its clock (seconds, 0: the game's), its ground
+ * colour, its music's mood and its weather, and what its stars ask for (finished: one star; a second and a third for
+ * as many points as `two` and `three` in it, or for taking no longer than so many seconds; 0: given).
+ */
+export type GameLevel = {
+  name: string; time: number; bg: string;
+  mood: (typeof GAME_MOODS)[number] | null; weather: (typeof GAME_WEATHER)[number] | null;
+  stars: { by: (typeof STAR_KINDS)[number]; two: number; three: number };
 };
 /**
  * A joint (G2b): `a` joined to `b` (another thing in the world, or "" for the world itself). A pin, a weld and a
@@ -293,7 +309,9 @@ export type GameAct =
   | { act: "damage"; who: "self" | "other"; amount: number; knock: boolean }
   | { act: "heal"; who: "self" | "other"; amount: number }
   /** What comes after it in the list happens this many seconds later (a timer). */
-  | { act: "wait"; seconds: number };
+  | { act: "wait"; seconds: number }
+  /** M3: the player in the rule starts again from here (a life lost, "back where it started") on this level. */
+  | { act: "checkpoint" };
 /** A rule: when it happens, if its conditions all hold (M4) do these, else those. */
 export type GameRule = { when: GameWhen; if?: GameCond[]; do: GameAct[]; else?: GameAct[] };
 export type GameWords = { title: string; start: string; win: string; lose: string; again: string; prize: string; help: string };
@@ -326,6 +344,9 @@ export type GameSpec = {
   /** M4: the game's variables, and the kinds of thing its bag holds. */
   vars: GameVar[];
   items: GameItem[];
+  /** M3: each level's own settings, and a map of the levels to pick from (each one won opens the next, with its stars). */
+  levels: GameLevel[];
+  select: boolean;
   lives: number;
   /** Seconds (0: no clock). When it runs out: `timeWins` → won, else lost. */
   time: number;
@@ -381,6 +402,25 @@ function itemsOf(raw: unknown): GameItem[] {
     seen.add(name);
     return [{ name, icon: picOf(x.icon) ?? "📦", max: int(x.max, 1, 99, 9), key: pick(x.key, ["", ...GAME_KEYS] as const, ""), keep: x.keep === true }];
   });
+}
+/** M3: the levels' own settings, read safely (up to as many as there may be levels). */
+function levelsOf(raw: unknown, say: Say): GameLevel[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, GAME_LIMITS.levels).map((r): GameLevel => {
+    const x = obj(r), st = obj(x.stars);
+    return {
+      name: say(x.name).slice(0, 40),
+      time: int(x.time, 0, 600, 0),
+      bg: colourOf(x.bg, ""),
+      mood: typeof x.mood === "string" && (GAME_MOODS as readonly string[]).includes(x.mood) ? (x.mood as GameLevel["mood"]) : null,
+      weather: typeof x.weather === "string" && (GAME_WEATHER as readonly string[]).includes(x.weather) ? (x.weather as GameLevel["weather"]) : null,
+      stars: { by: pick(st.by, STAR_KINDS, "score"), two: num(st.two, 0, 99999, 0), three: num(st.three, 0, 99999, 0) },
+    };
+  });
+}
+/** A level's settings as played: its own where it has them, else the game's. */
+export function levelOf(spec: Pick<GameSpec, "levels" | "time" | "bg" | "music" | "weather">, i: number): { name: string; time: number; bg: string; mood: (typeof GAME_MOODS)[number]; weather: (typeof GAME_WEATHER)[number]; stars: GameLevel["stars"] } {
+  const l = spec.levels?.[i];
+  return { name: l?.name ?? "", time: l?.time || spec.time, bg: l?.bg || spec.bg, mood: l?.mood ?? spec.music.mood, weather: l?.weather ?? spec.weather, stars: l?.stars ?? { by: "score", two: 0, three: 0 } };
 }
 function condOf(raw: unknown): GameCond | null {
   const x = obj(raw);
@@ -467,7 +507,8 @@ function tilesOf(raw: unknown, say: Say, ids: Set<string>): GameTiles | null {
     });
   };
   const levels = (Array.isArray(x.levels) ? x.levels : []).slice(0, GAME_LIMITS.levels - 1).map(mapOf);
-  return { size, cols, rows, map: mapOf(x.map), kinds, levels, gen: x.gen === "maze" ? "maze" : "" };
+  const gen = x.gen === "maze" || x.gen === "mix" ? x.gen : "";
+  return { size, cols, rows, map: mapOf(x.map), kinds, levels, gen, piece: int(x.piece, 2, 40, 8), count: int(x.count, 1, GAME_LIMITS.levels, 1 + levels.length) };
 }
 function layerOf(raw: unknown): GameLayer {
   const x = obj(raw);
@@ -625,6 +666,7 @@ function actOf(raw: unknown): GameAct | null {
     case "damage": return { act: "damage", who: pick(x.who, ["self", "other"] as const, "other"), amount: int(x.amount, 1, 999, 1), knock: x.knock !== false };
     case "heal": return { act: "heal", who: pick(x.who, ["self", "other"] as const, "self"), amount: int(x.amount, 1, 999, 1) };
     case "wait": return { act: "wait", seconds: num(x.seconds, 0.05, 60, 1) };
+    case "checkpoint": return { act: "checkpoint" };
     default: return null;
   }
 }
@@ -698,6 +740,8 @@ export function gameOf(raw: unknown, say: Say = (w) => (typeof w === "string" ? 
     things: unique, joints, rules,
     vars: varsOf(x.vars, GAME_LIMITS.vars),
     items: itemsOf(x.items),
+    levels: levelsOf(x.levels, say),
+    select: x.select === true,
     lives: int(x.lives, 0, 9, 3),
     time: int(x.time, 0, 600, 0),
     timeWins: x.timeWins === true,
@@ -742,8 +786,8 @@ export function actionButtons(spec: Pick<GameSpec, "things">): Array<{ key: Game
 export const isWho = (who: string, t: Pick<GameThing, "id" | "tags">) => (who.startsWith("#") ? t.tags.includes(who.slice(1)) : who === t.id);
 
 /** The stage's own words (GameView.tsx), the game's words aside. */
-export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string }> = {
-  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل" },
-  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use" },
-  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש" },
+export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string }> = {
+  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل", cleared: "خلصت المرحلة!", next: "المرحلة الجاية", map: "خريطة المراحل", locked: "مقفولة", stars: "نجوم" },
+  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use", cleared: "Level cleared!", next: "Next level", map: "The map", locked: "Locked", stars: "stars" },
+  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש", cleared: "השלב הושלם!", next: "השלב הבא", map: "מפת השלבים", locked: "נעול", stars: "כוכבים" },
 };

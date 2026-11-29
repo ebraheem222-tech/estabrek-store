@@ -3,6 +3,7 @@ import { gameOf } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { READY_GAMES } from "../../../estabrek-storefront/src/pageTree/gameReady";
 import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf, withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction } from "./gameEdit";
 import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, withItemName, withNewItem, withPickupRule, withVarName, withoutItem } from "./gameEdit";
+import { levelInfos, withCheckpointRule, withLevelInfo, withLevelRule } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -107,8 +108,8 @@ describe("editing a game", () => {
     expect(JSON.stringify(levelMaps(withoutTileKind(spikes, "^")))).not.toContain("^");
     // Eight levels at most.
     let many = g;
-    for (let i = 0; i < 7; i++) many = withNewLevel(many, 0)!;
-    expect(levelMaps(many)).toHaveLength(8);
+    for (let i = 0; i < 49; i++) many = withNewLevel(many, 0)!;
+    expect(levelMaps(many)).toHaveLength(50);
     expect(withNewLevel(many, 0)).toBeNull();
     // A path's points, from where the thing is.
     const thing = { x: 100, y: 50, path: { points: [[20, 0]] } };
@@ -313,6 +314,34 @@ describe("editing a game", () => {
     expect(itemsOf(gone).map((i) => i.name)).toEqual(["key"]);
     expect(rulesOf(gone).some((x) => obj(x.when).on === "use")).toBe(false);
     expect(rulesOf(gone).at(-1)).toEqual({ when: { on: "hit", a: "bag", b: "#key" }, do: [{ act: "score", add: 1 }] });
+  });
+
+  test("M3: a level's own settings (those before it made empty), gone with its level; a rule for one level; a ready checkpoint rule; read whole by the shop", () => {
+    let g = withNewLevel(withNewLevel(withTiles(catchGame()), 0)!, 0)!;
+    expect(levelMaps(g)).toHaveLength(3);
+    g = withLevelInfo(g, 2, { name: { en: "Peak" }, time: 40, weather: "snow", stars: { by: "time", two: 30, three: 20 } });
+    expect(levelInfos(g)).toEqual([{}, {}, { name: { en: "Peak" }, time: 40, weather: "snow", stars: { by: "time", two: 30, three: 20 } }]);
+    g = withLevelInfo(g, 1, { mood: "spooky" });
+    g = { ...g, select: true };
+    const spec = read(g);
+    expect(spec.select).toBe(true);
+    expect(spec.levels.map((l) => [l.name, l.time, l.mood, l.weather])).toEqual([["", 0, null, null], ["", 0, "spooky", null], ["Peak", 40, null, "snow"]]);
+    // The second level removed: its settings with it.
+    const fewer = withoutLevel(g, 1);
+    expect(levelInfos(fewer)).toEqual([{}, { name: { en: "Peak" }, time: 40, weather: "snow", stars: { by: "time", two: 30, three: 20 } }]);
+    const ruled = withLevelRule(g, 2);
+    expect(rulesOf(ruled).at(-1)!.if).toEqual([{ test: "is", of: "game", name: "level", op: "=", value: 3 }]);
+    expect(read(ruled).rules.at(-1)!.if).toHaveLength(1);
+    // A checkpoint: needs a thing tagged #checkpoint; once there is a rule, no more.
+    expect(withCheckpointRule(g)).toBeNull();
+    const camp = { ...g, things: [...thingsOf(g), { id: "camp", look: { kind: "emoji", emoji: "🚩" }, x: 300, y: 300, w: 30, h: 40, tags: ["checkpoint"] }] };
+    const withRule = withCheckpointRule(camp)!;
+    expect(rulesOf(withRule).at(-1)).toEqual({ when: { on: "hit", a: "bag", b: "#checkpoint" }, do: [{ act: "checkpoint" }, { act: "flash", who: "other" }, { act: "sound", kind: "chime" }] });
+    expect(withCheckpointRule(withRule)).toBeNull();
+    expect(read({ ...withRule, rules: [{ when: newWhen("start", g), do: [newAct("checkpoint", g)] }] }).rules[0].do).toEqual([{ act: "checkpoint" }]);
+    // Levels made of pieces: up to 50, a piece's width.
+    const mix = read({ ...g, tiles: { ...obj(g.tiles), gen: "mix", piece: 6, count: 12 } });
+    expect([mix.tiles!.gen, mix.tiles!.piece, mix.tiles!.count]).toEqual(["mix", 6, 12]);
   });
 
   test("M4: conditions and the new rules' first values are read whole by the shop and told in words", () => {

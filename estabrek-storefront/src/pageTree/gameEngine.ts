@@ -40,9 +40,12 @@
  *    in a rule's list (what comes after happens later), a chance and a die; health (damage, a moment when nothing hurts
  *    it after a hit, a knock back, what happens when it runs out); a bag the player picks things into and uses them
  *    from; a rule when a variable comes to a value, a thing is used, hurt, or its health runs out.
+ *  - M3: up to 50 levels, each with its own clock and stars (its points, or how quickly it's done); a game of levels
+ *    picked from a map, each a game of its own (cleared: "done", its stars); a checkpoint the player starts again
+ *    from; levels made of pieces of the drawn maps, joined where their edges match.
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
-import { GAME_LIMITS, clampVar, hasState, isWho, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
+import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
 import { findPath, mazeOf, onTrack, rayBox, rayCells, trackOf, type Track } from "./gameWorld";
 import { noteFreq } from "./gameSound";
 import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d, physStep3d, physWorld3d, type Phys3, type Rapier3 } from "./gamePhysics3d";
@@ -150,7 +153,8 @@ export type Effect =
   | { kind: "shake" }
   /** A guard has seen the player: a mark over it. */
   | { kind: "alert"; x: number; y: number };
-export type Phase = "ready" | "playing" | "won" | "lost";
+/** M3: "done": a level of a game played from its map cleared (the next is open). */
+export type Phase = "ready" | "playing" | "won" | "lost" | "done";
 export type GameState = {
   spec: GameSpec;
   phase: Phase;
@@ -176,9 +180,11 @@ export type GameState = {
   /** The tile map as it is now (a tile removed by a rule is "."), and a count that changes when it does. */
   tiles: string[][] | null;
   tilesV: number;
-  /** The level played (from 0), when it began, the cover between levels (seconds left) and the level it goes to. */
+  /** The level played (from 0), when it began, the cover between levels (seconds left) and the level it goes to; M3:
+   *  the score as it began. */
   level: number;
   levelT: number;
+  levelScore: number;
   trans: number;
   goTo: number;
   /** Who sees whom now (a rule's "sees" once, as it begins). */
@@ -233,12 +239,46 @@ function make(s: GameState, thing: GameThing, x: number, y: number, vx: number, 
 
 /** The cover between two levels lasts this long (closing, then opening). */
 const TRANS = 0.9;
-export const levelCount = (spec: GameSpec) => (spec.tiles ? 1 + spec.tiles.levels.length : 1);
+export const levelCount = (spec: GameSpec) => (spec.tiles ? (spec.tiles.gen === "mix" ? spec.tiles.count : 1 + spec.tiles.levels.length) : 1);
 
-/** A level's map as it's played: as drawn, or a maze from the seed with the drawn marks in its corridors. */
+/**
+ * M3: a level made of pieces of the drawn maps (`piece` columns each): the first map's first piece (where things
+ * start) and its last (its goal) at the two ends, and between them pieces of any map, each picked (by the seed and
+ * the level) among those whose left edge matches the right edge of the one before (solid where it's solid), or the
+ * nearest if none does. Where a thing in the world starts is kept only in the first piece.
+ */
+export function mixMap(spec: GameSpec, i: number): string[] {
+  const t = spec.tiles!;
+  const w = t.piece, n = Math.ceil(t.cols / w);
+  const maps = [t.map, ...t.levels];
+  if (n < 3) return t.map;
+  const starts = new Set(spec.things.filter((x) => !x.template).map((x) => x.id));
+  const startMark = (ch: string) => Boolean(t.kinds[ch]?.thing && starts.has(t.kinds[ch].thing));
+  const cut = (m: string[], k: number) => m.map((r) => r.slice(k * w, k * w + w).padEnd(w, "."));
+  const pool = maps.flatMap((m) => Array.from({ length: n - 2 }, (_, k) => cut(m, k + 1).map((r) => [...r].map((ch) => (startMark(ch) ? "." : ch)).join(""))));
+  const firm = (ch: string) => t.kinds[ch]?.solid === true || t.kinds[ch]?.oneWay === true;
+  const edge = (p: string[], at: number) => p.map((r) => (firm(r[at] ?? ".") ? "#" : ".")).join("");
+  // Mulberry32 from the seed and the level: the same levels each time the game is played.
+  let seed = (spec.seed + (i + 1) * 7919) | 0;
+  const rnd = () => { let x = (seed = (seed + 0x6d2b79f5) | 0); x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const parts = [cut(t.map, 0)];
+  for (let k = 1; k < n - 1; k++) {
+    const right = edge(parts[k - 1], w - 1);
+    const miss = (p: string[]) => [...edge(p, 0)].filter((c, r) => c !== right[r]).length;
+    const best = Math.min(...pool.map(miss));
+    const fits = pool.filter((p) => miss(p) === best);
+    parts.push(fits[Math.floor(rnd() * fits.length)]);
+  }
+  parts.push(cut(t.map, n - 1));
+  return Array.from({ length: t.rows }, (_, r) => parts.map((p) => p[r]).join("").slice(0, t.cols));
+}
+
+/** A level's map as it's played: as drawn, or a maze from the seed with the drawn marks in its corridors, or (M3) made
+ *  of pieces of the drawn maps. */
 export function levelMap(spec: GameSpec, i: number): string[] {
   const t = spec.tiles;
   if (!t) return [];
+  if (t.gen === "mix") return mixMap(spec, i);
   const drawn = i === 0 ? t.map : t.levels[i - 1] ?? t.map;
   if (t.gen !== "maze") return drawn;
   const wall = Object.keys(t.kinds).find((c) => t.kinds[c].solid);
@@ -250,6 +290,7 @@ function setLevel(s: GameState, i: number) {
   const { spec } = s;
   s.level = i;
   s.levelT = s.t;
+  s.levelScore = s.score;
   s.bodies = [];
   s.contacts = new Set();
   s.seeing = new Set();
@@ -298,7 +339,7 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
   const s: GameState = {
     spec, phase: "ready", t: 0, score: 0, lives: spec.lives, bodies: [], effects: [], shake: 0, speed: 1, next: 1,
     seed: spec.seed, every: spec.rules.map(() => 0), fired: new Set(), contacts: new Set(), dragging: null, steps: 0,
-    cx: 0, cy: 0, tiles: null, tilesV: 0, level: 0, levelT: 0, trans: 0, goTo: -1, seeing: new Set(),
+    cx: 0, cy: 0, tiles: null, tilesV: 0, level: 0, levelT: 0, levelScore: 0, trans: 0, goTo: -1, seeing: new Set(),
     rapier: !use3 && rapier && needsPhysics(spec) ? rapier : null, phys: null, aim: null, noteIx: 0, beatAt: spec.rules.map(() => -1),
     rapier3: use3 ? rapier3 : null, phys3: null,
     vars: varStarts(spec.vars), bag: {}, later: [], varOn: spec.rules.map(() => false),
@@ -309,12 +350,29 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
   return s;
 }
 
-export function startGame(s: GameState) {
+/** The game begun (again): from its first level, or (M3, a game played from its map) from the one picked. */
+export function startGame(s: GameState, level = 0) {
   if (s.phase === "playing") return;
-  if (s.phase !== "ready") { physFree(s.phys); physFree3d(s.phys3); Object.assign(s, newGame(s.spec, s.rapier, s.rapier3)); }
+  const at = Math.max(0, Math.min(levelCount(s.spec) - 1, level));
+  if (s.phase !== "ready" || at !== s.level) {
+    physFree(s.phys); physFree3d(s.phys3);
+    Object.assign(s, newGame(s.spec, s.rapier, s.rapier3));
+    if (at) setLevel(s, at);
+  }
   s.phase = "playing";
   run(s, (w) => w.on === "start", {});
-  run(s, (w) => w.on === "level" && (w.at === 0 || w.at === 1), {});
+  run(s, (w) => w.on === "level" && (w.at === 0 || w.at === at + 1), {});
+}
+
+/** M3: a level's stars, one for finishing it, a second and a third for its points (or for being quick). */
+export function starsOf(s: GameState): number {
+  const st = levelOf(s.spec, s.level).stars;
+  if (st.by === "time") {
+    const took = s.t - s.levelT;
+    return 1 + (!st.two || took <= st.two ? 1 : 0) + (!st.three || took <= st.three ? 1 : 0);
+  }
+  const got = s.score - s.levelScore;
+  return 1 + (got >= st.two ? 1 : 0) + (got >= st.three ? 1 : 0);
 }
 
 /** The game put away: its world of rigid things freed (the page left, the editor closed). */
@@ -757,6 +815,15 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
     case "damage": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) hurt(s, b, a.amount, a.who === "other" ? ctx.self : ctx.other, a.knock); return; }
     case "heal": { const b = a.who === "other" ? ctx.other : ctx.self; if (b && !b.dead && b.thing.hp) b.hp = Math.min(b.thing.hp, b.hp + a.amount); return; }
     case "wait": return;
+    case "checkpoint": {
+      // The player in the rule starts again from where it is now; the other (the checkpoint) lights up.
+      const p = [ctx.self, ctx.other].find((b) => b && !b.dead && b.thing.control !== "none");
+      if (!p) return;
+      p.ox = p.x; p.oy = p.y;
+      const mark = p === ctx.self ? ctx.other : ctx.self;
+      if (mark) mark.flash = s.t;
+      return;
+    }
     case "win": s.phase = "won"; s.effects.push({ kind: "sound", sound: "success" }); return;
     case "lose": s.phase = "lost"; return;
     case "speed": { const b = a.who === "self" ? ctx.self : ctx.other; if (b && !physSpeed3d(s.phys3, b, a.vx, a.vy)) physSpeed(s.phys, b, a.vx, a.vy); return; }
@@ -789,6 +856,8 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
       if (s.goTo >= 0) return;
       const to = a.act === "retry" ? s.level : s.level + 1;
       if (to >= levelCount(s.spec)) { s.phase = "won"; s.effects.push({ kind: "sound", sound: "success" }); return; }
+      // M3: a game played from its map: the level is done (its stars), back to the map or on to the next from there.
+      if (a.act === "next" && s.spec.select) { s.phase = "done"; s.effects.push({ kind: "sound", sound: "success" }); return; }
       s.goTo = to;
       s.trans = s.spec.transition === "none" ? 0 : TRANS;
       return;
@@ -1234,9 +1303,10 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   if (s.phase !== "playing") return;
   if (spec.winScore && s.score >= spec.winScore) { s.phase = "won"; s.effects.push({ kind: "sound", sound: "success" }); return; }
   if (spec.lives && s.lives <= 0) { s.phase = "lost"; return; }
-  // The clock is each level's own.
-  if (spec.time && s.t - s.levelT >= spec.time) { s.phase = spec.timeWins ? "won" : "lost"; if (s.phase === "won") s.effects.push({ kind: "sound", sound: "success" }); }
+  // The clock is each level's own (M3: its own seconds, or the game's).
+  const clock = levelOf(spec, s.level).time;
+  if (clock && s.t - s.levelT >= clock) { s.phase = spec.timeWins ? "won" : "lost"; if (s.phase === "won") s.effects.push({ kind: "sound", sound: "success" }); }
 }
 
 /** Seconds left on this level's clock (null: no clock). */
-export const timeLeft = (s: GameState) => (s.spec.time ? Math.max(0, Math.ceil(s.spec.time - (s.t - s.levelT))) : null);
+export const timeLeft = (s: GameState) => { const clock = levelOf(s.spec, s.level).time; return clock ? Math.max(0, Math.ceil(clock - (s.t - s.levelT))) : null; };

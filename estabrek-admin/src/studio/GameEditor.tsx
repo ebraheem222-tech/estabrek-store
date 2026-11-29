@@ -28,6 +28,9 @@
  * health and own variables, and in the rules: conditions with an "else" list, the new rules (a variable comes to a
  * value, a thing used, hurt, its health runs out; set, add, a die, the bag, damage, health back, a wait); trying it
  * shows the health, the variables and the bag (a tap uses a thing), fades a thing just hurt, and draws health bars.
+ * M3: up to 50 levels, each its own settings (name, clock, ground, music, weather, its stars); a map of the levels to
+ * pick from; levels made of pieces of the drawn ones; a checkpoint; trying it starts at the level picked and goes on
+ * from a level cleared.
  * Each change is one change of the page's draft (Undo takes it back); a drag is one change, made when it ends.
  */
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
@@ -35,7 +38,7 @@ import { Modal } from "../components/ui/Modal";
 import { MediaLibraryModal } from "../components/media/MediaLibraryModal";
 import type { Lang } from "../lib/lang";
 import { frameLook, framePic, gameOf, keyName, keysOf, type GameLook } from "../../../estabrek-storefront/src/pageTree/gameSpec";
-import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, levelMap, newGame, startGame, stepGame, timeLeft, type GameInput, type GameState } from "../../../estabrek-storefront/src/pageTree/gameEngine";
+import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, levelMap, newGame, startGame, starsOf, stepGame, timeLeft, type GameInput, type GameState } from "../../../estabrek-storefront/src/pageTree/gameEngine";
 import { drawCover, lookCanvas, sheetFrame } from "../../../estabrek-storefront/src/pageTree/gameDraw";
 import { needsPhysics, physJoints, type Rapier } from "../../../estabrek-storefront/src/pageTree/gamePhysics";
 import { Music, playNote, playSound, type Mood } from "../../../estabrek-storefront/src/pageTree/gameSound";
@@ -54,6 +57,7 @@ import {
   withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction,
   BUILT_IN_NAMES, COND_NAMES, HP_OUT_NAMES, OP_NAMES, VAR_KIND_NAMES, VAR_OF_NAMES, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind,
   withItemName, withNewItem, withPickupRule, withVarName, withoutItem,
+  STAR_NAMES, levelInfos, withCheckpointRule, withLevelInfo, withLevelRule,
 } from "./gameEdit";
 import { say } from "./say";
 
@@ -321,7 +325,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
 
           {/* The world, or the game played. */}
           <div className="space-y-2">
-            {trying ? <GameTry game={game} colours={pal} lang={lang} /> : (
+            {trying ? <GameTry game={game} colours={pal} lang={lang} level={lv} /> : (
               <>
                 <div className="w-full overflow-x-auto rounded-xl" data-testid="game-ed-scroll">
                 <div ref={stage} className={`relative touch-none select-none overflow-hidden ${painting ? "cursor-crosshair" : ""}`} style={{ width: `${(WW / W) * 100}%`, aspectRatio: `${WW} / ${WH}`, background: pal[String(game.bg ?? "surface")] ?? "#eee" }}
@@ -664,7 +668,7 @@ function RuleBuilder({ rule, game, whos, templates, busy, set, onRemove }: {
           <Num label={say("من نبضة|From beat|מפעימה")} value={num(when.offset, 0)} min={0} max={16} step={0.25} onSave={(v) => setWhen({ offset: v || undefined })} testId="game-ed-beat-offset" />
         </div> : null}
         {when.on === "hit" || when.on === "see" || when.on === "press" ? <div className="flex flex-wrap items-center gap-1 text-[11px] text-white/55">{who(when.a, (v) => setWhen({ a: v }), say("الأول|The first|הראשון"), "game-ed-hit-a")}<span>{when.on === "see" ? say("يشوف|sees|רואה") : when.on === "press" ? say("بيلمس|touches|נוגע ב") : say("يلمس|meets|פוגש")}</span>{who(when.b, (v) => setWhen({ b: v }), say("التاني|The second|השני"), "game-ed-hit-b")}</div> : null}
-        {when.on === "level" ? <Num label={say("المرحلة (0 = كل وحدة)|The level (0 = each)|השלב (0 = כל אחד)")} value={num(when.at, 0)} min={0} max={8} onSave={(v) => setWhen({ at: Math.round(v) })} testId="game-ed-level-at" /> : null}
+        {when.on === "level" ? <Num label={say("المرحلة (0 = كل وحدة)|The level (0 = each)|השלב (0 = כל אחד)")} value={num(when.at, 0)} min={0} max={50} onSave={(v) => setWhen({ at: Math.round(v) })} testId="game-ed-level-at" /> : null}
         {when.on === "out" || when.on === "tap" || when.on === "shot" || when.on === "rest" || when.on === "break" || when.on === "tip" || when.on === "hurt" || when.on === "down" ? who(when.who, (v) => setWhen({ who: v }), say("مين|Which|מי"), "game-ed-who") : null}
         {when.on === "key" ? <Choose label={say("الزر|The key|המקש")} value={String(when.key ?? "Space")} options={named(KEY_NAMES)} onPick={(v) => setWhen({ key: v })} disabled={busy} /> : null}
         {when.on === "score" || when.on === "time" ? <Num label={when.on === "score" ? say("النقاط|The score|הניקוד") : say("الثانية|The second|השנייה")} value={num(when.at, 10)} min={when.on === "score" ? -9999 : 0} max={when.on === "score" ? 99999 : 600} onSave={(v) => setWhen({ at: v })} testId="game-ed-at" /> : null}
@@ -805,7 +809,7 @@ function ValueBox({ kind, value, onSave, busy, testId, label }: { kind: string; 
 /* ---------------------------------------------------------------- trying it */
 
 /** The game played here: the shop's engine, drawn on a 2D canvas with the shop's pictures of things. */
-function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, string>; lang: Lang }) {
+function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Record<string, string>; lang: Lang; level?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<GameState | null>(null);
   const input = useRef<GameInput>({ ...NO_INPUT, pressed: [], taps: [] });
@@ -1033,9 +1037,10 @@ function GameTry({ game, colours, lang }: { game: Obj; colours: Record<string, s
             : <span key={it.name} data-testid="game-ed-try-item" data-item={it.name}>{icon} ×{it.n}</span>;
         })}
         <span className="flex-1" />
+        {hud.phase === "done" ? <span data-testid="game-ed-try-stars">{say("خلصت المرحلة|Level cleared|השלב הושלם")} {"★".repeat(state.current ? starsOf(state.current) : 1)}</span> : null}
         {hud.phase !== "playing" ? (
-          <button type="button" className={main} disabled={waiting} onClick={() => { if (state.current) { startGame(state.current); setHud({ phase: "playing", score: 0, lives: spec.lives, time: timeLeft(state.current), cam: Math.round(state.current.cx), level: state.current.level + 1, extra: hudOf(state.current), ek: "" }); } }} data-testid="game-ed-play">
-            {hud.phase === "ready" ? say("▶ ابدأ|▶ Start|▶ התחלה") : hud.phase === "won" ? say("ربحت! العب كمان|Won! Play again|ניצחת! שוב") : say("خسرت، العب كمان|Lost, play again|הפסדת, שוב")}
+          <button type="button" className={main} disabled={waiting} onClick={() => { const s = state.current; if (s) { startGame(s, hud.phase === "done" ? s.level + 1 : Math.min(level, levelCount(spec) - 1)); setHud({ phase: "playing", score: s.score, lives: s.lives, time: timeLeft(s), cam: Math.round(s.cx), level: s.level + 1, extra: hudOf(s), ek: "" }); } }} data-testid="game-ed-play">
+            {hud.phase === "ready" ? (level > 0 && levelCount(spec) > 1 ? say(`▶ ابدأ من المرحلة ${Math.min(level, levelCount(spec) - 1) + 1}|▶ Start at level ${Math.min(level, levelCount(spec) - 1) + 1}|▶ התחלה משלב ${Math.min(level, levelCount(spec) - 1) + 1}`) : say("▶ ابدأ|▶ Start|▶ התחלה")) : hud.phase === "done" ? say("▶ المرحلة الجاية|▶ Next level|▶ השלב הבא") : hud.phase === "won" ? say("ربحت! العب كمان|Won! Play again|ניצחת! שוב") : say("خسرت، العب كمان|Lost, play again|הפסדת, שוב")}
           </button>
         ) : <span className="text-white/45">{say("الأسهم والمسافة والماوس|Arrows, Space and the mouse|חצים, רווח והעכבר")}{spec.things.some((t) => t.player === 2) ? say(" · اللاعب 2: W A S D| · Player 2: W A S D| · שחקן 2: W A S D") : ""}</span>}
       </div>
@@ -1147,6 +1152,35 @@ function ActionsSettings({ game, id, busy, onChange }: { game: Obj; id: string; 
         );
       })}
       <datalist id="game-ed-action-names">{ACTION_PRESETS.map(([k, l]) => <option key={k} value={k}>{say(l)}</option>)}</datalist>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- M3: a level's own settings */
+
+/** The level picked: its name, clock, ground, music, weather and stars (each the game's unless set); a rule for it
+ *  only; the map of the levels to pick from; a ready checkpoint rule. */
+function LevelSettings({ game, level, busy, lang, onChange }: { game: Obj; level: number; busy: boolean; lang: Lang; onChange: (label: string, next: Obj) => void }) {
+  const info = obj(levelInfos(game)[level]), stars = obj(info.stars);
+  const set = (c: Obj) => onChange(say("إعدادات المرحلة|The level's settings|הגדרות השלב"), withLevelInfo(game, level, c));
+  const name = obj(info.name);
+  const checkpoint = withCheckpointRule(game);
+  return (
+    <div className="space-y-1.5 rounded-lg bg-white/4 p-2" data-testid="game-ed-level-settings">
+      <Row label={say("خريطة لاختيار المراحل (ونجوم)|A map to pick levels from (and stars)|מפה לבחירת שלבים (וכוכבים)")}><input type="checkbox" checked={game.select === true} disabled={busy} onChange={(e) => onChange(say("خريطة المراحل|The levels' map|מפת השלבים"), { ...game, select: e.target.checked || undefined })} data-testid="game-ed-select" /></Row>
+      <b className="block text-[11px] text-white/75">{say(`المرحلة ${level + 1}|Level ${level + 1}|שלב ${level + 1}`)}</b>
+      <Row label={say("اسمها|Its name|השם")}><input className={`${ctl} w-28`} key={`${level}:${String(name[lang] ?? "")}`} defaultValue={String(name[lang] ?? "")} maxLength={40} disabled={busy} onBlur={(e) => set({ name: { ...name, [lang]: e.target.value.trim() } })} data-testid="game-ed-level-name" /></Row>
+      <Num label={say("وقتها بالثواني (0 = وقت اللعبة)|Its clock, seconds (0 = the game's)|השעון שלו, שניות (0 = של המשחק)")} value={num(info.time, 0)} min={0} max={600} onSave={(v) => set({ time: Math.round(v) || undefined })} testId="game-ed-level-time" />
+      <Row label={say("أرضيتها|Its ground|הרקע")}><Choose label={say("أرضيتها|Its ground|הרקע")} value={String(info.bg ?? "")} options={[["", say("متل اللعبة|The game's|של המשחק")] as const, ...COLOUR_TOKENS.map((c) => [c, c] as const)]} onPick={(v) => set({ bg: v || undefined })} disabled={busy} testId="game-ed-level-bg" /></Row>
+      <Row label={say("موسيقتها|Its music|המוזיקה")}><Choose label={say("موسيقتها|Its music|המוזיקה")} value={typeof info.mood === "string" ? `=${info.mood}` : ""} options={[["", say("متل اللعبة|The game's|של המשחק")] as const, ...named(MOOD_NAMES).map(([k, l]) => [`=${k}`, l] as const)]} onPick={(v) => set({ mood: v ? v.slice(1) : undefined })} disabled={busy} testId="game-ed-level-mood" /></Row>
+      <Row label={say("طقسها|Its weather|מזג האוויר")}><Choose label={say("طقسها|Its weather|מזג האוויר")} value={typeof info.weather === "string" ? `=${info.weather}` : ""} options={[["", say("متل اللعبة|The game's|של המשחק")] as const, ...named(WEATHER_NAMES).map(([k, l]) => [`=${k}`, l] as const)]} onPick={(v) => set({ weather: v ? v.slice(1) : undefined })} disabled={busy} testId="game-ed-level-weather" /></Row>
+      {game.select === true ? <>
+        <Row label={say("نجومها على|Its stars are for|הכוכבים על")}><Choose label={say("نجومها على|Its stars are for|הכוכבים על")} value={String(stars.by ?? "score")} options={named(STAR_NAMES)} onPick={(v) => set({ stars: { ...stars, by: v } })} disabled={busy} testId="game-ed-level-stars-by" /></Row>
+        <Num label={stars.by === "time" ? say("⭐⭐ بأقل من (ث)|⭐⭐ within (s)|⭐⭐ תוך (שנ׳)") : say("⭐⭐ من كم نقطة|⭐⭐ from how many points|⭐⭐ מכמה נקודות")} value={num(stars.two, 0)} min={0} max={99999} onSave={(v) => set({ stars: { ...stars, two: v } })} testId="game-ed-level-two" />
+        <Num label={stars.by === "time" ? say("⭐⭐⭐ بأقل من (ث)|⭐⭐⭐ within (s)|⭐⭐⭐ תוך (שנ׳)") : say("⭐⭐⭐ من كم نقطة|⭐⭐⭐ from how many points|⭐⭐⭐ מכמה נקודות")} value={num(stars.three, 0)} min={0} max={99999} onSave={(v) => set({ stars: { ...stars, three: v } })} testId="game-ed-level-three" />
+      </> : null}
+      <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("قاعدة لهالمرحلة|A rule for this level|כלל לשלב הזה"), withLevelRule(game, level))} data-testid="game-ed-level-rule">{say("＋ قاعدة لهالمرحلة بس|＋ A rule for this level only|＋ כלל לשלב הזה בלבד")}</button>
+      {checkpoint ? <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("قاعدة نقطة حفظ|A checkpoint rule|כלל נקודת שמירה"), checkpoint)} data-testid="game-ed-checkpoint-rule">{say("＋ قاعدة: كل شي علامته #checkpoint نقطة حفظ|＋ A rule: each #checkpoint is a checkpoint|＋ כלל: כל #checkpoint הוא נקודת שמירה")}</button> : null}
     </div>
   );
 }
@@ -1361,10 +1395,18 @@ function TilesPanel({ game, brush, setBrush, level, setLevel, busy, colours, lan
       <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white/4 p-2" data-testid="game-ed-levels">
         <span className="text-[11px] text-white/55">{say("المرحلة:|Level:|שלב:")}</span>
         {maps.map((_, i) => <button key={i} type="button" onClick={() => setLevel(i)} aria-pressed={i === level} className={`h-6 min-w-6 rounded-md px-1.5 text-[11px] ${i === level ? "bg-accent-500/40 text-white" : "bg-white/6 text-white/65"}`} data-testid="game-ed-level" data-level={i}>{i + 1}</button>)}
-        <button type="button" className={btn} disabled={busy || maps.length >= 8} onClick={() => { const next = withNewLevel(game, level); if (next) { onChange(say("مرحلة جديدة|A new level|שלב חדש"), next); setLevel(maps.length); } }} data-testid="game-ed-level-add">+ {say("مرحلة|Level|שלב")}</button>
+        <button type="button" className={btn} disabled={busy || maps.length >= 50} onClick={() => { const next = withNewLevel(game, level); if (next) { onChange(say("مرحلة جديدة|A new level|שלב חדש"), next); setLevel(maps.length); } }} data-testid="game-ed-level-add">+ {say("مرحلة|Level|שלב")}</button>
         {level > 0 ? <button type="button" className="text-[11px] text-white/45 hover:text-red-300" disabled={busy} onClick={() => { onChange(say("محيت مرحلة|A level removed|שלב הוסר"), withoutLevel(game, level)); setLevel(level - 1); }} data-testid="game-ed-level-remove">{say("امحيها|Remove it|הסירו")}</button> : null}
       </div>
+      <LevelSettings game={game} level={level} busy={busy} lang={lang} onChange={onChange} />
       <div className="space-y-1 rounded-lg bg-white/4 p-2">
+        <Row label={say("مراحل من قطع المراحل المرسومة|Levels made of pieces of the drawn ones|שלבים מחלקים של השלבים המצוירים")}><input type="checkbox" checked={tiles.gen === "mix"} disabled={busy} onChange={(e) => setTiles({ gen: e.target.checked ? "mix" : undefined, ...(e.target.checked ? { piece: num(tiles.piece, 8), count: num(tiles.count, maps.length) } : { piece: undefined, count: undefined }) }, say("مراحل من قطع|Levels from pieces|שלבים מחלקים"))} data-testid="game-ed-mix" /></Row>
+        {tiles.gen === "mix" ? <>
+          <p className="text-[11px] leading-4 text-white/45">{say("ارسمي مرحلة أو أكتر، واللعبة بتقصّهم قطع وبتعمل منهم مراحل جديدة: أوّل قطعة من المرحلة 1 (فيها البداية) وآخر قطعة منها (فيها النهاية)، وبيناتهم قطع من أي مرحلة حوافها بتركب عبعض.|Draw a level or more, and the game cuts them into pieces and makes new levels of them: level 1's first piece (where things start) and its last (the goal) at the ends, pieces of any level between, their edges matching.|ציירו שלב או יותר, והמשחק חותך אותם לחלקים ובונה מהם שלבים חדשים: החלק הראשון של שלב 1 (ההתחלה) והאחרון שלו (הסוף) בקצוות, וביניהם חלקים מכל שלב שקצותיהם מתאימים.")}</p>
+          <Num label={say("عرض القطعة (بلاطات)|A piece's width (tiles)|רוחב חלק (אריחים)")} value={num(tiles.piece, 8)} min={2} max={40} onSave={(v) => setTiles({ piece: Math.round(v) }, say("عرض القطعة|A piece's width|רוחב חלק"))} testId="game-ed-mix-piece" />
+          <Num label={say("كم مرحلة بتنعمل|How many levels are made|כמה שלבים נבנים")} value={num(tiles.count, maps.length)} min={1} max={50} onSave={(v) => setTiles({ count: Math.round(v) }, say("عدد المراحل|How many levels|כמה שלבים"))} testId="game-ed-mix-count" />
+          <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("مراحل تانية|Other levels|שלבים אחרים"), { ...game, seed: (num(game.seed, 7) % 2147483646) + 1 })} data-testid="game-ed-mix-again">🎲 {say("مراحل تانية|Other levels|שלבים אחרים")}</button>
+        </> : null}
         <Row label={say("متاهة بتنعمل لحالها|A maze made by itself|מבוך שנוצר מעצמו")}><input type="checkbox" checked={tiles.gen === "maze"} disabled={busy || !Object.values(kinds).some((k) => obj(k).solid === true)} onChange={(e) => setTiles({ gen: e.target.checked ? "maze" : undefined }, say("متاهة|A maze|מבוך"))} data-testid="game-ed-maze" /></Row>
         {tiles.gen === "maze" ? <>
           <p className="text-[11px] leading-4 text-white/45">{say("الحيطان بتنعمل من رقم اللعبة، وكل مرحلة متاهة غير. ارسمي العلامات (وين بيبلّش، الأشياء، الأعداء) وبتروح لأقرب ممرّ.|The walls are made from the game's number, a different maze on each level. Paint the marks (where it starts, the things, the enemies) and they go to the nearest corridor.|הקירות נוצרים ממספר המשחק, מבוך אחר בכל שלב. ציירו את הסימנים (איפה מתחילים, פריטים, אויבים) והם עוברים למעבר הקרוב.")}</p>

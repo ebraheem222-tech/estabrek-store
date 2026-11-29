@@ -526,6 +526,94 @@ test("M4: the bag in the bar: a potion used by a tap or its key (its rule scores
   expect(errors).toEqual([]);
 });
 
+test("M3: a game of levels on a shop page: its map (the first open, the rest locked), a level cleared with its stars, the next one open and kept after a reload; the arrows on the map", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const smile = { kind: "emoji", emoji: "🙂", color: "accent" };
+  await publish(page, {
+    w: 640, h: 360, select: true, lives: 3, bg: "surface", edges: "walls",
+    tiles: { size: 40, cols: 16, rows: 9, map: ["P"], levels: [["P"], ["P"]], kinds: { "#": { look: { kind: "box", color: "text" }, solid: true }, P: { look: smile, thing: "hero" } } },
+    levels: [{ name: en("One"), stars: { two: 2, three: 3 } }, { name: en("Two"), bg: "accent-soft" }, { name: en("Three") }],
+    things: [{ id: "hero", look: smile, x: 100, y: 100, w: 36, h: 36, body: "dynamic", control: "fourWay", tags: ["player"] }],
+    rules: [{ when: { on: "key", key: "N" }, do: [{ act: "next" }] }, { when: { on: "key", key: "P" }, do: [{ act: "score", add: 1 }] }],
+    words: { title: en("Levels"), start: en("Play") },
+  });
+  await page.goto(PATH);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("pt_game_progress_")) localStorage.removeItem(k); });
+  await page.reload();
+  const s = stage(page);
+  const nodes = s.locator("[data-pt-game-level-pick]");
+  await expect(s.locator("[data-pt-game-map-screen]")).toBeVisible();
+  await expect(nodes).toHaveCount(3);
+  await expect(nodes.nth(0)).toBeEnabled();
+  await expect(nodes.nth(1)).toBeDisabled();
+  await expect(nodes.nth(2)).toBeDisabled();
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s).toHaveAttribute("data-pt-game-level", "1");
+  await page.keyboard.press("p");
+  await page.keyboard.press("p");
+  await page.keyboard.press("n");
+  await expect(s).toHaveAttribute("data-pt-game-phase", "done");
+  await expect(s.locator("[data-pt-game-stars]")).toHaveAttribute("data-pt-game-stars", "2");
+  await expect(s.locator("[data-pt-game-stars]")).toHaveText("★★☆");
+  await s.locator("[data-pt-game-map]").click();
+  await expect(nodes.nth(1)).toBeEnabled();
+  await expect(nodes.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(nodes.nth(0)).toContainText("★★☆");
+  // Kept on this device.
+  await page.reload();
+  await expect(nodes.nth(1)).toBeEnabled();
+  await expect(nodes.nth(0)).toContainText("★★☆");
+  await expect(nodes.nth(2)).toBeDisabled();
+  // The arrows move the walker among the open levels; the picked one tapped plays.
+  await nodes.nth(1).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(nodes.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(nodes.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await nodes.nth(1).click();
+  await expect(s).toHaveAttribute("data-pt-game-level", "2");
+  await page.keyboard.press("n");
+  await s.locator("[data-pt-game-next]").click();
+  await expect(s).toHaveAttribute("data-pt-game-level", "3");
+  await page.keyboard.press("n");
+  await expect(s).toHaveAttribute("data-pt-game-phase", "won");
+  await expect(s.locator("[data-pt-game-map]")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("M3: the trail on a shop page: six levels on its map, the first played (its own weather and music) without an error; a phone's map fits", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "trail")!.game);
+  await page.goto(PATH);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("pt_game_progress_")) localStorage.removeItem(k); });
+  await page.reload();
+  const s = stage(page);
+  await expect(s.locator("[data-pt-game-level-pick]")).toHaveCount(6);
+  await expect(s.locator("[data-pt-game-start]")).toContainText("Meadow");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "trail-map.png") });
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "trail.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await expect(stage(p).locator("[data-pt-game-level-pick]")).toHaveCount(6);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  if (OUT) await p.locator('[data-tree-node="stage"]').screenshot({ path: path.join(OUT, "trail-phone.png") });
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
+  await phone.close();
+});
+
 test("a game with nothing in its world isn't shown", async ({ page }) => {
   await publish(page, { things: [{ id: "a", look: { kind: "box" }, x: 1, y: 1, w: 10, h: 10, template: true }] });
   await page.goto(PATH);

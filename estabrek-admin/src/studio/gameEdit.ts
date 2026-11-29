@@ -7,6 +7,7 @@
  * renamed or taken away with its rules, a ready rule that throws a copy ahead), the new rules' names and sentences.
  * M4: the game's variables and a thing's (a new one, one renamed with the rules that name it), the bag's kinds, a
  * rule's conditions and its other list, the new rules' first values and sentences.
+ * M3: each level's own settings (kept with its level, gone with it), a rule only for one level, a ready checkpoint rule.
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -70,7 +71,10 @@ export const ACT_NAMES = {
   damage: "ضرر (بينقّص الصحّة)|Damage (takes health)|נזק (מוריד בריאות)",
   heal: "رجّع صحّة|Give health back|החזירו בריאות",
   wait: "استنّى شوي، بعدين كمّل|Wait a while, then go on|חכו רגע, ואז המשיכו",
+  checkpoint: "نقطة حفظ: اللاعب بيرجع من هون|A checkpoint: the player starts again from here|נקודת שמירה: השחקן מתחיל שוב מכאן",
 } as const;
+/** M3: what a level's stars are for. */
+export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)" } as const;
 /** M4: how a condition compares, a variable's kinds, where a value is, what a condition tests, a thing's end. */
 export const OP_NAMES = { "=": "=|=|=", "!=": "≠|≠|≠", ">": ">|>|>", "<": "<|<|<", ">=": "≥|≥|≥", "<=": "≤|≤|≤" } as const;
 export const VAR_KIND_NAMES = { number: "رقم|A number|מספר", text: "كلام|Words|מילים", flag: "نعم أو لا|Yes or no|כן או לא" } as const;
@@ -419,14 +423,37 @@ export function withNewLevel(game: Obj, from: number): Obj | null {
   if (maps.length >= GAME_LIMITS.levels) return null;
   return { ...game, tiles: { ...obj(game.tiles), levels: [...maps.slice(1), [...(maps[from] ?? maps[0])]] } };
 }
-/** The game without a level (not the first), and without rules for levels that are no more. */
+/** The game without a level (not the first), its own settings with it, and without rules for levels that are no more. */
 export function withoutLevel(game: Obj, i: number): Obj {
   if (i <= 0) return game;
   const levels = levelMaps(game).slice(1).filter((_, j) => j !== i - 1);
   const t = { ...obj(game.tiles), levels };
   if (!levels.length) delete (t as Obj).levels;
   const count = 1 + levels.length;
-  return { ...game, tiles: t, rules: rulesOf(game).filter((r) => obj(r.when).on !== "level" || Number(obj(r.when).at) <= count) };
+  const own = Array.isArray(game.levels) ? { levels: list(game.levels).filter((_, j) => j !== i) } : {};
+  return { ...game, ...own, tiles: t, rules: rulesOf(game).filter((r) => obj(r.when).on !== "level" || Number(obj(r.when).at) <= count) };
+}
+/** M3: each level's own settings (a level with none: the game's). */
+export const levelInfos = (game: Obj) => list(game.levels);
+/** A level's own settings changed (those of the levels before it kept, or made empty). */
+export function withLevelInfo(game: Obj, i: number, change: Obj): Obj {
+  const all = levelInfos(game);
+  const levels = Array.from({ length: Math.max(all.length, i + 1) }, (_, j) => obj(all[j]));
+  levels[i] = { ...levels[i], ...change };
+  return { ...game, levels };
+}
+/** A rule for one level only (its condition: the level's number), to change. */
+export function withLevelRule(game: Obj, i: number): Obj {
+  return { ...game, rules: [...rulesOf(game), { when: { on: "every", seconds: 3 }, if: [{ test: "is", of: "game", name: "level", op: "=", value: i + 1 }], do: [{ act: "score", add: 1 }] }] };
+}
+/** A ready checkpoint rule: the player starts again from each thing tagged #checkpoint it touches (null: no player, no
+ *  such thing, or a rule already does it). */
+export function withCheckpointRule(game: Obj): Obj | null {
+  const player = thingsOf(game).find((t) => (t.control ?? "none") !== "none");
+  const tagged = thingsOf(game).some((t) => (Array.isArray(t.tags) ? t.tags : []).includes("checkpoint"));
+  const done = rulesOf(game).some((r) => [...list(r.do), ...list(r.else)].some((a) => a.act === "checkpoint"));
+  if (!player || !tagged || done) return null;
+  return { ...game, rules: [...rulesOf(game), { when: { on: "hit", a: String(player.id), b: "#checkpoint" }, do: [{ act: "checkpoint" }, { act: "flash", who: "other" }, { act: "sound", kind: "chime" }] }] };
 }
 /** Every level's map at a new size. */
 export function resizedLevels(game: Obj, cols: number, rows: number): Obj {

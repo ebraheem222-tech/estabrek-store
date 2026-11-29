@@ -83,7 +83,7 @@ describe("a game on the page", () => {
     expect(issues(base)).toEqual([]);
     expect(issues({ ...base, rules: [{ when: { on: "level", at: 4 }, do: [{ act: "win" }] }] }).join()).toMatch(/no level 4/);
     expect(issues({ ...base, tiles: { ...base.tiles, levels: [["P.Z.", "####"]] } }).join()).toMatch(/No kind of tile for “Z”/);
-    expect(issues({ ...base, tiles: { ...base.tiles, levels: Array.from({ length: 8 }, () => ["P...", "####"]) } }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, tiles: { ...base.tiles, levels: Array.from({ length: 50 }, () => ["P...", "####"]) } }).length).toBeGreaterThan(0);
     expect(issues({ ...base, tiles: { ...base.tiles, kinds: { P: kinds.P, F: kinds.F }, map: ["P.F.", "...."], levels: [] } }).join()).toMatch(/needs a solid kind/);
     expect(issues({ ...base, transition: "spin" }).length).toBeGreaterThan(0);
     expect(issues({ ...base, things: [thing("hero", { path: { points: [] } })] }).length).toBeGreaterThan(0);
@@ -205,6 +205,28 @@ describe("a game on the page", () => {
     expect(issues({ ...base, things: [thing("a", { body: "jelly" })] }).length).toBeGreaterThan(0);
     expect(issues({ ...base, rules: [{ when: { on: "rest", who: "#ghost" }, do: [{ act: "home" }] }] }).join()).toMatch(/No thing or tag “#ghost”/);
     expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "explode", radius: 5 }] }] }).length).toBeGreaterThan(0);
+  });
+
+  test("M3: up to 50 levels, each its own settings, a map to pick them from, levels made of pieces, a checkpoint", () => {
+    const map = ["....", "####"];
+    const base = {
+      select: true,
+      tiles: { size: 40, cols: 4, rows: 2, map, levels: Array.from({ length: 49 }, () => map), gen: "mix", piece: 2, count: 50, kinds: { "#": { look: { kind: "box", color: "text" }, solid: true } } },
+      levels: [{ name: { en: "One" }, time: 60, bg: "accent", mood: "calm", weather: "rain", stars: { by: "time", two: 40, three: 20 } }, {}, { mood: "", weather: "" }],
+      things: [thing("hero", { control: "platform", tags: ["player"] }), thing("camp", { template: true, tags: ["checkpoint"] })],
+      rules: [{ when: { on: "hit", a: "#player", b: "#checkpoint" }, do: [{ act: "checkpoint" }] }, { when: { on: "level", at: 50 }, do: [{ act: "score", add: 1 }] }],
+    };
+    expect(issues(base)).toEqual([]);
+    expect(issues({ ...base, tiles: { ...base.tiles, levels: Array.from({ length: 50 }, () => map) } }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, tiles: { ...base.tiles, gen: "chaos" } }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, tiles: { ...base.tiles, piece: 1 } }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, tiles: { ...base.tiles, count: 3 } }).join()).toMatch(/no level 50/);
+    expect(issues({ ...base, levels: [{ mood: "loud" }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, levels: [{ stars: { by: "luck" } }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, levels: [{ time: 601 }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, levels: Array.from({ length: 51 }, () => ({})) }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, select: "yes" }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "checkpoint", who: "self" }] }] }).length).toBeGreaterThan(0);
   });
 
   test("M4: variables, the bag, health, conditions with an else, and the new rules", () => {
