@@ -30,6 +30,7 @@ import {
 import { StoreIdentityCard } from "./StoreIdentityCard";
 import { PRODUCT_PICTURE_FX_OPTIONS, readProductPictureFx, type ProductPictureFx } from "./productPictureFx";
 import { ProductDepthsPanel } from "./ProductDepthsPanel";
+import { ProductColoursPanel } from "./ProductColoursPanel";
 import { StoreLanguagesCard } from "./StoreLanguagesCard";
 import { CheckoutTermsCard } from "./CheckoutTermsCard";
 import { MailchimpCard } from "./MailchimpCard";
@@ -390,6 +391,8 @@ type StorefrontConfig = {
   // Search & Discovery  
   voiceSearchEnabled: boolean;
   imageSearchEnabled: boolean;
+  /** «تسوّق باللون»: the shop's page that finds products by a colour (its link in the shop). */
+  colourShopEnabled: boolean;
   aiRecommendationsEnabled: boolean;
   searchSuggestionsEnabled: boolean;
   searchHistoryEnabled: boolean;
@@ -515,6 +518,7 @@ function normalizeStorefront(v: any): StorefrontConfig {
     // Search & Discovery
     voiceSearchEnabled: o.voiceSearchEnabled !== false,
     imageSearchEnabled: o.imageSearchEnabled !== false,
+    colourShopEnabled: o.colourShopEnabled !== false,
     aiRecommendationsEnabled: o.aiRecommendationsEnabled !== false,
     searchSuggestionsEnabled: o.searchSuggestionsEnabled !== false,
     searchHistoryEnabled: o.searchHistoryEnabled !== false,
@@ -2751,6 +2755,11 @@ export default function SettingsPage() {
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, imageSearchEnabled: v }))}
                       />
                       <Toggle
+                        label="تسوّق باللون 🎨"
+                        checked={storefrontCfg.colourShopEnabled}
+                        onChange={(v) => setStorefrontCfg((p) => ({ ...p, colourShopEnabled: v }))}
+                      />
+                      <Toggle
                         label="التوصيات الذكية AI"
                         checked={storefrontCfg.aiRecommendationsEnabled}
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, aiRecommendationsEnabled: v }))}
@@ -2766,6 +2775,7 @@ export default function SettingsPage() {
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, searchHistoryEnabled: v }))}
                       />
                     </div>
+                    {storefrontCfg.colourShopEnabled ? <ProductColoursPanel /> : null}
                   </div>
 
                   {/* Chat & Support */}

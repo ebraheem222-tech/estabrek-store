@@ -1,0 +1,20 @@
+/* «تسوّق باللون» (ColourShop.tsx): the shades to start from, any colour, a photo of one's own, and the pieces. */
+.colour-shop { display: flex; flex-direction: column; gap: 22px; padding-block: 8px 40px; }
+.colour-shop-head h1 { font-size: clamp(28px, 3.2vw, 44px); font-weight: 600; line-height: 1.25; }
+.colour-shop-head p { margin-top: 6px; opacity: .75; max-width: 56ch; }
+.colour-shop-pick { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 22px; border: 1px solid var(--border, rgba(0, 0, 0, .1)); background: var(--surface, rgba(255, 255, 255, .6)); }
+.colour-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.colour-swatch { width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, .14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .5); transition: transform .2s ease; }
+.colour-swatch:hover { transform: scale(1.08); }
+.colour-swatch[aria-pressed="true"] { outline: 2px solid var(--selection-accent, var(--accent, #7d2448)); outline-offset: 3px; }
+.colour-shop-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.colour-tool { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border, rgba(0, 0, 0, .15)); cursor: pointer; font-size: 14px; }
+.colour-tool input[type="color"] { width: 28px; height: 28px; border: 0; padding: 0; background: none; cursor: pointer; }
+.colour-chosen { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; opacity: .8; }
+.colour-chosen i { width: 22px; height: 22px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, .15); }
+.colour-photo { display: grid; grid-template-columns: minmax(0, 260px) 1fr; gap: 16px; align-items: start; }
+.colour-photo img { width: 100%; border-radius: 16px; cursor: crosshair; touch-action: none; user-select: none; }
+.colour-photo p { font-size: 14px; margin-bottom: 8px; }
+.colour-note { font-size: 13px; opacity: .7; }
+.colour-results[data-busy] { opacity: .55; transition: opacity .2s ease; }
+@media (max-width: 640px) { .colour-photo { grid-template-columns: 1fr; } .colour-swatch { width: 36px; height: 36px; } }

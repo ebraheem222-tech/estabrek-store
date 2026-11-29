@@ -7,6 +7,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { usePathname } from "@/lib/shopPath";
 import { buildCanonicalQuery, type CatalogFilters, normalizeFiltersFromSearchParams } from "@/lib/filtersUrl";
 import { tr } from "@/lib/words";
+import Link from "next/link";
+import { useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
 
 type SortKey = "latest" | "title_asc" | "title_desc" | "price_asc" | "price_desc";
 
@@ -64,6 +66,8 @@ export function ShopToolbar({
 
   const sort = (currentFilters.sort as SortKey | undefined) ?? "latest";
   const lm = !!currentFilters.lm;
+  // «تسوّق باللون»: the page that finds pieces by any colour (Admin → الإعدادات → البحث والاكتشاف).
+  const settings = useStorefrontSettings();
 
   function push(next: CatalogFilters) {
     const qs = buildCanonicalQuery(next);
@@ -80,8 +84,9 @@ export function ShopToolbar({
   return (
     <div className={`${appearance === "rose" ? "rose-shop-toolbar " : ""}sticky top-[72px] z-20 -mx-4 border-y border-(--border) bg-(--bg)/90 px-4 py-3 backdrop-blur-sm md:mx-0 md:border md:rounded-2xl md:bg-(--surface)`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm text-(--muted)">
-          <span className="font-semibold text-(--text)">{total}</span> {own.countLabel || tr(lang, "منتج", "pieces")}
+        <div className="flex items-center gap-3 text-sm text-(--muted)">
+          <span><span className="font-semibold text-(--text)">{total}</span> {own.countLabel || tr(lang, "منتج", "pieces")}</span>
+          {settings.colourShopEnabled !== false ? <Link href="/colour" className="rounded-full border border-(--border) px-3 py-1 text-xs text-(--text) hover:opacity-80" data-testid="colour-shop-link">🎨 {tr(lang, "تسوّق باللون", "Shop by colour")}</Link> : null}
         </div>
 
         <div className="flex items-center gap-2">

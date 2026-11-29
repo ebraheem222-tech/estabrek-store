@@ -34,6 +34,7 @@ import {
   quoteCart,
 } from "./catalog.service.js";
 import { completeTheLook } from "./look.service.js";
+import { productsByColour } from "./colourSearch.js";
 import { mayTrack, trackOrder } from "./orderTrack.service.js";
 import { z } from "zod";
 
@@ -84,6 +85,13 @@ r.post("/products/by-slugs", cacheResponse("listings"), validate({ body: Product
 }));
 
 // detail by slug
+// «تسوّق باللون»: the products nearest a colour (as the eye sees it), the nearest first.
+const ByColourQuery = z.object({ hex: z.string().trim().regex(/^#?[0-9a-fA-F]{6}$/), limit: z.coerce.number().int().min(1).max(48).default(24) });
+r.get("/products/by-colour", cacheResponse("listings"), validate({ query: ByColourQuery }), asyncHandler(async (req, res) => {
+  const q = ByColourQuery.parse(req.query);
+  res.json(await productsByColour(q.hex, q.limit));
+}));
+
 r.get("/products/slug/:slug", cacheResponse("products", { subject: productOfBody }), asyncHandler(async (req, res) => {
   const p = await getProductBySlug(req.params.slug);
   if (!p) return res.status(404).json({ error: "NOT_FOUND" });

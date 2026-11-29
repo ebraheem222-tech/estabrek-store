@@ -45,6 +45,8 @@ export type StorefrontSettings = {
   // Search & Discovery
   voiceSearchEnabled: boolean;
   imageSearchEnabled: boolean;
+  /** «تسوّق باللون»: the page that finds products by a colour, and its link. */
+  colourShopEnabled: boolean;
   aiRecommendationsEnabled: boolean;
   searchSuggestionsEnabled: boolean;
   searchHistoryEnabled: boolean;
@@ -167,6 +169,7 @@ export const DEFAULT_STOREFRONT_SETTINGS: StorefrontSettings = {
   // Search & Discovery
   voiceSearchEnabled: true,
   imageSearchEnabled: true,
+  colourShopEnabled: true,
   aiRecommendationsEnabled: true,
   searchSuggestionsEnabled: true,
   searchHistoryEnabled: true,
