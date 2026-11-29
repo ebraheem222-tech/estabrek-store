@@ -3520,7 +3520,7 @@ function StudioDocument() {
             />
             {selFree.type === "image" ? <Photo3dPanel key={`p3d:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "image" ? <PopOutPanel key={`pop:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
-            {selFree.type === "image" || selFree.type === "slider" ? <PictureFxPanel key={`glfx:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} onTry={() => send({ type: "motionGlfx", nodeId: selFree.id })} /> : null}
+            {selFree.type === "image" || selFree.type === "slider" || selFree.type === "video" ? <PictureFxPanel key={`glfx:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} onTry={() => send({ type: "motionGlfx", nodeId: selFree.id })} /> : null}
             {selFree.type !== "page" ? <ScrollEffectsPanel key={`scroll:${selFree.id}`} node={selFree} sections={pageKids.filter((n) => n.type === "section")} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {WORLD_HOSTS.has(selFree.type) ? (
               <WorldPanel

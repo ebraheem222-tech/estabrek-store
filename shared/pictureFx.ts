@@ -8,6 +8,11 @@
  * The picture itself stays in the page under the canvas (for search engines, for people who can't see it, and for
  * whoever asked for less motion or whose browser can't do it): at rest the page shows the picture, not the canvas.
  *
+ * A clip takes the same effects: it keeps playing under the canvas, which takes each new frame of it as it comes.
+ * Its own buttons (a clip that is pressed to play) stay at hand: the effect steps aside while the pointer is on the
+ * strip they are in (`onClipButtons`). The graphics card may read a clip from the shop itself or from a place that
+ * says it may (`clipCrossOrigin`); one from anywhere else plays as it is.
+ *
  * Here: the kinds, how a picture's setting is read, and where a point of the picture's box falls in the picture
  * (object-fit and object-position, the same sum the shader does). Plain TypeScript: no React, no "@/" imports
  * (the admin and the shop both import it).
@@ -36,13 +41,17 @@ export function pictureFxOf(raw: unknown): PictureFx | null {
 }
 
 export type Size = { w: number; h: number };
+export type Fit = "cover" | "contain" | "fill";
+/** How the shader is told the fit (its `fit` number): a CSS object-fit read from the page; what it can't draw is cover. */
+export const fitNumber = (cssFit: string): number => (cssFit === "contain" ? 0 : cssFit === "fill" ? 2 : 1);
 /**
  * Where a point of the picture's box (0–1 across and down) falls in the picture itself (0–1), as CSS places it:
- * `cover` fills the box and cuts what is left over, `contain` shows it whole with empty bands; `focus` is
- * object-position as fractions (0.5, 0.5 is the middle). Null in a contained picture's empty bands.
+ * `cover` fills the box and cuts what is left over, `contain` shows it whole with empty bands, `fill` stretches it to
+ * the box; `focus` is object-position as fractions (0.5, 0.5 is the middle). Null in a contained picture's empty bands.
  */
-export function fitUv(x: number, y: number, box: Size, pic: Size, fit: "cover" | "contain", focus = { x: 0.5, y: 0.5 }): { u: number; v: number } | null {
+export function fitUv(x: number, y: number, box: Size, pic: Size, fit: Fit, focus = { x: 0.5, y: 0.5 }): { u: number; v: number } | null {
   if (!(box.w > 0 && box.h > 0 && pic.w > 0 && pic.h > 0)) return null;
+  if (fit === "fill") return { u: x, v: y };
   const rb = box.w / box.h, ri = pic.w / pic.h;
   if (fit === "cover") {
     // The part of the picture that shows: all of it one way, a share of it the other.
@@ -53,6 +62,29 @@ export function fitUv(x: number, y: number, box: Size, pic: Size, fit: "cover" |
   const sx = Math.min(1, ri / rb), sy = Math.min(1, rb / ri);
   const u = (x - (1 - sx) * focus.x) / sx, v = (y - (1 - sy) * focus.y) / sy;
   return u < 0 || u > 1 || v < 0 || v > 1 ? null : { u, v };
+}
+
+/** How tall the strip at the bottom of a clip is where a browser draws its buttons (play, the time, sound, full screen). */
+export const CLIP_BUTTONS_PX = 64;
+/**
+ * Whether the pointer, `y` pixels from the top of a clip's box `height` tall, is on the strip where its own buttons
+ * are (only a clip that shows them): the effect steps aside there, so the buttons are seen and pressed as usual.
+ */
+export const onClipButtons = (y: number, height: number, controls: boolean) => controls && height > 0 && y >= height - Math.min(CLIP_BUTTONS_PX, height * 0.4);
+
+/**
+ * Whether a clip's element asks for it with "anonymous" (`crossorigin`), so the graphics card may read its frames:
+ * only from a place known to say yes (Cloudinary, where the shop's clips are uploaded). The shop's own clips need
+ * nothing; and asking a place that says no would stop the clip from loading at all, so one from anywhere else isn't
+ * asked (it plays as it is, without the effect).
+ */
+export function clipCrossOrigin(src: string): "anonymous" | undefined {
+  try {
+    const u = new URL(src);
+    return u.protocol === "https:" && /(^|\.)cloudinary\.com$/i.test(u.hostname) ? "anonymous" : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The canvas's size in real pixels for a box on a screen: the screen's own density up to 2, and no more than `most` pixels in all. */

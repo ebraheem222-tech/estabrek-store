@@ -26,7 +26,7 @@ import { endlessOf, perfMarks, perfOf } from "./perf";
 import { WORLD_HOSTS, bodyOf, worldOf } from "./physics";
 import { safeCurve } from "../../../shared/textCurve";
 import { safeSparkle } from "../../../shared/sparkle";
-import { pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
+import { clipCrossOrigin, pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
 import { color } from "./css";
 import { particlesOf } from "./particles";
 import { sceneOf } from "./scene";
@@ -372,11 +372,15 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       // How it plays (videoPlay.ts): at once, once it's seen or under the pointer (those without sound, and without
       // the player's buttons; a light element waits to be pressed), its speed, what loads before it's played.
       const play = videoPlay(p, perf?.tier === "light");
+      // A live effect on it (shared/pictureFx.ts), as a picture's: TreeMedia lays a WebGL canvas over the clip, which
+      // takes its frames (asked for with "anonymous" where its place allows it: clipCrossOrigin).
+      const glfx = inFrame ? pictureFxOf(p.glfx) : null;
       const clip = (
         <video
           className={inFrame ? "pt-frame-media" : cls(node)}
           {...(inFrame ? {} : mark)}
           src={src}
+          crossOrigin={glfx ? clipCrossOrigin(src) : undefined}
           poster={poster}
           aria-label={say(p.label) || undefined}
           autoPlay={play.autoPlay}
@@ -391,7 +395,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
         />
       );
       return inFrame ? (
-        <div className={cls(node, "pt-frame")} {...mark}>
+        <div className={cls(node, "pt-frame")} {...mark} data-pt-glfx={glfx ? JSON.stringify(glfx) : undefined}>
           {before}
           {clip}
           {fx}
@@ -421,7 +425,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
               const to = link(s.href);
               const media =
                 s.kind === "video" ? (
-                  <video className="pt-slide-media" src={s.src} aria-label={say(s.alt) || title || caption || undefined} controls={!to} muted loop playsInline preload="metadata" />
+                  <video className="pt-slide-media" src={s.src} crossOrigin={slideFxData ? clipCrossOrigin(s.src) : undefined} aria-label={say(s.alt) || title || caption || undefined} controls={!to} muted loop playsInline preload="metadata" />
                 ) : (
                   <img className="pt-slide-media" src={s.src} alt={say(s.alt)} loading="lazy" decoding="async" draggable={false} />
                 );
@@ -432,7 +436,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
                 </>
               );
               return (
-                <div key={i} className="pt-slide" role="group" aria-roledescription={w.slide} aria-label={`${i + 1} / ${slides.length}`} data-pt-glfx={s.kind === "video" ? undefined : slideFxData}>
+                <div key={i} className="pt-slide" role="group" aria-roledescription={w.slide} aria-label={`${i + 1} / ${slides.length}`} data-pt-glfx={slideFxData}>
                   {to ? <a className="pt-slide-link" href={to}>{inner}</a> : inner}
                 </div>
               );

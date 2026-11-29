@@ -84,10 +84,11 @@ test("a slider's pictures ripple under the pointer, with the words over a slide 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/en/picture-fx");
   const slides = host(page, "slides").locator(".pt-slide");
-  // Its pictures are ready for the pointer; its clip is left alone.
+  // Its pictures are ready for the pointer, and its clip too (video-fx.spec.ts draws on clips).
   await expect(slides.nth(0)).toHaveAttribute("data-pt-glfx-state", "rest", { timeout: 30000 });
   await expect(slides.nth(1)).toHaveAttribute("data-pt-glfx", /ripple/);
-  await expect(slides.nth(2)).not.toHaveAttribute("data-pt-glfx", /./);
+  await expect(slides.nth(2)).toHaveAttribute("data-pt-glfx", /ripple/);
+  await expect(slides.nth(2)).toHaveAttribute("data-pt-glfx-state", "rest");
   const first = slides.nth(0);
   await first.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const box = (await first.boundingBox())!;
