@@ -100,6 +100,9 @@ export const UpdateVariantBody = z.object({
 /** A product picture's depth picture: an http(s) address (never a script or data address). */
 export const DepthUrl = z.string().trim().max(2000).url().refine((v) => /^https?:\/\//i.test(v), "DEPTH_URL");
 export const SetImageDepthBody = z.object({ depthUrl: DepthUrl.nullable() }).strict();
+/** A product picture's own colours, read from it («تسوّق باللون»): its main one and up to 8, the most of it first. */
+const HexColour = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).transform((v) => v.toLowerCase());
+export const SetImageColoursBody = z.object({ dominantColorHex: HexColour.nullable(), palette: z.array(HexColour).max(8) }).strict();
 
 /** «شوفها على حيطك»: the frames and sizes (cm) a piece for a wall may have (kept equal to shared/wallArt.ts by a test). */
 export const WALL_FRAMES = ["none", "black", "white", "wood", "gold"] as const;

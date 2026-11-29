@@ -21,7 +21,7 @@ import {
   CreateItemBody, UpdateItemBody,
   CreateSizeBody, UpdateSizeBody,
   CreateVariantBody, UpdateVariantBody,
-  AddImageBody, UpdateImageBody, ProductDeepUpdateBody, CommitImageGroupsBody, SetImageDepthBody,
+  AddImageBody, UpdateImageBody, ProductDeepUpdateBody, CommitImageGroupsBody, SetImageDepthBody, SetImageColoursBody,
   BulkProductsBody,
   ImportProductsBody,
   ProductListQuery,
@@ -662,6 +662,31 @@ r.get("/images/depths", asyncHandler(async (req, res) => {
     total: photos.length,
     done: photos.filter((im) => im.depthUrl).length,
   });
+}));
+/* ========== A picture's own colours («تسوّق باللون»: the shop finds products by colour) ========== */
+/** Every product picture and whether its colours were read yet (Settings: read the missing ones). */
+r.get("/images/colours", asyncHandler(async (req, res) => {
+  const productId = typeof req.query.productId === "string" && req.query.productId.length <= 64 ? req.query.productId : undefined;
+  const rows = await prisma.productItemImage.findMany({
+    where: productId ? { item: { productId } } : undefined,
+    orderBy: [{ createdAt: "desc" }],
+    take: 5000,
+    select: { id: true, url: true, view: true, palette: true, item: { select: { product: { select: { id: true, title: true } } } } },
+  });
+  const photos = rows.filter((im) => im.view !== "3d" && !/\.(glb|gltf)(?:[?#]|$)/i.test(im.url));
+  const read = (im: (typeof photos)[number]) => Array.isArray(im.palette) && im.palette.length > 0;
+  res.json({
+    images: photos.map((im) => ({ id: im.id, url: im.url, read: read(im), productId: im.item.product.id, title: im.item.product.title })),
+    total: photos.length,
+    done: photos.filter(read).length,
+  });
+}));
+/** Its colours, read from it in the admin. Not a version of the product: they are read from the picture. */
+r.put("/images/:id/colours", validate({ body: SetImageColoursBody }), asyncHandler(async (req, res) => {
+  const found = await prisma.productItemImage.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!found) return res.status(404).json({ error: "IMAGE_NOT_FOUND" });
+  const out = await prisma.productItemImage.update({ where: { id: req.params.id }, data: { dominantColorHex: req.body.dominantColorHex, palette: req.body.palette }, select: { id: true, dominantColorHex: true, palette: true } });
+  res.json(out);
 }));
 /** Its depth picture, made in the admin (null: none). Not a version of the product: it is made from the picture. */
 r.put("/images/:id/depth", validate({ body: SetImageDepthBody }), asyncHandler(async (req, res) => {

@@ -2309,6 +2309,22 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
         { key: "occasion", label: "المناسبة", kind: "multiselect", options: count("occasion", ["يومي", "سهرة", "عرس"]), ...(contentTranslations ? { translations: { he: CONTENT_TR.type.he.fields.occasion } } : {}) },
       ] }));
     }
+    // «تسوّق باللون» (colour-shop.spec.ts): the products whose colours are near the one asked for, the nearest first
+    // (as the server does: OKLab, the hue counting twice; its colours' swatches here).
+    if (pathname.endsWith("/catalog/products/by-colour")) {
+      const sp = new URL(req.url, "http://localhost").searchParams;
+      const lab = (hex) => {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? ""));
+        if (!m) return null;
+        const n = parseInt(m[1], 16), lin = (c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        const [R, G, B] = [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
+        const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), mm = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B), s2 = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+        return [0.2104542553 * l + 0.793617785 * mm - 0.0040720468 * s2, 1.9779984951 * l - 2.428592205 * mm + 0.4505937099 * s2, 0.0259040371 * l + 0.7827717662 * mm - 0.808675766 * s2];
+      };
+      const target = lab(sp.get("hex"));
+      const near = target ? [...products, extra].map((p) => ({ p, d: Math.min(...p.items.map((i) => lab(i.colorHex)).filter(Boolean).map((c) => { const dC = Math.hypot(c[1], c[2]) - Math.hypot(target[1], target[2]), da = c[1] - target[1], db = c[2] - target[2]; return Math.sqrt((c[0] - target[0]) ** 2 + dC * dC + 4 * Math.max(0, da * da + db * db - dC * dC)) * 100; })) })).filter((m) => m.d <= 20).sort((a, b) => a.d - b.d) : [];
+      return res.end(JSON.stringify({ hex: `#${String(sp.get("hex") ?? "").replace(/^#/, "").toLowerCase()}`, products: near.map((m) => m.p), matches: near.map((m) => ({ productId: m.p.id, distance: Math.round(m.d * 10) / 10 })) }));
+    }
     if (pathname.includes("/catalog/products/slug/")) {
       const slug = decodeURIComponent(pathname.split("/").at(-1));
       const found = [...products, ...handoverProducts].find(product => product.slug === slug) ?? null;
