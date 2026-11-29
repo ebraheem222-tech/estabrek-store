@@ -207,6 +207,42 @@ describe("a game on the page", () => {
     expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "explode", radius: 5 }] }] }).length).toBeGreaterThan(0);
   });
 
+  test("M4: variables, the bag, health, conditions with an else, and the new rules", () => {
+    const hero = thing("hero", { control: "fourWay", hp: 5, guard: 1, knock: 300, bar: false, hpOut: "life", vars: [{ name: "ammo", start: 3, max: 9 }] });
+    const foe = thing("foe", { template: true, hp: 2, tags: ["foe"] });
+    const base = {
+      vars: [{ name: "gold", kind: "number", start: 0, show: true, icon: "💰" }, { name: "open", kind: "flag", start: false }, { name: "mood", kind: "text", start: "calm" }],
+      items: [{ name: "key", icon: "🗝️", max: 3 }, { name: "potion", icon: "/media/potion.png", key: "H", keep: false }],
+      things: [hero, foe],
+      rules: [
+        { when: { on: "hit", a: "hero", b: "#foe" }, if: [{ test: "above" }, { test: "is", of: "bag", name: "key", op: ">=", value: 1 }, { test: "chance", percent: 40 }], do: [{ act: "damage", who: "other", amount: 2, knock: true }], else: [{ act: "damage", who: "self", amount: 1 }, { act: "spawn", what: "foe", at: "self" }] },
+        { when: { on: "use", item: "potion" }, if: [{ test: "is", of: "self", name: "hp", op: "<", value: 5 }], do: [{ act: "heal", who: "self", amount: 2 }, { act: "take", item: "key", n: 1 }] },
+        { when: { on: "var", name: "gold", op: ">=", value: 10 }, do: [{ act: "set", name: "open", value: true }, { act: "set", of: "self", name: "ammo", value: 9 }, { act: "add", name: "gold", by: -10 }, { act: "roll", name: "gold", lo: 1, hi: 6 }, { act: "wait", seconds: 2 }, { act: "give", item: "key", n: 1 }] },
+        { when: { on: "var", of: "bag", name: "key", op: "=", value: 3 }, do: [{ act: "set", name: "mood", value: "happy" }] },
+        { when: { on: "hurt", who: "#foe" }, do: [{ act: "score", add: 1 }] },
+        { when: { on: "down", who: "hero" }, do: [{ act: "score", add: -5 }] },
+      ],
+    };
+    expect(issues(base)).toEqual([]);
+    const withRule = (r: unknown) => issues({ ...base, rules: [r] }).join(" | ");
+    expect(withRule({ when: { on: "start" }, do: [{ act: "win" }], else: [{ act: "lose" }] })).toMatch(/needs a condition/);
+    expect(withRule({ when: { on: "use", item: "map" }, do: [{ act: "win" }] })).toMatch(/holds no “map”/);
+    expect(withRule({ when: { on: "start" }, do: [{ act: "give", item: "map" }] })).toMatch(/holds no “map”/);
+    expect(withRule({ when: { on: "start" }, if: [{ test: "is", of: "bag", name: "map", value: 1 }], do: [{ act: "win" }] })).toMatch(/holds no “map”/);
+    expect(withRule({ when: { on: "start" }, if: [{ test: "is", name: "gold", value: "<b>" }], do: [{ act: "win" }] }).length).toBeGreaterThan(0);
+    expect(withRule({ when: { on: "start" }, if: [{ test: "chance", percent: 101 }], do: [{ act: "win" }] }).length).toBeGreaterThan(0);
+    expect(withRule({ when: { on: "start" }, if: Array(5).fill({ test: "above" }), do: [{ act: "win" }] }).length).toBeGreaterThan(0);
+    expect(withRule({ when: { on: "start" }, do: [{ act: "wait", seconds: 0 }] }).length).toBeGreaterThan(0);
+    expect(withRule({ when: { on: "hurt", who: "#ghost" }, do: [{ act: "win" }] })).toMatch(/#ghost/);
+    expect(issues({ ...base, vars: [{ name: "score" }] }).join()).toMatch(/game's own/);
+    expect(issues({ ...base, vars: [{ name: "gold" }, { name: "gold" }] }).join()).toMatch(/own name/);
+    expect(issues({ ...base, items: [{ name: "key" }, { name: "key" }] }).join()).toMatch(/own name/);
+    expect(issues({ ...base, items: [{ name: "key", key: "KeyH" }] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, things: [{ ...hero, hp: 1000 }, foe] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, things: [{ ...hero, hpOut: "explode" }, foe] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, things: [{ ...hero, vars: [{ name: "hp" }] }, foe] }).join()).toMatch(/game's own/);
+  });
+
   test("M1: pictures for each state, actions on any key, a second player, and the rules for them", () => {
     const hero = thing("hero", {
       control: "platform", player: 2,

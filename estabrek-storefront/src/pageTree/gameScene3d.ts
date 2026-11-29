@@ -278,6 +278,8 @@ void main() { vec2 p = gl_PointCoord - 0.5; float d = length(p), a;
       // In real 3D physics: its own height; else its lift and size say where.
       if (b.q) m.obj.position.set(b.x, b.z, b.y); else m.obj.position.copy(at(b.x, b.y, ground ? lift + up : lift));
       const lit = Math.max(0, 1 - (s.t - b.flash) / 0.25);
+      // M4: just hurt, it blinks while nothing can hurt it (steady when less motion is asked for).
+      m.obj.visible = !(s.t < b.safeUntil && !o.lessMotion() && Math.floor(s.t * 5) % 2 === 1);
       let k = 1 + 0.15 * lit;
       if (t.fx === "pulse" && !o.lessMotion()) k *= 1 + Math.sin(tsec * 6) * 0.06;
       m.obj.scale.setScalar(k);

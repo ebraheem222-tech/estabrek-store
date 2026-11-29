@@ -36,9 +36,13 @@
  *    its rules); a pose shown for a while (a life lost shows the player's hurt pictures); a dash the way it faces;
  *    a copy made in front of a thing, going its way; the state each body's pictures show and since when; a second
  *    player on W A S D, the camera between the two, and those that chase going after the nearer.
+ *  - M4: variables (the game's and each thing's), conditions on a rule (all must hold) with what it does else, a wait
+ *    in a rule's list (what comes after happens later), a chance and a die; health (damage, a moment when nothing hurts
+ *    it after a hit, a knock back, what happens when it runs out); a bag the player picks things into and uses them
+ *    from; a rule when a variable comes to a value, a thing is used, hurt, or its health runs out.
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
-import { GAME_LIMITS, hasState, isWho, type GameAct, type GameAction, type GameRule, type GameSpec, type GameThing, type GameTileKind } from "./gameSpec";
+import { GAME_LIMITS, clampVar, hasState, isWho, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
 import { findPath, mazeOf, onTrack, rayBox, rayCells, trackOf, type Track } from "./gameWorld";
 import { noteFreq } from "./gameSound";
 import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d, physStep3d, physWorld3d, type Phys3, type Rapier3 } from "./gamePhysics3d";
@@ -99,6 +103,11 @@ export type Body = {
   dx: number; dy: number;
   dashUntil: number;
   cool: Record<string, number>;
+  /** M4: its health now, until when nothing hurts it (after a hit), until when a knock back carries it, its variables. */
+  hp: number;
+  safeUntil: number;
+  knockUntil: number;
+  vars: Record<string, GameValue>;
 };
 export type GameInput = {
   left: boolean; right: boolean; up: boolean; down: boolean;
@@ -113,6 +122,8 @@ export type GameInput = {
   taps: Array<{ x: number; y: number }>;
   /** M1: the second player's keys held (W A S D). */
   p2?: { left: boolean; right: boolean; up: boolean; down: boolean };
+  /** M4: kinds of thing tapped in the bag since the last step (each used once). */
+  uses?: string[];
 };
 export const NO_INPUT: GameInput = { left: false, right: false, up: false, down: false, pressed: [], pointer: null, pointerDown: false, taps: [] };
 /** A key held or let go (its name, gameSpec.ts keyName): the arrows and Space for the first player, W A S D for a second (M1). */
@@ -184,6 +195,12 @@ export type GameState = {
   /** Rapier's 3D build, when the game was given it and asks for 3D physics, and the level's 3D world. */
   rapier3: Rapier3 | null;
   phys3: Phys3 | null;
+  /** M4: the game's variables, how many of each kind the bag holds, what rules' waits left to do and when, and each
+   *  "var" rule's condition as it last was (it fires as it comes to hold). */
+  vars: Record<string, GameValue>;
+  bag: Record<string, number>;
+  later: Array<{ at: number; list: GameAct[]; from: number; ctx: Ctx }>;
+  varOn: boolean[];
 };
 
 /** Mulberry32: small, quick, and the same everywhere. */
@@ -200,8 +217,11 @@ function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, v
     n, of: thing.id, thing, x, y, w: thing.w, h: thing.h, vx, vy, rot: 0, born, grounded: false, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false,
     mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
     pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
+    hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, vars: varStarts(thing.vars),
   };
 }
+/** Variables as they begin. */
+const varStarts = (vars: GameVar[] | undefined): Record<string, GameValue> => Object.fromEntries((vars ?? []).map((v) => [v.name, v.start]));
 function make(s: GameState, thing: GameThing, x: number, y: number, vx: number, vy: number): Body | null {
   if (s.bodies.filter((b) => !b.dead).length >= GAME_LIMITS.alive) return null;
   const b = bodyOf(s.next++, thing, x, y, vx, vy, s.t);
@@ -235,6 +255,8 @@ function setLevel(s: GameState, i: number) {
   s.seeing = new Set();
   s.dragging = null;
   s.aim = null;
+  // A new level: the rules' waits left undone go (its things are new ones).
+  s.later = [];
   physFree(s.phys);
   physFree3d(s.phys3);
   s.phys = null;
@@ -279,8 +301,11 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
     cx: 0, cy: 0, tiles: null, tilesV: 0, level: 0, levelT: 0, trans: 0, goTo: -1, seeing: new Set(),
     rapier: !use3 && rapier && needsPhysics(spec) ? rapier : null, phys: null, aim: null, noteIx: 0, beatAt: spec.rules.map(() => -1),
     rapier3: use3 ? rapier3 : null, phys3: null,
+    vars: varStarts(spec.vars), bag: {}, later: [], varOn: spec.rules.map(() => false),
   };
   setLevel(s, 0);
+  // A "var" rule fires when its condition comes to hold, not for how things begin.
+  s.varOn = spec.rules.map((r) => r.when.on === "var" && compare(valueAt(s, r.when.of, r.when.name, {}), r.when.op, r.when.value));
   return s;
 }
 
@@ -329,7 +354,150 @@ export function coverOf(s: GameState): { k: number; closing: boolean } {
 type Ctx = { self?: Body; other?: Body };
 
 function run(s: GameState, match: (w: GameRule["when"]) => boolean, ctx: Ctx) {
-  s.spec.rules.forEach((r) => { if (match(r.when)) for (const a of r.do) act(s, a, ctx); });
+  s.spec.rules.forEach((r) => { if (match(r.when)) fire(s, r, ctx); });
+}
+/** A rule that has happened (M4): its list, or its other list when one of its conditions doesn't hold. */
+function fire(s: GameState, r: GameRule, ctx: Ctx) {
+  doActs(s, !r.if?.length || r.if.every((c) => holds(s, c, ctx)) ? r.do : r.else ?? [], ctx, 0);
+}
+/** A rule's list from `from` on: a wait puts the rest off till later. */
+function doActs(s: GameState, list: GameAct[], ctx: Ctx, from: number) {
+  for (let i = from; i < list.length; i++) {
+    const a = list[i];
+    if (a.act === "wait") { if (s.later.length < 200) s.later.push({ at: s.t + a.seconds, list, from: i + 1, ctx }); return; }
+    act(s, a, ctx);
+  }
+}
+
+/* ---- M4: variables, conditions, health, the bag */
+const toNum = (v: GameValue | undefined) => (typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : Number.parseFloat(v ?? "") || 0);
+/** A value compared: as numbers when either is one, as yes/no when either is, else as words (only = and ≠). */
+export function compare(v: GameValue | undefined, op: GameOp, want: GameValue): boolean {
+  if (typeof want === "number" || typeof v === "number") {
+    const a = toNum(v), b = toNum(want);
+    return op === "=" ? a === b : op === "!=" ? a !== b : op === ">" ? a > b : op === "<" ? a < b : op === ">=" ? a >= b : a <= b;
+  }
+  if (typeof want === "boolean" || typeof v === "boolean") return op === "=" ? Boolean(v) === Boolean(want) : op === "!=" ? Boolean(v) !== Boolean(want) : false;
+  return op === "=" ? String(v ?? "") === want : op === "!=" ? String(v ?? "") !== want : false;
+}
+/** A value where a condition reads it: the game's own (score, lives, level, seconds into it) or a variable; a thing's
+ *  health or variable; the bag's count of a kind. */
+export function valueAt(s: GameState, of: GameVarOf, name: string, ctx: Ctx): GameValue | undefined {
+  if (of === "bag") return s.bag[name] ?? 0;
+  if (of === "game") {
+    if (name === "score") return s.score;
+    if (name === "lives") return s.lives;
+    if (name === "level") return s.level + 1;
+    if (name === "time") return s.t - s.levelT;
+    return s.vars[name];
+  }
+  const b = of === "self" ? ctx.self : ctx.other;
+  if (!b) return undefined;
+  return name === "hp" ? b.hp : b.vars?.[name];
+}
+/** A value fitted to its variable: a number in its range, yes/no, words. */
+function fit(v: GameValue, def: GameVar | undefined): GameValue {
+  if (!def) return typeof v === "number" ? clampVar(v, 0) : v;
+  if (def.kind === "number") return clampVar(toNum(v), def.max);
+  if (def.kind === "flag") return typeof v === "string" ? v === "true" : Boolean(v);
+  return String(v).slice(0, 40);
+}
+function setValue(s: GameState, of: "game" | "self" | "other", name: string, v: GameValue, ctx: Ctx) {
+  if (of === "game") {
+    if (name === "score") { s.score = Math.round(toNum(v)); return; }
+    if (name === "lives") { s.lives = Math.max(0, Math.min(99, Math.round(toNum(v)))); return; }
+    if (name === "level" || name === "time") return;
+    s.vars[name] = fit(v, s.spec.vars.find((x) => x.name === name));
+    return;
+  }
+  const b = of === "self" ? ctx.self : ctx.other;
+  if (!b || b.dead || !b.vars) return;
+  if (name === "hp") {
+    const was = b.hp;
+    b.hp = Math.max(0, Math.min(b.thing.hp, Math.round(toNum(v))));
+    if (was > 0 && b.hp <= 0) down(s, b, of === "self" ? ctx.other : ctx.self);
+    return;
+  }
+  b.vars[name] = fit(v, b.thing.vars.find((x) => x.name === name));
+}
+function holds(s: GameState, c: GameCond, ctx: Ctx): boolean {
+  if (c.test === "chance") return random(s) * 100 < c.percent;
+  // On top of the second: its middle over the second's top, not on its way up (a stomp).
+  if (c.test === "above") { const a = ctx.self, b = ctx.other; return Boolean(a && b && a.y < b.y - b.h / 2 && a.vy >= -1); }
+  return compare(valueAt(s, c.of, c.name, ctx), c.op, c.value);
+}
+/** Is a thing in its moment after a hit, when nothing hurts it (the views show it faded or blinking). */
+export const isSafe = (s: GameState, b: Body) => s.t < b.safeUntil;
+/** A thing's health bar over it (not a player's: the stage shows that): how full, once it's been hurt (null: none). */
+export const hpShare = (b: Body): number | null => (b.thing.hp > 0 && b.thing.bar && b.thing.control === "none" && b.hp < b.thing.hp ? Math.max(0, b.hp / b.thing.hp) : null);
+/**
+ * A thing hurt: its health down by `amount` (unless it was hurt a moment ago), its hurt pictures, a flash and a sound,
+ * knocked back away from what hurt it (`knock`), the rules for it being hurt; and when its health runs out, its end.
+ */
+function hurt(s: GameState, b: Body, amount: number, from: Body | undefined, knock: boolean) {
+  if (b.dead || s.t < b.safeUntil) return;
+  // A tile hurt is a tile gone.
+  if (b.n < 0) { b.dead = true; return; }
+  const t = b.thing;
+  b.hp = Math.max(0, b.hp - amount);
+  b.safeUntil = s.t + t.guard;
+  b.pose = "hurt"; b.poseUntil = s.t + 0.6;
+  b.flash = s.t;
+  s.effects.push({ kind: "sound", sound: "hit", x: b.x });
+  if (knock && from && t.knock && moves(b)) {
+    let vx: number, vy: number;
+    if (t.control === "platform" || (t.body === "dynamic" && s.spec.gravity * t.gravity > 0)) {
+      // Seen from the side: back along the ground and a little up.
+      const dir = Math.sign(b.x - from.x) || -b.face;
+      vx = dir * t.knock; vy = -t.knock * 0.55;
+      b.grounded = false;
+    } else {
+      const dx = b.x - from.x, dy = b.y - from.y, d = Math.hypot(dx, dy);
+      [vx, vy] = d ? [(dx / d) * t.knock, (dy / d) * t.knock] : [-b.dx * t.knock, -b.dy * t.knock];
+    }
+    if (!physSpeed3d(s.phys3, b, vx, vy)) physSpeed(s.phys, b, vx, vy);
+    b.knockUntil = s.t + 0.22;
+  }
+  run(s, (w) => w.on === "hurt" && isWho(w.who, { id: b.of, tags: t.tags }), { self: b, other: from });
+  if (b.hp <= 0 && !b.dead) down(s, b, from);
+}
+/** A thing whose health has run out: its rules first (one may heal it); then, unless told otherwise, a player loses a
+ *  life (and is back where it started, whole again), anything else is gone. */
+function down(s: GameState, b: Body, from?: Body) {
+  const t = b.thing;
+  run(s, (w) => w.on === "down" && isWho(w.who, { id: b.of, tags: t.tags }), { self: b, other: from });
+  if (b.dead || b.hp > 0 || s.phase !== "playing") return;
+  const out = t.hpOut === "auto" ? (t.control !== "none" ? "life" : "destroy") : t.hpOut;
+  if (out === "destroy") { b.dead = true; s.effects.push({ kind: "burst", x: b.x, y: b.y, color: t.look.color }); }
+  else if (out === "lose") s.phase = "lost";
+  else if (out === "life") {
+    if (!s.spec.lives) { s.phase = "lost"; return; }
+    s.lives = Math.max(0, s.lives - 1);
+    b.hp = t.hp;
+    b.safeUntil = s.t + Math.max(1, t.guard);
+    if (!physHome3d(s.phys3, b)) physHome(s.phys, b);
+  }
+}
+/** Can a kind of thing in the bag be used: a rule says what using it does (a key for doors only isn't wasted by a tap). */
+const usable = (spec: GameSpec, name: string) => spec.rules.some((r) => r.when.on === "use" && r.when.item === name);
+/** A kind of thing in the bag used: one fewer (unless it's kept), and its rules, the player first. */
+function useItem(s: GameState, name: string) {
+  const it = s.spec.items.find((i) => i.name === name);
+  if (!it || (s.bag[name] ?? 0) <= 0 || !usable(s.spec, name)) return;
+  if (!it.keep) s.bag[name] -= 1;
+  run(s, (w) => w.on === "use" && w.item === name, { self: player(s) });
+}
+/** What the stage shows over the game (M4): the game's variables shown (icon and value), what's in the bag, the
+ *  player's health. */
+export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null } {
+  const vars = s.spec.vars.filter((v) => v.show).map((v) => {
+    const x = s.vars[v.name];
+    const text = typeof x === "boolean" ? (x ? "✓" : "✗") : typeof x === "number" ? `${Math.round(x * 100) / 100}${v.max ? `/${v.max}` : ""}` : String(x ?? "");
+    return { name: v.name, icon: v.icon, text };
+  });
+  const bag = s.spec.items.filter((it) => (s.bag[it.name] ?? 0) > 0).map((it) => ({ name: it.name, icon: it.icon, n: s.bag[it.name], use: usable(s.spec, it.name) }));
+  const p = player(s);
+  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null };
 }
 
 /** Where a spawned thing starts: at an edge of the view (the camera's), anywhere in it, on the world's floor, at a thing. */
@@ -581,6 +749,14 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
     }
     case "pose": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) { b.pose = a.state; b.poseUntil = s.t + a.time; } return; }
     case "dash": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) dash(s, b, a.power); return; }
+    case "set": setValue(s, a.of, a.name, a.value, ctx); return;
+    case "add": setValue(s, a.of, a.name, toNum(valueAt(s, a.of, a.name, ctx)) + a.by, ctx); return;
+    case "roll": setValue(s, a.of, a.name, a.lo + Math.floor(random(s) * (a.hi - a.lo + 1)), ctx); return;
+    case "give": s.bag[a.item] = Math.min(s.spec.items.find((i) => i.name === a.item)?.max ?? 99, (s.bag[a.item] ?? 0) + a.n); return;
+    case "take": s.bag[a.item] = Math.max(0, (s.bag[a.item] ?? 0) - a.n); return;
+    case "damage": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) hurt(s, b, a.amount, a.who === "other" ? ctx.self : ctx.other, a.knock); return; }
+    case "heal": { const b = a.who === "other" ? ctx.other : ctx.self; if (b && !b.dead && b.thing.hp) b.hp = Math.min(b.thing.hp, b.hp + a.amount); return; }
+    case "wait": return;
     case "win": s.phase = "won"; s.effects.push({ kind: "sound", sound: "success" }); return;
     case "lose": s.phase = "lost"; return;
     case "speed": { const b = a.who === "self" ? ctx.self : ctx.other; if (b && !physSpeed3d(s.phys3, b, a.vx, a.vy)) physSpeed(s.phys, b, a.vx, a.vy); return; }
@@ -671,13 +847,19 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   s.t += dt;
   s.steps++;
   s.shake = Math.max(0, s.shake - dt);
+  // The rules' waits that are over: the rest of their lists.
+  if (s.later.length && s.later.some((l) => s.t >= l.at)) {
+    const due = s.later.filter((l) => s.t >= l.at);
+    s.later = s.later.filter((l) => s.t < l.at);
+    for (const l of due) doActs(s, l.list, l.ctx, l.from);
+  }
 
   /* ---- the clock and its rules */
   spec.rules.forEach((r, i) => {
     if (r.when.on === "every") {
       s.every[i] += dt;
-      if (s.every[i] >= r.when.seconds) { s.every[i] -= r.when.seconds; for (const a of r.do) act(s, a, {}); }
-    } else if (r.when.on === "time" && !s.fired.has(i) && s.t >= r.when.at) { s.fired.add(i); for (const a of r.do) act(s, a, {}); }
+      if (s.every[i] >= r.when.seconds) { s.every[i] -= r.when.seconds; fire(s, r, {}); }
+    } else if (r.when.on === "time" && !s.fired.has(i) && s.t >= r.when.at) { s.fired.add(i); fire(s, r, {}); }
   });
   for (const key of input.pressed) run(s, (w) => w.on === "key" && w.key === key, {});
   // Each thing's actions: its key pressed (or its button tapped), its wait over.
@@ -685,12 +867,14 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (b.dead || !b.thing.actions.length) continue;
     for (const a of b.thing.actions) if (input.pressed.includes(a.key) && s.t >= (b.cool[a.name] ?? -9)) doAction(s, b, a);
   }
+  // The bag: each kind tapped in it, or its key pressed.
+  for (const name of [...(input.uses ?? []), ...spec.items.filter((it) => it.key && input.pressed.includes(it.key)).map((it) => it.name)]) useItem(s, name);
   // On the beat of the game's tempo: each rule its beats, from its offset in.
   const beat = 60 / spec.music.tempo;
   spec.rules.forEach((r, i) => {
     if (r.when.on !== "beat") return;
     const k = Math.floor((s.t - r.when.offset * beat) / (r.when.every * beat) + 1e-9);
-    if (k >= 0 && k > s.beatAt[i]) { s.beatAt[i] = k; for (const a of r.do) act(s, a, {}); }
+    if (k >= 0 && k > s.beatAt[i]) { s.beatAt[i] = k; fire(s, r, {}); }
   });
   // A key pressed, or a thing tapped, while it touches another: each pair that touches.
   const presses = spec.rules.filter((r) => r.when.on === "press");
@@ -703,7 +887,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         if (a.dead || !isWho(w.a, { id: a.of, tags: a.thing.tags }) || !(byKey || tapped.includes(a))) continue;
         for (const b of s.bodies) {
           if (b === a || b.dead || !isWho(w.b, { id: b.of, tags: b.thing.tags }) || !overlap(boxOf(a), boxOf(b), 1)) continue;
-          for (const x of r.do) act(s, x, { self: a, other: b });
+          fire(s, r, { self: a, other: b });
         }
       }
     }
@@ -716,8 +900,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     { left: p2?.left === true, right: p2?.right === true, up: p2?.up === true, down: p2?.down === true, jump: input.pressed.includes("W"), held: p2?.up === true, hop: input.pressed.includes("Q"), pointer: false },
   ];
   for (const b of s.bodies) {
-    // Dashing: neither its controls nor its behaviour steer it.
-    if (b.dead || s.t < b.dashUntil) continue;
+    // Dashing, or knocked back: neither its controls nor its behaviour steer it.
+    if (b.dead || s.t < b.dashUntil || s.t < b.knockUntil) continue;
     const t = b.thing;
     const k = pads[t.player === 2 ? 1 : 0];
     const pointing = k.pointer && input.pointerDown && input.pointer;
@@ -975,7 +1159,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         const w = r.when as { a: string; b: string };
         const one = { id: a.of, tags: a.thing.tags }, two = { id: b.of, tags: b.thing.tags };
         const pair = isWho(w.a, one) && isWho(w.b, two) ? [a, b] : isWho(w.a, two) && isWho(w.b, one) ? [b, a] : null;
-        if (pair && !pair[0].dead && !pair[1].dead) for (const x of r.do) act(s, x, { self: pair[0], other: pair[1] });
+        if (pair && !pair[0].dead && !pair[1].dead) fire(s, r, { self: pair[0], other: pair[1] });
       }
     }
   }
@@ -1004,7 +1188,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
           const w = rule.when as { a: string; b: string };
           const one = { id: a.of, tags: a.thing.tags }, two = { id: tile.of, tags: k.tags };
           const pair = isWho(w.a, one) && isWho(w.b, two) ? [a, tile] : isWho(w.a, two) && isWho(w.b, one) ? [tile, a] : null;
-          if (pair && !pair[0].dead && !pair[1].dead) for (const x of rule.do) act(s, x, { self: pair[0], other: pair[1] });
+          if (pair && !pair[0].dead && !pair[1].dead) fire(s, rule, { self: pair[0], other: pair[1] });
         }
       }
     }
@@ -1025,7 +1209,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         if (a === b || a.dead || b.dead || !sees(s, a, b)) continue;
         const key = `${a.n}>${b.n}`;
         seeing.add(key);
-        if (!s.seeing.has(key)) for (const x of r.do) act(s, x, { self: a, other: b });
+        if (!s.seeing.has(key)) fire(s, r, { self: a, other: b });
       }
     }
     s.seeing = seeing;
@@ -1037,9 +1221,13 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (hit) run(s, (w) => w.on === "tap" && isWho(w.who, { id: hit.of, tags: hit.thing.tags }), { self: hit });
   }
 
-  /* ---- the score's rules, and the end */
+  /* ---- the score's rules, a variable's (each time its condition comes to hold), and the end */
   spec.rules.forEach((r, i) => {
-    if (r.when.on === "score" && !s.fired.has(i) && s.score >= r.when.at) { s.fired.add(i); for (const a of r.do) act(s, a, {}); }
+    if (r.when.on === "score" && !s.fired.has(i) && s.score >= r.when.at) { s.fired.add(i); fire(s, r, {}); }
+    else if (r.when.on === "var") {
+      const on = compare(valueAt(s, r.when.of, r.when.name, {}), r.when.op, r.when.value);
+      if (on && !s.varOn[i]) { s.varOn[i] = true; fire(s, r, {}); } else if (!on) s.varOn[i] = false;
+    }
   });
   s.bodies = s.bodies.filter((b) => !b.dead);
   camera(s, 1 - Math.pow(1 - spec.camera.lerp, dt * 60));

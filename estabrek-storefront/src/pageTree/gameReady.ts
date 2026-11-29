@@ -610,6 +610,91 @@ const FRIENDS: Raw = {
   words: words(w("صحاب", "Two friends", "שני חברים"), w("لاعبين عنفس الكيبورد: القطة بالأسهم والكلب بـ W A S D. لمّوا 30 فاكهة سوا قبل ما يخلص الوقت وتفادوا النحل. المسافة وحرف E: اندفاع.", "Two players on one keyboard: the cat on the arrows, the dog on W A S D. Gather 30 fruit together before the time runs out, away from the bees. Space and E: a dash.", "שני שחקנים על מקלדת אחת: החתול בחצים והכלב ב־W A S D. אספו 30 פירות יחד לפני שהזמן נגמר, והתרחקו מהדבורים. רווח ו־E: זינוק.")),
 };
 
+/**
+ * The vault (M4): three rooms seen from above, doors that open with a key from the bag (else a "no" sound), gold
+ * counted in a variable shown over the stage (ten of it gives a life), a gift box that gives a potion or gold by chance,
+ * ghosts on guard that hurt (health, a knock back, a moment when nothing hurts) and come back a while after they fall,
+ * sparks thrown on X, a potion drunk on H when hurt (else it goes back in the bag), and the flag that lets you out
+ * with six gold.
+ */
+const VAULT_MAP = [
+  "############################",
+  "#........#.........#.......#",
+  "#.P..g...#..s....g.#..g..s.#",
+  "#........#....##...#.......#",
+  "#..k.....#....#c...#...g...#",
+  "#........D.........D.....F.#",
+  "#.....g..#..g......#..g....#",
+  "#........#....p....#.......#",
+  "#........#.s....k..#..g..s.#",
+  "#........#.......g.#....g..#",
+  "############################",
+];
+const VAULT: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "walls", gravity: 0, lives: 3, seed: 401, transition: "fade",
+  camera: { follow: "#player", lerp: 0.12 },
+  tiles: {
+    size: 48, cols: 28, rows: 11, map: VAULT_MAP,
+    kinds: {
+      "#": { look: { kind: "box", color: "text" }, solid: true, tags: ["wall"] },
+      "P": { look: emoji("🧙"), thing: "hero" },
+      "s": { look: emoji("👻"), thing: "ghost" },
+      "D": { look: emoji("🚪"), thing: "door" },
+      "k": { look: emoji("🗝️"), thing: "key" },
+      "g": { look: emoji("💰"), thing: "gold" },
+      "p": { look: emoji("🧪"), thing: "potion" },
+      "c": { look: emoji("🎁"), thing: "chest" },
+      "F": { look: emoji("🏁"), thing: "exit" },
+    },
+  },
+  vars: [{ name: "gold", kind: "number", start: 0, show: true, icon: "💰" }],
+  items: [{ name: "key", icon: "🗝️", max: 3 }, { name: "potion", icon: "🧪", max: 3, key: "H" }],
+  things: [
+    {
+      id: "hero", look: faces("accent", ["idle", ["🧙"]], ["hurt", ["😖"]]), x: 120, y: 120, w: 34, h: 34, body: "dynamic", control: "fourWay", speed: 230, tags: ["player"],
+      hp: 5, guard: 1, knock: 340,
+      actions: [{ name: "zap", key: "X", button: true, icon: "✨", cooldown: 0.35, pose: 0 }],
+    },
+    { id: "spark", look: emoji("✨"), x: 0, y: 0, w: 20, h: 20, body: "dynamic", speed: 520, life: 0.7, template: true, tags: ["spark"] },
+    { id: "ghost", look: faces("accent", ["idle", ["👻"]], ["hurt", ["😱"]]), x: 0, y: 0, w: 38, h: 38, body: "dynamic", behave: "guard", speed: 120, sight: 260, template: true, tags: ["foe"], hp: 2, guard: 0.3, knock: 280 },
+    { id: "door", look: emoji("🚪"), x: 0, y: 0, w: 48, h: 48, body: "static", solid: true, template: true, tags: ["door"] },
+    { id: "key", look: emoji("🗝️"), x: 0, y: 0, w: 32, h: 32, body: "none", template: true, tags: ["key"] },
+    { id: "gold", look: emoji("💰"), x: 0, y: 0, w: 28, h: 28, body: "none", template: true, tags: ["gold"] },
+    { id: "potion", look: emoji("🧪"), x: 0, y: 0, w: 30, h: 30, body: "none", template: true, tags: ["potion"] },
+    { id: "chest", look: emoji("🎁"), x: 0, y: 0, w: 40, h: 40, body: "none", template: true, tags: ["chest"] },
+    { id: "exit", look: emoji("🏁"), x: 0, y: 0, w: 44, h: 44, body: "none", template: true, tags: ["exit"] },
+  ],
+  rules: [
+    { when: { on: "hit", a: "#player", b: "#gold" }, do: [{ act: "add", of: "game", name: "gold", by: 1 }, { act: "score", add: 10 }, { act: "destroy", who: "other" }, { act: "sound", kind: "coin" }] },
+    { when: { on: "hit", a: "#player", b: "#key" }, do: [{ act: "give", item: "key", n: 1 }, { act: "destroy", who: "other" }, { act: "sound", kind: "chime" }] },
+    { when: { on: "hit", a: "#player", b: "#potion" }, if: [{ test: "is", of: "bag", name: "potion", op: "<", value: 3 }], do: [{ act: "give", item: "potion", n: 1 }, { act: "destroy", who: "other" }, { act: "sound", kind: "pop" }] },
+    {
+      when: { on: "hit", a: "#player", b: "#door" }, if: [{ test: "is", of: "bag", name: "key", op: ">=", value: 1 }],
+      do: [{ act: "take", item: "key", n: 1 }, { act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "sound", kind: "chime" }],
+      else: [{ act: "sound", kind: "blip" }],
+    },
+    {
+      when: { on: "hit", a: "#player", b: "#chest" }, if: [{ test: "chance", percent: 50 }],
+      do: [{ act: "give", item: "potion", n: 1 }, { act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "sound", kind: "power" }],
+      else: [{ act: "add", of: "game", name: "gold", by: 3 }, { act: "score", add: 30 }, { act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "sound", kind: "coin" }],
+    },
+    { when: { on: "hit", a: "#foe", b: "#player" }, do: [{ act: "damage", who: "other", amount: 1, knock: true }, { act: "shake" }] },
+    { when: { on: "action", who: "hero", name: "zap" }, do: [{ act: "spawn", what: "spark", at: "front" }, { act: "sound", kind: "laser" }] },
+    { when: { on: "hit", a: "#spark", b: "#foe" }, do: [{ act: "damage", who: "other", amount: 1, knock: true }, { act: "destroy", who: "self" }] },
+    { when: { on: "hit", a: "#spark", b: "#wall" }, do: [{ act: "destroy", who: "self" }] },
+    { when: { on: "hit", a: "#spark", b: "#door" }, do: [{ act: "destroy", who: "self" }] },
+    { when: { on: "down", who: "#foe" }, do: [{ act: "score", add: 50 }, { act: "wait", seconds: 8 }, { act: "spawn", what: "ghost", at: "self" }] },
+    {
+      when: { on: "use", item: "potion" }, if: [{ test: "is", of: "self", name: "hp", op: "<", value: 5 }],
+      do: [{ act: "heal", who: "self", amount: 2 }, { act: "flash", who: "self" }, { act: "sound", kind: "power" }],
+      else: [{ act: "give", item: "potion", n: 1 }, { act: "sound", kind: "blip" }],
+    },
+    { when: { on: "hit", a: "#player", b: "#exit" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 6 }], do: [{ act: "confetti" }, { act: "win" }], else: [{ act: "sound", kind: "blip" }] },
+    { when: { on: "var", of: "game", name: "gold", op: ">=", value: 10 }, do: [{ act: "lives", add: 1 }, { act: "sound", kind: "power" }] },
+  ],
+  words: words(w("الخزنة", "The vault", "הכספת"), w("لاقي المفاتيح 🗝️ لتفتح البواب، لمّ قطع الدهب، واضرب الأشباح بحرف X. حرف H بيشرب دوا 🧪 لما تنصاب. العلم 🏁 بيطلّعك لما يصير معك 6 قطع دهب.", "Find the keys 🗝️ to open the doors, pick up the gold and zap the ghosts with X. H drinks a potion 🧪 when you're hurt. The flag 🏁 lets you out once you have 6 gold.", "מצאו את המפתחות 🗝️ כדי לפתוח את הדלתות, אספו את הזהב וירו ניצוצות ברוחות עם X. המקש H שותה שיקוי 🧪 כשנפגעים. הדגל 🏁 מוציא אתכם כשיש לכם 6 זהב.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -632,5 +717,6 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "balloons", name: w("بالونات", "Balloons", "בלונים"), line: w("فقّعها قبل ما تطير", "Pop them before they float off", "פוצצו לפני שהם עפים"), icon: "🎈", game: BALLOONS },
   { key: "moods", name: w("وجوه", "Moods", "פרצופים"), line: w("صورة لكل حالة وأزرار للأفعال", "A picture for each state, and keys for actions", "תמונה לכל מצב ומקשים לפעולות"), icon: "😀", game: MOODS },
   { key: "friends", name: w("صحاب", "Two friends", "שני חברים"), line: w("لاعبين اتنين عنفس الكيبورد", "Two players on one keyboard", "שני שחקנים על מקלדת אחת"), icon: "🐱", game: FRIENDS },
+  { key: "vault", name: w("الخزنة", "The vault", "הכספת"), line: w("مفاتيح وبواب، صحّة وشنطة", "Keys and doors, health and a bag", "מפתחות ודלתות, בריאות ותיק"), icon: "🗝️", game: VAULT },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

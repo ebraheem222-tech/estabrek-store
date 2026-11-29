@@ -527,6 +527,83 @@ describe("the game editor", () => {
     expect((last().rules as Obj[]).length).toBe(n - 2);
   });
 
+  test("M4: the variables and bag tab: a variable added and renamed, a kind for the bag with a key, a ready rule to use it", () => {
+    const { last } = mount();
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "vars")!);
+    fireEvent.click(screen.getByTestId("game-ed-var-add"));
+    expect(last().vars).toEqual([{ name: "gold", kind: "number", start: 0, show: true, icon: "💰" }]);
+    const name = screen.getByTestId("game-ed-var-name");
+    fireEvent.change(name, { target: { value: "coins" } });
+    fireEvent.blur(name);
+    expect((last().vars as Obj[])[0].name).toBe("coins");
+    fireEvent.change(screen.getByTestId("game-ed-var-kind"), { target: { value: "flag" } });
+    expect((last().vars as Obj[])[0]).toMatchObject({ kind: "flag", start: false });
+    fireEvent.change(screen.getByTestId("game-ed-var-start"), { target: { value: "1" } });
+    expect((last().vars as Obj[])[0].start).toBe(true);
+    fireEvent.click(screen.getByTestId("game-ed-item-add"));
+    expect(last().items).toEqual([{ name: "key", icon: "🗝️", max: 9 }]);
+    fireEvent.change(screen.getByTestId("game-ed-item-key"), { target: { value: "H" } });
+    expect((last().items as Obj[])[0].key).toBe("H");
+    fireEvent.click(screen.getByTestId("game-ed-item-rule"));
+    expect((last().rules as Obj[]).at(-1)).toEqual({ when: { on: "use", item: "key" }, do: [{ act: "heal", who: "self", amount: 1 }, { act: "sound", kind: "power" }] });
+    expect(screen.queryByTestId("game-ed-item-rule")).toBeNull();
+  });
+
+  test("M4: a thing's health (its settings, what happens when it runs out) and its own variable; a rule with a condition and an else list", () => {
+    const { last, things } = mount();
+    fireEvent.change(screen.getByTestId("game-ed-hp"), { target: { value: "5" } });
+    fireEvent.blur(screen.getByTestId("game-ed-hp"));
+    expect(things().find((t) => t.id === "bag")!.hp).toBe(5);
+    fireEvent.change(screen.getByTestId("game-ed-guard"), { target: { value: "1.5" } });
+    fireEvent.blur(screen.getByTestId("game-ed-guard"));
+    fireEvent.change(screen.getByTestId("game-ed-hp-out"), { target: { value: "lose" } });
+    expect(things().find((t) => t.id === "bag")).toMatchObject({ hp: 5, guard: 1.5, hpOut: "lose" });
+    fireEvent.click(screen.getByTestId("game-ed-thing-var-add"));
+    expect(things().find((t) => t.id === "bag")!.vars).toEqual([{ name: "gold", kind: "number", start: 0 }]);
+    // A rule: when a gift is met, if a chance holds, damage; else heal.
+    fireEvent.click(screen.getByTestId("game-ed-rule-add"));
+    fireEvent.click(screen.getByTestId("game-ed-cond-add"));
+    fireEvent.change(screen.getByTestId("game-ed-cond-test"), { target: { value: "chance" } });
+    expect(((last().rules as Obj[]).at(-1)!.if as Obj[])).toEqual([{ test: "chance", percent: 50 }]);
+    fireEvent.change(screen.getByTestId("game-ed-act-kind"), { target: { value: "damage" } });
+    fireEvent.change(screen.getByTestId("game-ed-else-add"), { target: { value: "heal" } });
+    const rule = (last().rules as Obj[]).at(-1)!;
+    expect(rule.do).toEqual([{ act: "damage", who: "other", amount: 1, knock: true }]);
+    expect(rule.else).toEqual([{ act: "heal", who: "self", amount: 1 }]);
+    fireEvent.click(screen.getByTestId("game-ed-damage-knock"));
+    expect(((last().rules as Obj[]).at(-1)!.do as Obj[])[0].knock).toBe(false);
+    // The condition taken away: its else goes with it.
+    fireEvent.click(screen.getByTestId("game-ed-cond-remove"));
+    expect(Object.keys((last().rules as Obj[]).at(-1)!)).toEqual(["when", "do"]);
+  });
+
+  test("M4: the vault tried here: the health, the gold and the bag shown, X zaps, no hitch", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    mount("vault");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await act(async () => { for (let i = 0; i < 10; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    expect(screen.getByTestId("game-ed-try-hp").textContent).toMatch(/5\/5/);
+    expect(screen.getByTestId("game-ed-try-var").textContent).toMatch(/💰 ?0/);
+    fireEvent.keyDown(window, { code: "ArrowRight", key: "ArrowRight" });
+    await act(async () => {
+      for (let i = 0; i < 60; i++) {
+        if (i % 20 === 0) { fireEvent.keyDown(window, { code: "KeyX", key: "x" }); fireEvent.keyUp(window, { code: "KeyX", key: "x" }); }
+        now += 1000 / 60; frames.shift()?.(now);
+      }
+    });
+    fireEvent.keyUp(window, { code: "ArrowRight", key: "ArrowRight" });
+    const trying = screen.getByTestId("game-ed-trying");
+    expect(trying.getAttribute("data-phase")).toBe("playing");
+    // Right along the first row: its first gold.
+    await waitFor(() => expect(screen.getByTestId("game-ed-try-var").textContent).toMatch(/1/));
+    expect(Number(trying.getAttribute("data-score"))).toBe(10);
+  });
+
   test("M1: the moods tried here: X zaps, the face's pictures drawn, no hitch", async () => {
     let now = 0;
     const frames: FrameRequestCallback[] = [];

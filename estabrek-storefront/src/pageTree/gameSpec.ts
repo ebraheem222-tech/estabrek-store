@@ -28,7 +28,7 @@
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 8, path: 12, joints: 40, actions: 8, states: 12, pics: 8 } as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 8, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
 export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
 /** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
  *  own state is its name. */
@@ -49,8 +49,15 @@ export const VIEW3D_LIGHTS = ["day", "sunset", "night", "studio"] as const;
 export const SHAPES3D = ["auto", "box", "ball", "cylinder", "cone", "card", "model"] as const;
 export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"] as const;
 export const GAME_EDGES = ["walls", "sides", "floor", "open"] as const;
-export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action"] as const;
-export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash"] as const;
+export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action", "var", "use", "hurt", "down"] as const;
+export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait"] as const;
+/** M4: a variable's kind (a number, words, yes or no), how a condition compares, what happens when health runs out. */
+export const VAR_KINDS = ["number", "text", "flag"] as const;
+export const GAME_OPS = ["=", "!=", ">", "<", ">=", "<="] as const;
+export type GameOp = (typeof GAME_OPS)[number];
+export const HP_OUTS = ["auto", "destroy", "life", "lose", "none"] as const;
+/** Names the game keeps itself (no variable takes them): the game's score, lives, level and seconds into it; a thing's health. */
+export const BUILT_INS = ["score", "lives", "level", "time", "hp"] as const;
 /** How two things are joined: a pin (they turn about it), a weld, a spring, a rope (no further than its length), a slider (along a line). */
 export const GAME_JOINTS = ["pin", "weld", "spring", "rope", "slider"] as const;
 /** How one level gives way to the next: a fade, a wipe across, a closing circle, or at once. */
@@ -103,6 +110,23 @@ export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?:
  * 0 two and a half times the thing's).
  */
 export type GameAction = { name: string; key: GameKey; button: boolean; icon: string; cooldown: number; pose: number; move: (typeof ACTION_MOVES)[number]; power: number };
+/**
+ * M4: a variable, the game's (one for the whole game, kept from level to level) or a thing's (each copy its own, made
+ * again with each level): a number (at most `max` and at least 0 when it has a max), words, or yes/no. The game's can
+ * show over the stage with its icon (an emoji or a picture's address).
+ */
+export type GameValue = number | string | boolean;
+export type GameVar = { name: string; kind: (typeof VAR_KINDS)[number]; start: GameValue; max: number; show: boolean; icon: string };
+/** M4: a kind of thing the bag holds (up to `max`), used with its key or by tapping it in the bag; used up unless `keep`. */
+export type GameItem = { name: string; icon: string; max: number; key: "" | GameKey; keep: boolean };
+/** Where a condition's value is: the game's (its variables, score, lives, level, time), the first or second thing's (its
+ *  variables, its health "hp"), or how many of a kind the bag holds. */
+export type GameVarOf = "game" | "self" | "other" | "bag";
+/** M4: a rule's condition: a value compared, a chance (percent), or the first on top of the second (landing on it). */
+export type GameCond =
+  | { test: "is"; of: GameVarOf; name: string; op: GameOp; value: GameValue }
+  | { test: "chance"; percent: number }
+  | { test: "above" };
 /** A kind of tile on the map: how it looks; solid (stops bodies), a one-way platform (only from above), its tags (rules
  *  meet it by them); or, `thing`, a template put at each of its cells when the game starts (a coin, an enemy, a flag),
  *  or a thing in the world (the player) put at its first cell: where it starts on that level. */
@@ -181,6 +205,17 @@ export type GameThing = {
   /** M1: its actions, and which player moves it (2: W A S D on the same keyboard). */
   actions: GameAction[];
   player: 1 | 2;
+  /**
+   * M4: its own variables; its health (0: none, one hit is enough), how long nothing hurts it after a hit, how hard a
+   * hit knocks it back, a bar over it once it's hurt, and what happens when its health runs out ("auto": a player loses
+   * a life, anything else is removed).
+   */
+  vars: GameVar[];
+  hp: number;
+  guard: number;
+  knock: number;
+  bar: boolean;
+  hpOut: (typeof HP_OUTS)[number];
 };
 export type GameWhen =
   | { on: "start" }
@@ -207,7 +242,14 @@ export type GameWhen =
   /** A thing in real 3D physics tips over (leans past fifty degrees), once. */
   | { on: "tip"; who: string }
   /** A thing does one of its actions (its key pressed or its button tapped, its wait over). */
-  | { on: "action"; who: string; name: string };
+  | { on: "action"; who: string; name: string }
+  /** M4: a variable of the game (or the bag's count of a kind) comes to compare so (once, each time it does). */
+  | { on: "var"; of: "game" | "bag"; name: string; op: GameOp; value: GameValue }
+  /** A kind of thing in the bag is used (its key, or tapped in the bag): the first is the player. */
+  | { on: "use"; item: string }
+  /** A thing is hurt (its health goes down), and its health runs out: the second is what hurt it. */
+  | { on: "hurt"; who: string }
+  | { on: "down"; who: string };
 export type GameAct =
   | { act: "spawn"; what: string; at: (typeof GAME_SPOTS)[number]; vx: number; vy: number }
   | { act: "destroy"; who: "self" | "other" | "both" }
@@ -239,8 +281,21 @@ export type GameAct =
   /** Its pictures of a state shown for a while (hurt, cheering, an action's), then back to what it's doing. */
   | { act: "pose"; who: "self" | "other"; state: string; time: number }
   /** A dash the way it faces (power: its speed, 0 two and a half times the thing's). */
-  | { act: "dash"; who: "self" | "other"; power: number };
-export type GameRule = { when: GameWhen; do: GameAct[] };
+  | { act: "dash"; who: "self" | "other"; power: number }
+  /** M4: a variable set, a number added to (or taken from), a whole number at random from lo to hi (a die). */
+  | { act: "set"; of: "game" | "self" | "other"; name: string; value: GameValue }
+  | { act: "add"; of: "game" | "self" | "other"; name: string; by: number }
+  | { act: "roll"; of: "game" | "self" | "other"; name: string; lo: number; hi: number }
+  /** Into the bag (up to its kind's most), and out of it. */
+  | { act: "give"; item: string; n: number }
+  | { act: "take"; item: string; n: number }
+  /** Health taken (unless it was hurt a moment ago), knocked back away from the other; health given back. */
+  | { act: "damage"; who: "self" | "other"; amount: number; knock: boolean }
+  | { act: "heal"; who: "self" | "other"; amount: number }
+  /** What comes after it in the list happens this many seconds later (a timer). */
+  | { act: "wait"; seconds: number };
+/** A rule: when it happens, if its conditions all hold (M4) do these, else those. */
+export type GameRule = { when: GameWhen; if?: GameCond[]; do: GameAct[]; else?: GameAct[] };
 export type GameWords = { title: string; start: string; win: string; lose: string; again: string; prize: string; help: string };
 export type GameSpec = {
   /** The view (the stage's size, in the world's units). */
@@ -268,6 +323,9 @@ export type GameSpec = {
   things: GameThing[];
   joints: GameJoint[];
   rules: GameRule[];
+  /** M4: the game's variables, and the kinds of thing its bag holds. */
+  vars: GameVar[];
+  items: GameItem[];
   lives: number;
   /** Seconds (0: no clock). When it runs out: `timeWins` → won, else lost. */
   time: number;
@@ -293,6 +351,45 @@ const srcOf = (v: unknown) => (typeof v === "string" && /^(https:\/\/|\/)[^\s"'<
 /** A target of a rule: one thing (its id) or every thing with a tag ("#tag"). */
 const whoOf = (v: unknown) => (typeof v === "string" && (ID.test(v) || (v.startsWith("#") && TAG.test(v.slice(1)))) ? v : "");
 export const COUPON = /^[A-Za-z0-9_-]{2,32}$/;
+const RESERVED = new Set<string>(BUILT_INS);
+const tagOf = (v: unknown) => (typeof v === "string" && TAG.test(v) ? v : "");
+/** A value as a rule or a variable keeps it: a number (±99999), yes/no, or short words (no tags' brackets). */
+const valueOf = (v: unknown): GameValue | null =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(-99999, Math.min(99999, v)) : typeof v === "boolean" ? v : typeof v === "string" && v.length <= 40 && !/[<>]/.test(v) ? v : null;
+/** A number variable kept in its range: 0 to its max when it has one. */
+export const clampVar = (v: number, max: number) => (max > 0 ? Math.min(max, Math.max(0, v)) : Math.max(-99999, Math.min(99999, v)));
+function varsOf(raw: unknown, limit: number): GameVar[] {
+  const seen = new Set<string>();
+  return (Array.isArray(raw) ? raw : []).slice(0, limit).flatMap((r): GameVar[] => {
+    const x = obj(r);
+    const name = tagOf(x.name);
+    if (!name || RESERVED.has(name) || seen.has(name)) return [];
+    seen.add(name);
+    const kind = pick(x.kind, VAR_KINDS, typeof x.start === "boolean" ? "flag" : typeof x.start === "string" ? "text" : "number");
+    const max = num(x.max, 0, 99999, 0);
+    const words = valueOf(x.start);
+    const start = kind === "flag" ? x.start === true : kind === "text" ? (typeof words === "string" ? words : "") : clampVar(num(x.start, -99999, 99999, 0), max);
+    return [{ name, kind, start, max: kind === "number" ? max : 0, show: x.show === true, icon: picOf(x.icon) ?? "" }];
+  });
+}
+function itemsOf(raw: unknown): GameItem[] {
+  const seen = new Set<string>();
+  return (Array.isArray(raw) ? raw : []).slice(0, GAME_LIMITS.items).flatMap((r): GameItem[] => {
+    const x = obj(r);
+    const name = tagOf(x.name);
+    if (!name || seen.has(name)) return [];
+    seen.add(name);
+    return [{ name, icon: picOf(x.icon) ?? "📦", max: int(x.max, 1, 99, 9), key: pick(x.key, ["", ...GAME_KEYS] as const, ""), keep: x.keep === true }];
+  });
+}
+function condOf(raw: unknown): GameCond | null {
+  const x = obj(raw);
+  if (x.test === "chance") return { test: "chance", percent: num(x.percent, 0, 100, 50) };
+  if (x.test === "above") return { test: "above" };
+  if (x.test !== "is") return null;
+  const name = tagOf(x.name), value = valueOf(x.value);
+  return name && value !== null ? { test: "is", of: pick(x.of, ["game", "self", "other", "bag"] as const, "game"), name, op: pick(x.op, GAME_OPS, "="), value } : null;
+}
 
 function sheetOf(raw: unknown): GameSheet {
   const x = obj(raw);
@@ -446,6 +543,12 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     d3: d3Of(x.d3),
     actions,
     player: x.player === 2 ? 2 : 1,
+    vars: varsOf(x.vars, GAME_LIMITS.thingVars),
+    hp: int(x.hp, 0, 999, 0),
+    guard: num(x.guard, 0, 5, 0.8),
+    knock: num(x.knock, 0, 2000, 300),
+    bar: x.bar !== false,
+    hpOut: pick(x.hpOut, HP_OUTS, "auto"),
   };
 }
 function d3Of(raw: unknown): GameThing["d3"] {
@@ -480,10 +583,14 @@ function whenOf(raw: unknown): GameWhen | null {
     case "press": { const a = whoOf(x.a), b = whoOf(x.b); return a && b ? { on: "press", key: pick(x.key, GAME_KEYS, "Space"), a, b } : null; }
     case "tip": { const who = whoOf(x.who); return who ? { on: "tip", who } : null; }
     case "action": { const who = whoOf(x.who), name = typeof x.name === "string" && TAG.test(x.name) ? x.name : ""; return who && name ? { on: "action", who, name } : null; }
+    case "var": { const name = tagOf(x.name), value = valueOf(x.value); return name && value !== null ? { on: "var", of: x.of === "bag" ? "bag" : "game", name, op: pick(x.op, GAME_OPS, ">="), value } : null; }
+    case "use": { const item = tagOf(x.item); return item ? { on: "use", item } : null; }
+    case "hurt": case "down": { const who = whoOf(x.who); return who ? { on: x.on === "hurt" ? "hurt" : "down", who } : null; }
     default: return null;
   }
 }
 const who3 = (v: unknown) => pick(v, ["self", "other", "both"] as const, "self");
+const varOwner = (v: unknown) => pick(v, ["game", "self", "other"] as const, "game");
 function actOf(raw: unknown): GameAct | null {
   const x = obj(raw);
   switch (x.act) {
@@ -508,6 +615,16 @@ function actOf(raw: unknown): GameAct | null {
     case "explode": return { act: "explode", who: pick(x.who, ["self", "other"] as const, "self"), radius: num(x.radius, 40, 1000, 160), power: num(x.power, 100, 5000, 900) };
     case "pose": { const state = typeof x.state === "string" && TAG.test(x.state) ? x.state : ""; return state ? { act: "pose", who: pick(x.who, ["self", "other"] as const, "self"), state, time: num(x.time, 0.1, 10, 0.5) } : null; }
     case "dash": return { act: "dash", who: pick(x.who, ["self", "other"] as const, "self"), power: num(x.power, 0, 3000, 0) };
+    case "set": { const name = tagOf(x.name), value = valueOf(x.value); return name && value !== null ? { act: "set", of: varOwner(x.of), name, value } : null; }
+    case "add": { const name = tagOf(x.name); return name ? { act: "add", of: varOwner(x.of), name, by: num(x.by, -99999, 99999, 1) } : null; }
+    case "roll": {
+      const name = tagOf(x.name), lo = int(x.lo, -9999, 9999, 1), hi = int(x.hi, -9999, 9999, 6);
+      return name ? { act: "roll", of: varOwner(x.of), name, lo: Math.min(lo, hi), hi: Math.max(lo, hi) } : null;
+    }
+    case "give": case "take": { const item = tagOf(x.item); return item ? { act: x.act === "give" ? "give" : "take", item, n: int(x.n, 1, 99, 1) } : null; }
+    case "damage": return { act: "damage", who: pick(x.who, ["self", "other"] as const, "other"), amount: int(x.amount, 1, 999, 1), knock: x.knock !== false };
+    case "heal": return { act: "heal", who: pick(x.who, ["self", "other"] as const, "self"), amount: int(x.amount, 1, 999, 1) };
+    case "wait": return { act: "wait", seconds: num(x.seconds, 0.05, 60, 1) };
     default: return null;
   }
 }
@@ -546,10 +663,14 @@ export function gameOf(raw: unknown, say: Say = (w) => (typeof w === "string" ? 
   const ids = new Set(unique.map((t) => t.id));
   const tiles = tilesOf(x.tiles, say, ids);
   if (!unique.some((t) => !t.template) && !tiles?.map.some((r) => /[^.]/.test(r))) return null;
+  const actsOf = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, GAME_LIMITS.acts).map(actOf).filter((a): a is GameAct => Boolean(a));
   const rules = (Array.isArray(x.rules) ? x.rules : []).slice(0, GAME_LIMITS.rules).flatMap((r): GameRule[] => {
     const when = whenOf(obj(r).when);
-    const acts = (Array.isArray(obj(r).do) ? (obj(r).do as unknown[]) : []).slice(0, GAME_LIMITS.acts).map(actOf).filter((a): a is GameAct => Boolean(a));
-    return when && acts.length ? [{ when, do: acts }] : [];
+    const acts = actsOf(obj(r).do);
+    // M4: its conditions, and what it does when they don't hold (only with conditions).
+    const conds = (Array.isArray(obj(r).if) ? (obj(r).if as unknown[]) : []).slice(0, GAME_LIMITS.conds).map(condOf).filter((c): c is GameCond => Boolean(c));
+    const otherwise = conds.length ? actsOf(obj(r).else) : [];
+    return when && acts.length ? [{ when, ...(conds.length ? { if: conds } : {}), do: acts, ...(otherwise.length ? { else: otherwise } : {}) }] : [];
   });
   const words = obj(x.words);
   const inWorld = new Set(unique.filter((t) => !t.template).map((t) => t.id));
@@ -575,6 +696,8 @@ export function gameOf(raw: unknown, say: Say = (w) => (typeof w === "string" ? 
     gravity: num(x.gravity, 0, 4000, 0),
     edges: pick(x.edges, GAME_EDGES, "walls"),
     things: unique, joints, rules,
+    vars: varsOf(x.vars, GAME_LIMITS.vars),
+    items: itemsOf(x.items),
     lives: int(x.lives, 0, 9, 3),
     time: int(x.time, 0, 600, 0),
     timeWins: x.timeWins === true,
@@ -598,10 +721,12 @@ export function shapeOf3d(t: GameThing): "box" | "ball" | "cylinder" | "cone" | 
 /** Its height (on the ground) or depth (on the wall), in pixels. */
 export const heightOf3d = (t: GameThing, w: number, h: number) => t.d3.height || (shapeOf3d(t) === "card" ? Math.max(w, h) : Math.min(w, h));
 
-/** The keys a game plays with (M1): the arrows, Space and Enter; each action's, rule's and motor's; the second player's. */
-export function keysOf(spec: Pick<GameSpec, "things" | "rules" | "joints">): Set<string> {
+/** The keys a game plays with (M1): the arrows, Space and Enter; each action's, rule's and motor's; the second player's;
+ *  M4: each kind in the bag that has a key. */
+export function keysOf(spec: Pick<GameSpec, "things" | "rules" | "joints"> & { items?: GameItem[] }): Set<string> {
   const keys = new Set<string>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"]);
   for (const t of spec.things) for (const a of t.actions) keys.add(a.key);
+  for (const it of spec.items ?? []) if (it.key) keys.add(it.key);
   for (const r of spec.rules) if (r.when.on === "key" || r.when.on === "press") keys.add(r.when.key);
   for (const j of spec.joints) if (j.motor?.key) keys.add(j.motor.key);
   if (spec.things.some((t) => t.player === 2)) for (const k of P2_KEYS) keys.add(k);
@@ -617,8 +742,8 @@ export function actionButtons(spec: Pick<GameSpec, "things">): Array<{ key: Game
 export const isWho = (who: string, t: Pick<GameThing, "id" | "tags">) => (who.startsWith("#") ? t.tags.includes(who.slice(1)) : who === t.id);
 
 /** The stage's own words (GameView.tsx), the game's words aside. */
-export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string }> = {
-  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك" },
-  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move" },
-  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה" },
+export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string }> = {
+  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل" },
+  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use" },
+  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש" },
 };

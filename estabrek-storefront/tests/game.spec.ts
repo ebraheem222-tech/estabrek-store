@@ -460,6 +460,72 @@ test("M1: the two friends on a shop page: the cat on the arrows, the dog on W A 
   await phone.close();
 });
 
+test("M4: the vault on a shop page: the player's health in the bar, gold counted over the stage as it's picked up; a phone gets the stick and the zap", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "vault")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="hp"]')).toHaveAttribute("aria-valuenow", "5");
+  await expect(s.locator('[data-pt-game-var="gold"] b')).toHaveText("0");
+  // Right along the first room's row to its first gold.
+  await page.keyboard.down("ArrowRight");
+  await expect(s.locator('[data-pt-game-var="gold"] b')).toHaveText("1", { timeout: 5000 });
+  await page.keyboard.up("ArrowRight");
+  await expect(s).toHaveAttribute("data-pt-game-score", "10");
+  await page.keyboard.press("x");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "vault.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(p.locator("[data-pt-game-stick]")).toBeVisible();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["✨"]);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  if (OUT) await p.locator('[data-tree-node="stage"]').screenshot({ path: path.join(OUT, "vault-phone.png") });
+  await phone.close();
+});
+
+test("M4: the bag in the bar: a potion used by a tap or its key (its rule scores and adds to a variable shown with its most), used up; a key with no use is only shown", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, {
+    w: 640, h: 360, lives: 3, bg: "surface", edges: "walls",
+    vars: [{ name: "gems", start: 3, max: 5, show: true, icon: "💎" }, { name: "open", kind: "flag", show: true, icon: "🚪" }],
+    items: [{ name: "potion", icon: "🧪", max: 3, key: "H" }, { name: "key", icon: "🗝️" }],
+    things: [{ id: "hero", look: { kind: "emoji", emoji: "🧙", color: "accent" }, x: 320, y: 180, w: 48, h: 48, body: "kinematic", control: "fourWay", hp: 4, tags: ["player"] }],
+    rules: [
+      { when: { on: "start" }, do: [{ act: "give", item: "potion", n: 2 }, { act: "give", item: "key", n: 1 }] },
+      { when: { on: "use", item: "potion" }, do: [{ act: "score", add: 5 }, { act: "add", name: "gems", by: 1 }] },
+      { when: { on: "var", name: "gems", op: ">=", value: 5 }, do: [{ act: "set", name: "open", value: true }] },
+    ],
+    words: { title: en("The bag"), start: en("Play") },
+  });
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-var="gems"] b')).toHaveText("3/5");
+  await expect(s.locator('[data-pt-game-var="open"] b')).toHaveText("✗");
+  const potion = s.locator('button[data-pt-game-item="potion"]');
+  await expect(potion).toContainText("×2");
+  await expect(s.locator('[data-pt-game-hud="hp"]')).toHaveAttribute("aria-valuenow", "4");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "bag.png") });
+  await potion.click();
+  await expect(s).toHaveAttribute("data-pt-game-score", "5");
+  await expect(s.locator('[data-pt-game-var="gems"] b')).toHaveText("4/5");
+  await page.keyboard.press("h");
+  await expect(s).toHaveAttribute("data-pt-game-score", "10");
+  await expect(s.locator('[data-pt-game-var="open"] b')).toHaveText("✓");
+  await expect(potion).toHaveCount(0);
+  await expect(s.locator('span[data-pt-game-item="key"]')).toBeVisible();
+  await expect(s.locator('button[data-pt-game-item="key"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("a game with nothing in its world isn't shown", async ({ page }) => {
   await publish(page, { things: [{ id: "a", look: { kind: "box" }, x: 1, y: 1, w: 10, h: 10, template: true }] });
   await page.goto(PATH);
