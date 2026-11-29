@@ -31,30 +31,33 @@
  *  - G4a: a game seen in 3D is drawn by gameScene3d.ts (its own camera, light and shadows) in place of the flat
  *    drawing; a tap or a pull is found on its ground or wall; a car gets the four arrows on a touch screen.
  *  - G4b: a game with real 3D physics loads Rapier's 3D build (only then) and is made again with it.
+ *  - M1: a thing of pictures for each state shows its state's picture (each frame its own little canvas, swapped on
+ *    its square), turned the way it faces; the keys are the game's own (letters, digits, Shift; W A S D for a second
+ *    player), the rest left to the page; a touch screen gets a stick for a thing that goes four ways (a walker, a car)
+ *    and a round button for each action that asks for one.
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import type * as T from "three";
 import { saveWonCoupon } from "../lib/wonCoupon";
-import { NO_INPUT, STEP, coverOf, endGame, levelCount, newGame, startGame, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
+import { NO_INPUT, STEP, coverOf, endGame, holdKey, levelCount, newGame, startGame, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
 import { needsPhysics, physJoints, type Rapier } from "./gamePhysics";
 import { needs3d, type Rapier3 } from "./gamePhysics3d";
 import { Music, playNote, playSound } from "./gameSound";
 import { alphaOf, burst, confetti, newParticles, placeOf, stepParticles } from "./gameParticles";
-import { GAME_FX, GAME_POST } from "./gameSpec";
+import { GAME_FX, GAME_POST, actionButtons, frameLook, framePic, keyName, keysOf } from "./gameSpec";
 import { scene3d, type Scene3D } from "./gameScene3d";
 import type { GameSpec } from "./gameSpec";
 import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 const keyOf = (id: string) => `estabrek_game_stage_${id}`;
 const wonBefore = (id: string) => { try { return window.localStorage.getItem(keyOf(id)) === "won"; } catch { return false; } };
 const markWon = (id: string) => { try { window.localStorage.setItem(keyOf(id), "won"); } catch { /* the prize still shows */ } };
-const KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"]);
 
 /** Rapier, loaded once for every game on the page that needs it. */
 let rapierLoad: Promise<Rapier | null> | null = null;
@@ -144,6 +147,30 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/* ---------------------------------------------------------------- the stick (M1) */
+
+/** A stick under the stage: pushed from its middle, it says which way (x and y, -1…1); let go, it's back in the middle. */
+function Stick({ label, onMove }: { label: string; onMove: (x: number, y: number) => void }) {
+  const knob = useRef<HTMLSpanElement>(null);
+  const held = useRef(false);
+  const at = (e: RPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const len = Math.hypot(x, y);
+    if (len > 1) { x /= len; y /= len; }
+    if (knob.current) knob.current.style.transform = `translate(${Math.round(x * 32)}px, ${Math.round(y * 32)}px)`;
+    onMove(x, y);
+  };
+  const end = () => { held.current = false; if (knob.current) knob.current.style.transform = ""; onMove(0, 0); };
+  return (
+    <div className="pt-gs-stick" role="group" aria-label={label} data-pt-game-stick=""
+      onPointerDown={(e) => { e.preventDefault(); held.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); at(e); }}
+      onPointerMove={(e) => { if (held.current) at(e); }} onPointerUp={end} onPointerCancel={end}>
+      <span ref={knob} className="pt-gs-knob" />
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- the view */
 
 export type GameViewProps = {
@@ -193,7 +220,13 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const needsUpDown = controls.has("fourWay") || controls.has("car") || motorKeys.has("ArrowUp") || motorKeys.has("ArrowDown");
   // A game seen in 3D: its scene (set once three.js has loaded), for finding a tap on its ground.
   const view3d = useRef<Scene3D | null>(null);
-  const needsJump = controls.has("platform") || motorKeys.has("Space");
+  // A stick for a thing that goes four ways (unless the rules want the arrows' presses), a button for each action.
+  const arrowKeys = (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const).some((k) => motorKeys.has(k));
+  const stick = (controls.has("fourWay") || controls.has("walk") || controls.has("car")) && !arrowKeys;
+  const acts = useMemo(() => actionButtons(spec), [spec]);
+  const needsJump = (controls.has("platform") || motorKeys.has("Space")) && !acts.some((a) => a.key === "Space");
+  const keys = useMemo(() => keysOf(spec), [spec]);
+  const two = spec.things.some((t) => t.player === 2);
 
   useEffect(() => {
     setTouch(window.matchMedia?.("(pointer: coarse)").matches === true);
@@ -241,6 +274,21 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
           tx.flipY = false;
           tx.colorSpace = THREE.SRGBColorSpace;
           textures.set(b.of, tx);
+        }
+        return tx;
+      };
+      // M1: a frame of a thing's pictures, a little canvas of its own.
+      const frames = new Map<string, T.CanvasTexture>();
+      const frameOf = (b: Body, pic: string) => {
+        const key = `${b.of}|${pic}`;
+        let tx = frames.get(key);
+        if (!tx) {
+          const look = frameLook(pic, b.thing.look.color);
+          const c = lookCanvas(look, b.thing.w, b.thing.h, cssColour(probe, colours[look.color] ?? look.color), font, rtl, () => { const t = frames.get(key); if (t) t.needsUpdate = true; });
+          tx = new THREE.CanvasTexture(c);
+          tx.flipY = false;
+          tx.colorSpace = THREE.SRGBColorSpace;
+          frames.set(key, tx);
         }
         return tx;
       };
@@ -411,15 +459,24 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
           alive.add(b.n);
           let m = meshes.get(b.n);
           const look = b.thing.look;
+          // Pictures for each state: the one its state shows now.
+          const pic = look.frames ? framePic(look, b.shown, s.t - b.shownAt) : "";
           if (!m) {
             // A sprite shares its sheet; its own square's corners pick its frame.
             const sprite = look.kind === "sprite" && look.src;
-            m = new THREE.Mesh(sprite ? new THREE.PlaneGeometry(1, 1) : square, materialOf(b, sprite ? sheetOf(look.src!) : textureOf(b)));
+            m = new THREE.Mesh(sprite ? new THREE.PlaneGeometry(1, 1) : square, materialOf(b, sprite ? sheetOf(look.src!) : pic ? frameOf(b, pic) : textureOf(b)));
+            m.userData.pic = pic;
             scene.add(m);
             meshes.set(b.n, m);
           }
+          if (pic && m.userData.pic !== pic) {
+            m.userData.pic = pic;
+            const mat = m.material as T.MeshBasicMaterial | T.ShaderMaterial;
+            if ("uniforms" in mat && mat.uniforms.map) mat.uniforms.map.value = frameOf(b, pic); else (mat as T.MeshBasicMaterial).map = frameOf(b, pic);
+          }
           let sx = b.w, sy = b.h, y = b.y;
-          if (look.kind === "sprite") {
+          if (look.frames) sx *= look.frames.mirror ? -b.face : b.face;
+          else if (look.kind === "sprite") {
             const f = sheetFrame(look, b.anim, s.t);
             const u0 = f.col / f.cols, u1 = (f.col + 1) / f.cols, top = f.row / f.rows, bottom = (f.row + 1) / f.rows;
             const uv = m.geometry.getAttribute("uv") as T.BufferAttribute;
@@ -547,6 +604,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         document.removeEventListener("visibilitychange", onVis);
         for (const m of meshes.values()) (m.material as T.Material).dispose();
         for (const t of textures.values()) t.dispose();
+        for (const t of frames.values()) t.dispose();
         for (const t of sheets.values()) t.dispose();
         for (const t of tileTextures) t?.dispose();
         alertTx?.dispose();
@@ -570,34 +628,23 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     return () => { stop = true; cleanup(); };
   }, [spec, colours, rtl, physics, physics3, id]);
 
-  /* ---- the keyboard, while it plays */
+  /* ---- the keyboard, while it plays: the game's own keys (the rest are the page's) */
   useEffect(() => {
     if (hud.phase !== "playing") return;
-    const name = (e: KeyboardEvent) => (e.code === "Space" || e.key === " " ? "Space" : e.key);
+    const typing = (e: KeyboardEvent) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "") || (e.target as HTMLElement | null)?.isContentEditable === true;
     const down = (e: KeyboardEvent) => {
-      const k = name(e);
-      if (!KEYS.has(k)) return;
+      const k = keyName(e);
+      if (!keys.has(k) || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault();
       const i = input.current;
-      if (k === "ArrowLeft") i.left = true;
-      if (k === "ArrowRight") i.right = true;
-      if (k === "ArrowUp") i.up = true;
-      if (k === "Space" || k === "ArrowUp") i.jumpHeld = true;
-      if (k === "ArrowDown") i.down = true;
+      holdKey(i, k, true, two);
       if (!e.repeat) i.pressed.push(k);
     };
-    const up = (e: KeyboardEvent) => {
-      const k = name(e), i = input.current;
-      if (k === "ArrowLeft") i.left = false;
-      if (k === "ArrowRight") i.right = false;
-      if (k === "ArrowUp") i.up = false;
-      if (k === "Space" || k === "ArrowUp") i.jumpHeld = false;
-      if (k === "ArrowDown") i.down = false;
-    };
+    const up = (e: KeyboardEvent) => holdKey(input.current, keyName(e), false, two);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false }); };
-  }, [hud.phase]);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false, jumpHeld: false, p2: undefined }); };
+  }, [hud.phase, keys, two]);
 
   /* ---- the pointer on the stage, in the world's units */
   const toWorld = (e: RPointerEvent) => {
@@ -650,6 +697,18 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     if (k === "jump") { if (on) i.pressed.push("Space"); i.jumpHeld = on; return; }
     i[k] = on;
   };
+  // An action's button: its key pressed, and held while the finger is on it.
+  const press = (key: string, on: boolean) => (e: RPointerEvent) => {
+    e.preventDefault();
+    const i = input.current;
+    if (on) i.pressed.push(key);
+    holdKey(i, key, on, two);
+  };
+  // The stick: the four ways held as far as it's pushed (a little in the middle does nothing).
+  const steer = useCallback((x: number, y: number) => {
+    const i = input.current;
+    i.left = x < -0.35; i.right = x > 0.35; i.up = y < -0.35; i.down = y > 0.35;
+  }, []);
   const playing = hud.phase === "playing";
   const style = { aspectRatio: `${spec.w} / ${spec.h}` } as CSSProperties;
   return (
@@ -705,13 +764,18 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
       ) : null}
     </div>
       {/* A touch screen's buttons, under the stage (over it they hid the play on a phone). */}
-      {playing && touch && needsArrows ? (
+      {playing && touch && (needsArrows || stick || acts.length > 0 || needsJump) ? (
         <div className="pt-gs-pad" dir="ltr">
-          <button type="button" aria-label={words.left} onPointerDown={hold("left", true)} onPointerUp={hold("left", false)} onPointerLeave={hold("left", false)}>◀</button>
-          {needsUpDown ? <button type="button" aria-label={words.up} onPointerDown={hold("up", true)} onPointerUp={hold("up", false)} onPointerLeave={hold("up", false)}>▲</button> : null}
-          {needsUpDown ? <button type="button" aria-label={words.down} onPointerDown={hold("down", true)} onPointerUp={hold("down", false)} onPointerLeave={hold("down", false)}>▼</button> : null}
-          <button type="button" aria-label={words.right} onPointerDown={hold("right", true)} onPointerUp={hold("right", false)} onPointerLeave={hold("right", false)}>▶</button>
-          {needsJump ? <button type="button" className="pt-gs-jump" aria-label={words.jump} onPointerDown={hold("jump", true)} onPointerUp={hold("jump", false)} onPointerLeave={hold("jump", false)}>⤒</button> : null}
+          {stick ? <Stick label={words.move} onMove={steer} /> : needsArrows ? <>
+            <button type="button" aria-label={words.left} onPointerDown={hold("left", true)} onPointerUp={hold("left", false)} onPointerLeave={hold("left", false)}>◀</button>
+            {needsUpDown ? <button type="button" aria-label={words.up} onPointerDown={hold("up", true)} onPointerUp={hold("up", false)} onPointerLeave={hold("up", false)}>▲</button> : null}
+            {needsUpDown ? <button type="button" aria-label={words.down} onPointerDown={hold("down", true)} onPointerUp={hold("down", false)} onPointerLeave={hold("down", false)}>▼</button> : null}
+            <button type="button" aria-label={words.right} onPointerDown={hold("right", true)} onPointerUp={hold("right", false)} onPointerLeave={hold("right", false)}>▶</button>
+          </> : null}
+          <span className="pt-gs-acts">
+            {acts.map((a) => <button key={a.key} type="button" className="pt-gs-act" aria-label={a.name} data-pt-game-act={a.name} onPointerDown={press(a.key, true)} onPointerUp={press(a.key, false)} onPointerLeave={press(a.key, false)}>{a.icon}</button>)}
+            {needsJump ? <button type="button" className="pt-gs-jump" aria-label={words.jump} onPointerDown={hold("jump", true)} onPointerUp={hold("jump", false)} onPointerLeave={hold("jump", false)}>⤒</button> : null}
+          </span>
         </div>
       ) : null}
     </div>

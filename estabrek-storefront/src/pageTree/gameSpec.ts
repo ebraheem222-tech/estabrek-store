@@ -19,13 +19,22 @@
  * shadows, fog; each thing's shape in 3D (a box, a ball, a cylinder, a cone, a card that faces the camera, its convex
  * shape raised, or a GLB model), its height, how high it floats, how metal and how rough; a tile's height; a car.
  * G4b: real 3D physics on the ground (its gravity down), a walker that jumps, a rule for a thing that tips over.
+ * M1 (the 2D maker, section 5ب): a look of pictures for each state (still, moving, jumping, falling, hurt, and its
+ * own: each a run of pictures or emoji at its speed, over and over or once); a thing's actions, each on a key (letters,
+ * digits and Shift too) and a touch button, with its wait, its pictures' time and a ready move (jump, dash); the rules
+ * for them (an action done; a pose shown, a dash); a copy made in front of a thing; a second player on W A S D.
  */
 
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 8, path: 12, joints: 40 } as const;
-export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite"] as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 8, path: 12, joints: 40, actions: 8, states: 12, pics: 8 } as const;
+export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
+/** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
+ *  own state is its name. */
+export const GAME_STATES = ["idle", "run", "jump", "fall", "hurt"] as const;
+/** What an action does by itself, before its rules: nothing, a jump, or a dash the way it faces. */
+export const ACTION_MOVES = ["", "jump", "dash"] as const;
 export const GAME_ANIMS = ["idle", "run", "jump", "fall"] as const;
 export const LAYER_KINDS = ["color", "gradient", "image"] as const;
 export const GAME_BODIES = ["none", "static", "dynamic", "kinematic", "rigid"] as const;
@@ -40,14 +49,31 @@ export const VIEW3D_LIGHTS = ["day", "sunset", "night", "studio"] as const;
 export const SHAPES3D = ["auto", "box", "ball", "cylinder", "cone", "card", "model"] as const;
 export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"] as const;
 export const GAME_EDGES = ["walls", "sides", "floor", "open"] as const;
-export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip"] as const;
-export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash"] as const;
+export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action"] as const;
+export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash"] as const;
 /** How two things are joined: a pin (they turn about it), a weld, a spring, a rope (no further than its length), a slider (along a line). */
 export const GAME_JOINTS = ["pin", "weld", "spring", "rope", "slider"] as const;
 /** How one level gives way to the next: a fade, a wipe across, a closing circle, or at once. */
 export const GAME_TRANSITIONS = ["fade", "wipe", "circle", "none"] as const;
-export const GAME_SPOTS = ["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own"] as const;
-export const GAME_KEYS = ["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] as const;
+export const GAME_SPOTS = ["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"] as const;
+/** The keys a game can use: the arrows, Space and Enter; M1: Shift, the letters and the digits. */
+export const GAME_KEYS = [
+  "Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift",
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+] as const;
+export type GameKey = (typeof GAME_KEYS)[number];
+/** A key on the keyboard as the game names it (KeyX → "X", Digit5 → "5", either Shift → "Shift"), whatever the layout. */
+export function keyName(e: { code?: string; key?: string }): string {
+  const code = e.code ?? "", key = e.key ?? "";
+  if (code === "Space" || key === " ") return "Space";
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^(Digit|Numpad)[0-9]$/.test(code)) return code.slice(-1);
+  if (code === "ShiftLeft" || code === "ShiftRight" || key === "Shift") return "Shift";
+  return key.length === 1 ? key.toUpperCase() : key;
+}
+/** The keys the second player plays with (M1): W A S D to move, W to jump on a platform, Q to jump a walker. */
+export const P2_KEYS = ["W", "A", "S", "D", "Q"] as const;
 export const GAME_SOUNDS = ["click", "pop", "chime", "whoosh", "success", "hit", "coin", "jump", "laser", "boom", "power", "blip"] as const;
 /** G3: a thing's trail, its look's effect; the world's weather; an effect over the whole picture; the music's mood. */
 export const GAME_TRAILS = ["", "sparkle", "smoke", "fire", "bubbles"] as const;
@@ -60,8 +86,23 @@ export const GAME_SCALES = ["major", "minor", "pentatonic", "blues"] as const;
 
 /** A picture of frames (a sprite sheet): `cols` × `rows` cells, each of the body's states a run of them ([first, how many]). */
 export type GameSheet = { cols: number; rows: number; fps: number; anims: Partial<Record<(typeof GAME_ANIMS)[number], [number, number]>> };
-/** `poly`: a box drawn as the thing's convex shape (its points, each in the box, -0.5…0.5). */
-export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]> };
+/**
+ * Pictures for each state (M1): a state's pictures (each a picture's address or an emoji) shown one after another at
+ * its `fps`, over and over, or once (staying on the last). `mirror`: the pictures face left (they are turned when it
+ * goes right, not left).
+ */
+export type GameFrameState = { pics: string[]; fps: number; once: boolean };
+export type GameFrames = { states: Record<string, GameFrameState>; mirror: boolean };
+/** `poly`: a box drawn as the thing's convex shape (its points, each in the box, -0.5…0.5). `fit`: a picture inside
+ *  its box (a frame's), not covering it. */
+export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]>; frames?: GameFrames; fit?: "contain" };
+/**
+ * An action of a thing (M1): its name (rules and its pictures' state go by it), its key and whether a touch screen
+ * gets a button for it (showing `icon`, or the key), how long before it can be done again, how long its pictures
+ * show, and what it does by itself: a jump (`power`: its strength, 0 the thing's own) or a dash (`power`: its speed,
+ * 0 two and a half times the thing's).
+ */
+export type GameAction = { name: string; key: GameKey; button: boolean; icon: string; cooldown: number; pose: number; move: (typeof ACTION_MOVES)[number]; power: number };
 /** A kind of tile on the map: how it looks; solid (stops bodies), a one-way platform (only from above), its tags (rules
  *  meet it by them); or, `thing`, a template put at each of its cells when the game starts (a coin, an enemy, a flag),
  *  or a thing in the world (the player) put at its first cell: where it starts on that level. */
@@ -89,7 +130,7 @@ export type GameJoint = {
   length: number; stiffness: number; damping: number;
   limits: [number, number] | null;
   axis: number;
-  motor: { speed: number; key: "" | (typeof GAME_KEYS)[number]; power: number } | null;
+  motor: { speed: number; key: "" | GameKey; power: number } | null;
   breakAt: number;
   collide: boolean;
 };
@@ -137,6 +178,9 @@ export type GameThing = {
   fx: (typeof GAME_FX)[number];
   /** G4a: its shape in 3D, its height (pixels; 0: from its size), how high it floats, a model's file, metal and rough. */
   d3: { shape: (typeof SHAPES3D)[number]; height: number; lift: number; src?: string; metal: number; rough: number };
+  /** M1: its actions, and which player moves it (2: W A S D on the same keyboard). */
+  actions: GameAction[];
+  player: 1 | 2;
 };
 export type GameWhen =
   | { on: "start" }
@@ -144,7 +188,7 @@ export type GameWhen =
   | { on: "hit"; a: string; b: string }
   | { on: "out"; who: string }
   | { on: "tap"; who: string }
-  | { on: "key"; key: (typeof GAME_KEYS)[number] }
+  | { on: "key"; key: GameKey }
   | { on: "score"; at: number }
   | { on: "time"; at: number }
   /** `a` comes to see `b` (in its sight, nothing solid between). */
@@ -159,9 +203,11 @@ export type GameWhen =
   /** On the beat of the game's tempo (its music's): every so many beats, from `offset` beats in. */
   | { on: "beat"; every: number; offset: number }
   /** `key` pressed (or `a` tapped) while `a` touches `b`: a rhythm game's hit, a lock opened while standing at it. */
-  | { on: "press"; key: (typeof GAME_KEYS)[number]; a: string; b: string }
+  | { on: "press"; key: GameKey; a: string; b: string }
   /** A thing in real 3D physics tips over (leans past fifty degrees), once. */
-  | { on: "tip"; who: string };
+  | { on: "tip"; who: string }
+  /** A thing does one of its actions (its key pressed or its button tapped, its wait over). */
+  | { on: "action"; who: string; name: string };
 export type GameAct =
   | { act: "spawn"; what: string; at: (typeof GAME_SPOTS)[number]; vx: number; vy: number }
   | { act: "destroy"; who: "self" | "other" | "both" }
@@ -189,7 +235,11 @@ export type GameAct =
   /** Confetti over the whole view. */
   | { act: "confetti" }
   /** The thing lit up for a moment (a pad played, a note hit). */
-  | { act: "flash"; who: "self" | "other" };
+  | { act: "flash"; who: "self" | "other" }
+  /** Its pictures of a state shown for a while (hurt, cheering, an action's), then back to what it's doing. */
+  | { act: "pose"; who: "self" | "other"; state: string; time: number }
+  /** A dash the way it faces (power: its speed, 0 two and a half times the thing's). */
+  | { act: "dash"; who: "self" | "other"; power: number };
 export type GameRule = { when: GameWhen; do: GameAct[] };
 export type GameWords = { title: string; start: string; win: string; lose: string; again: string; prize: string; help: string };
 export type GameSpec = {
@@ -257,6 +307,41 @@ function sheetOf(raw: unknown): GameSheet {
   if (!anims.idle) anims.idle = [0, 1];
   return { cols, rows, fps: int(x.fps, 1, 30, 10), anims };
 }
+/** A frame: a picture's address, or an emoji. */
+const picOf = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  if (/^(https:\/\/|\/)/.test(v)) return srcOf(v) ?? null;
+  const e = v.trim();
+  return e && e.length <= 8 && !/[<>"'`\\]/.test(e) ? e : null;
+};
+function framesOf(raw: unknown): GameFrames | null {
+  const x = obj(raw);
+  const states: Record<string, GameFrameState> = {};
+  for (const [name, st] of Object.entries(obj(x.states)).slice(0, GAME_LIMITS.states)) {
+    if (!TAG.test(name)) continue;
+    const y = obj(st);
+    const pics = (Array.isArray(y.pics) ? y.pics : []).slice(0, GAME_LIMITS.pics).map(picOf).filter((q): q is string => Boolean(q));
+    if (pics.length) states[name] = { pics, fps: num(y.fps, 1, 30, 8), once: y.once === true };
+  }
+  return Object.keys(states).length ? { states, mirror: x.mirror === true } : null;
+}
+/** Does a look have pictures of its own for this state (its frames' state, or its sprite sheet's run). */
+export const hasState = (look: GameLook, state: string) => Boolean(look.frames?.states[state] ?? (look.sheet?.anims as Record<string, unknown> | undefined)?.[state]);
+/** The state whose pictures stand in for one a look has none of: coming down for going up, hurt or an action for still. */
+export function frameStateOf(f: GameFrames, state: string): GameFrameState {
+  return f.states[state] ?? (state === "fall" ? f.states.jump : undefined) ?? f.states.idle ?? Object.values(f.states)[0];
+}
+/** The picture (an address or an emoji) a look of frames shows `age` seconds into a state ("" for any other look). */
+export function framePic(look: GameLook, state: string, age: number): string {
+  if (!look.frames) return "";
+  const st = frameStateOf(look.frames, state);
+  if (!st) return "";
+  const i = Math.floor(Math.max(0, age) * st.fps + 1e-6);
+  return st.pics[st.once ? Math.min(i, st.pics.length - 1) : i % st.pics.length];
+}
+/** A frame as a look of its own (a picture inside the thing's box, or an emoji). */
+export const frameLook = (pic: string, color: string): GameLook => (/^(https:\/\/|\/)/.test(pic) ? { kind: "image", src: pic, color, fit: "contain" } : { kind: "emoji", emoji: pic, color });
+
 const TILE_CHAR = /^[!-~]$/;
 function tilesOf(raw: unknown, say: Say, ids: Set<string>): GameTiles | null {
   const x = obj(raw);
@@ -268,7 +353,7 @@ function tilesOf(raw: unknown, say: Say, ids: Set<string>): GameTiles | null {
     const kk = obj(k);
     const lk = obj(kk.look);
     const kind = pick(lk.kind, GAME_LOOKS, "box");
-    const look: GameLook = { kind: kind === "sprite" ? "image" : kind, color: colourOf(lk.color, "text") };
+    const look: GameLook = { kind: kind === "sprite" ? "image" : kind === "frames" ? "box" : kind, color: colourOf(lk.color, "text") };
     if (look.kind === "image") { const src = srcOf(lk.src); if (src) look.src = src; else look.kind = "box"; }
     if (look.kind === "emoji") look.emoji = typeof lk.emoji === "string" && lk.emoji.length <= 8 && lk.emoji.trim() ? lk.emoji : "⬛";
     if (look.kind === "text") look.text = say(lk.text).slice(0, 4);
@@ -310,7 +395,21 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     if (!src) look.kind = "box";
     else { look.src = src; look.sheet = sheetOf(lk.sheet); }
   }
+  if (kind === "frames") {
+    const frames = framesOf(lk.frames);
+    if (frames) look.frames = frames; else look.kind = "box";
+  }
   const tags = (Array.isArray(x.tags) ? x.tags : []).filter((t): t is string => typeof t === "string" && TAG.test(t)).slice(0, GAME_LIMITS.tags);
+  // Its actions, each name once.
+  const names = new Set<string>();
+  const actions = (Array.isArray(x.actions) ? x.actions : []).slice(0, GAME_LIMITS.actions).flatMap((raw): GameAction[] => {
+    const a = obj(raw);
+    const name = typeof a.name === "string" && TAG.test(a.name) && !names.has(a.name) ? a.name : "";
+    if (!name) return [];
+    names.add(name);
+    const icon = typeof a.icon === "string" && a.icon.trim() && a.icon.length <= 4 && !/[<>"'`]/.test(a.icon) ? a.icon.trim() : "";
+    return [{ name, key: pick(a.key, GAME_KEYS, "Space"), button: a.button === true, icon, cooldown: num(a.cooldown, 0, 30, 0.3), pose: num(a.pose, 0, 5, 0.3), move: pick(a.move, ACTION_MOVES, ""), power: num(a.power, 0, 3000, 0) }];
+  });
   // Its shape (a circle look is a circle unless told), a convex shape's points in its box.
   const points = (Array.isArray(x.points) ? x.points : []).slice(0, 8).flatMap((p): Array<[number, number]> =>
     Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number" && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [[num(p[0], -0.5, 0.5, 0), num(p[1], -0.5, 0.5, 0)]] : []);
@@ -345,6 +444,8 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     trail: pick(x.trail, GAME_TRAILS, ""),
     fx: pick(x.fx, GAME_FX, ""),
     d3: d3Of(x.d3),
+    actions,
+    player: x.player === 2 ? 2 : 1,
   };
 }
 function d3Of(raw: unknown): GameThing["d3"] {
@@ -378,6 +479,7 @@ function whenOf(raw: unknown): GameWhen | null {
     case "beat": return { on: "beat", every: num(x.every, 0.25, 16, 1), offset: num(x.offset, 0, 16, 0) };
     case "press": { const a = whoOf(x.a), b = whoOf(x.b); return a && b ? { on: "press", key: pick(x.key, GAME_KEYS, "Space"), a, b } : null; }
     case "tip": { const who = whoOf(x.who); return who ? { on: "tip", who } : null; }
+    case "action": { const who = whoOf(x.who), name = typeof x.name === "string" && TAG.test(x.name) ? x.name : ""; return who && name ? { on: "action", who, name } : null; }
     default: return null;
   }
 }
@@ -404,6 +506,8 @@ function actOf(raw: unknown): GameAct | null {
     case "confetti": return { act: "confetti" };
     case "flash": return { act: "flash", who: pick(x.who, ["self", "other"] as const, "self") };
     case "explode": return { act: "explode", who: pick(x.who, ["self", "other"] as const, "self"), radius: num(x.radius, 40, 1000, 160), power: num(x.power, 100, 5000, 900) };
+    case "pose": { const state = typeof x.state === "string" && TAG.test(x.state) ? x.state : ""; return state ? { act: "pose", who: pick(x.who, ["self", "other"] as const, "self"), state, time: num(x.time, 0.1, 10, 0.5) } : null; }
+    case "dash": return { act: "dash", who: pick(x.who, ["self", "other"] as const, "self"), power: num(x.power, 0, 3000, 0) };
     default: return null;
   }
 }
@@ -494,12 +598,27 @@ export function shapeOf3d(t: GameThing): "box" | "ball" | "cylinder" | "cone" | 
 /** Its height (on the ground) or depth (on the wall), in pixels. */
 export const heightOf3d = (t: GameThing, w: number, h: number) => t.d3.height || (shapeOf3d(t) === "card" ? Math.max(w, h) : Math.min(w, h));
 
+/** The keys a game plays with (M1): the arrows, Space and Enter; each action's, rule's and motor's; the second player's. */
+export function keysOf(spec: Pick<GameSpec, "things" | "rules" | "joints">): Set<string> {
+  const keys = new Set<string>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"]);
+  for (const t of spec.things) for (const a of t.actions) keys.add(a.key);
+  for (const r of spec.rules) if (r.when.on === "key" || r.when.on === "press") keys.add(r.when.key);
+  for (const j of spec.joints) if (j.motor?.key) keys.add(j.motor.key);
+  if (spec.things.some((t) => t.player === 2)) for (const k of P2_KEYS) keys.add(k);
+  return keys;
+}
+/** The touch buttons for actions (M1): each key once, with its action's icon (or the key). */
+export function actionButtons(spec: Pick<GameSpec, "things">): Array<{ key: GameKey; icon: string; name: string }> {
+  const seen = new Set<string>();
+  return spec.things.flatMap((t) => t.actions).filter((a) => a.button && !seen.has(a.key) && Boolean(seen.add(a.key))).map((a) => ({ key: a.key, icon: a.icon || (a.key === "Space" ? "⤒" : a.key), name: a.name }));
+}
+
 /** Does a target name this thing: its own id, or "#tag" for a tag it has. */
 export const isWho = (who: string, t: Pick<GameThing, "id" | "tags">) => (who.startsWith("#") ? t.tags.includes(who.slice(1)) : who === t.id);
 
 /** The stage's own words (GameView.tsx), the game's words aside. */
-export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string }> = {
-  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة" },
-  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level" },
-  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב" },
+export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string }> = {
+  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك" },
+  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move" },
+  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה" },
 };

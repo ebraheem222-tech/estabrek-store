@@ -1,11 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { gameOf } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { READY_GAMES } from "../../../estabrek-storefront/src/pageTree/gameReady";
+import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf, withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
 // G0b: editing a game by hand, and what's edited still a whole game for the shop.
 const catchGame = () => structuredClone(READY_GAMES.find((g) => g.key === "catch")!.game) as Obj;
+const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const read = (g: Obj) => gameOf(g, (t) => (t && typeof t === "object" ? (t as Record<string, string>).en ?? "" : ""))!;
 
 describe("editing a game", () => {
@@ -177,5 +179,73 @@ describe("editing a game", () => {
     expect(newWhen("press", g)).toEqual({ on: "press", key: "Space", a: "bag", b: "gift" });
     expect(ruleText({ when: { on: "beat", every: 2, offset: 1 }, do: [{ act: "flash" }] })).toMatch(/2/);
     expect(ruleText({ when: { on: "press", key: "ArrowLeft", a: "bar", b: "#arrow" }, do: [{ act: "flash" }] })).toMatch(/bar.*#arrow/);
+  });
+
+  test("M1: a look made into pictures for each state, pictures added and taken away, a state's speed; read whole by the shop", () => {
+    const g = catchGame();
+    const bag = thingsOf(g).find((t) => t.id === "bag")!;
+    let look = framesFrom(bag.look as Obj);
+    expect(look).toMatchObject({ kind: "frames", frames: { states: { idle: { pics: ["🛍️"] } } } });
+    look = withPic(withPic(withPic(look, "run", "😀"), "run", "https://cdn.example.com/run-2.png"), "hurt", "😵");
+    look = withStateOpt(look, "run", { fps: 6, once: true });
+    expect(obj(obj(look.frames).states).run).toEqual({ pics: ["😀", "https://cdn.example.com/run-2.png"], fps: 6, once: true });
+    // The last picture of a state taken away: the state goes.
+    expect(Object.keys(obj(obj(withPic(look, "hurt", null, 0).frames).states))).toEqual(["idle", "run"]);
+    // Made pictures again: kept as they were.
+    expect(framesFrom({ ...look, kind: "emoji" })).toEqual({ ...look, kind: "frames" });
+    const shop = read({ ...g, things: thingsOf(g).map((t) => (t.id === "bag" ? { ...t, look } : t)) }).things.find((t) => t.id === "bag")!;
+    expect(shop.look.frames!.states.run).toEqual({ pics: ["😀", "https://cdn.example.com/run-2.png"], fps: 6, once: true });
+    expect(statesOf({ ...bag, look, actions: [{ name: "zap" }] })).toEqual(["idle", "run", "jump", "fall", "hurt", "zap"]);
+  });
+
+  test("M1: actions: a new one on a free key, changed, renamed (its pictures and rules follow), a ready rule, taken away with its rules", () => {
+    let g = catchGame();
+    g = withNewAction(g, "bag")!;
+    g = withNewAction(g, "bag")!;
+    const acts = () => (thingsOf(g).find((t) => t.id === "bag")!.actions as Obj[]);
+    expect(acts().map((a) => `${String(a.name)}:${String(a.key)}`)).toEqual(["shoot:X", "zap:Z"]);
+    expect(acts()[0]).toMatchObject({ button: true, cooldown: 0.3, pose: 0.3 });
+    g = withActionAt(g, "bag", 1, { move: "dash", power: 800 });
+    expect(acts()[1]).toMatchObject({ name: "zap", move: "dash", power: 800 });
+    // A rule throwing a copy ahead, and pictures for the action.
+    expect(actionHasRule(g, "bag", "shoot")).toBe(false);
+    g = withShotRule(g, "bag", "shoot", "gift");
+    expect(actionHasRule(g, "bag", "shoot")).toBe(true);
+    expect((rulesOf(g).at(-1)!.do as Obj[])[0]).toEqual({ act: "spawn", what: "gift", at: "front" });
+    g = { ...g, things: thingsOf(g).map((t) => (t.id === "bag" ? { ...t, look: withPic(framesFrom(t.look as Obj), "shoot", "😠") } : t)) };
+    // Renamed: a plain name made of it; its pictures' state and its rule go with it; a taken name is refused.
+    expect(withActionName(g, "bag", "shoot", "zap")).toBeNull();
+    g = withActionName(g, "bag", "shoot", "Throw It!")!;
+    expect(actionNames(g)).toEqual(["throw-it", "zap"]);
+    expect(obj(rulesOf(g).at(-1)!.when)).toEqual({ on: "action", who: "bag", name: "throw-it" });
+    expect(Object.keys(obj(obj(obj(thingsOf(g).find((t) => t.id === "bag")!.look).frames).states))).toEqual(["idle", "throw-it"]);
+    expect(gameStates(g)).toEqual(expect.arrayContaining(["throw-it", "zap", "hurt"]));
+    // The shop reads it all: the action, its rule (a copy made in front), its pictures.
+    const shop = read(g);
+    expect(shop.things.find((t) => t.id === "bag")!.actions.map((a) => a.name)).toEqual(["throw-it", "zap"]);
+    expect(shop.rules.at(-1)!.when).toEqual({ on: "action", who: "bag", name: "throw-it" });
+    // Taken away: its rule too.
+    const before = rulesOf(g).length;
+    g = withoutAction(g, "bag", "throw-it");
+    expect(actionNames(g)).toEqual(["zap"]);
+    expect(rulesOf(g)).toHaveLength(before - 1);
+    // A thing has at most eight.
+    let full = catchGame();
+    for (let k = 0; k < 8; k++) full = withNewAction(full, "bag")!;
+    expect(withNewAction(full, "bag")).toBeNull();
+  });
+
+  test("M1: the new rules' first values are read whole by the shop and told in words; every key has a name", () => {
+    let g = withNewAction(catchGame(), "bag")!;
+    for (const on of ["action"] as const) {
+      const edited = { ...g, rules: [{ when: newWhen(on, g), do: [newAct("pose", g), newAct("dash", g), { act: "spawn", what: "gift", at: "front" }] }] };
+      expect(read(edited).rules[0].do, on).toHaveLength(3);
+    }
+    expect(newWhen("action", g)).toEqual({ on: "action", who: "bag", name: "shoot" });
+    g = { ...g, rules: [{ when: newWhen("action", g), do: [newAct("pose", g)] }] };
+    expect(ruleText(rulesOf(g)[0])).toMatch(/bag.*shoot/);
+    expect(ruleText({ when: { on: "start" }, do: [{ act: "spawn", what: "gift", at: "front" }] })).toMatch(/gift/);
+    expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space"]));
+    expect(Object.keys(KEY_NAMES)).toHaveLength(43);
   });
 });
