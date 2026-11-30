@@ -14,7 +14,8 @@ export function cssColour(probe: HTMLElement, value: string): string {
   probe.style.color = value;
   return getComputedStyle(probe).color || "#888";
 }
-export function lookCanvas(look: GameLook, w: number, h: number, fill: string, font: string, rtl: boolean, onPicture: (c: HTMLCanvasElement) => void): HTMLCanvasElement {
+/** M5c: `back`: the colour (as the browser reads it) of a rounded box behind an emoji or words (a card), "" none. */
+export function lookCanvas(look: GameLook, w: number, h: number, fill: string, font: string, rtl: boolean, onPicture: (c: HTMLCanvasElement) => void, back = ""): HTMLCanvasElement {
   const scale = Math.min(4, Math.max(1, 256 / Math.max(w, h)));
   const c = document.createElement("canvas");
   c.width = Math.max(4, Math.round(w * scale));
@@ -24,11 +25,19 @@ export function lookCanvas(look: GameLook, w: number, h: number, fill: string, f
   if (look.kind === "circle") { x.fillStyle = fill; x.beginPath(); x.ellipse(c.width / 2, c.height / 2, c.width / 2, c.height / 2, 0, 0, Math.PI * 2); x.fill(); }
   else if (look.kind === "emoji" || look.kind === "text") {
     const text = look.kind === "emoji" ? look.emoji ?? "⭐" : look.text ?? "";
+    if (back) {
+      const r = Math.min(c.width, c.height) * 0.14;
+      x.fillStyle = back;
+      x.beginPath();
+      if (typeof x.roundRect === "function") x.roundRect(0, 0, c.width, c.height, r); else x.rect(0, 0, c.width, c.height);
+      x.fill();
+    }
     x.textAlign = "center";
     x.textBaseline = "middle";
     x.direction = rtl ? "rtl" : "ltr";
     x.fillStyle = fill;
-    let size = Math.min(c.width, c.height) * (look.kind === "emoji" ? 0.86 : 0.7);
+    // On a card, smaller: the card shows round it.
+    let size = Math.min(c.width, c.height) * (look.kind === "emoji" ? (back ? 0.62 : 0.86) : back ? 0.56 : 0.7);
     x.font = `${look.kind === "emoji" ? 400 : 700} ${size}px ${look.kind === "emoji" ? EMOJI_FONT : font}`;
     // Long words shrink to the thing's width.
     const fit = x.measureText(text).width;

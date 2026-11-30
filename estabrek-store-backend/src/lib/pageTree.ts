@@ -892,16 +892,18 @@ const GameFrames = z.object({
 }).strict();
 /** M2: a part of a picture (x, y, width, height, each 0…1 of it, inside it): a tile cut from a sheet of tiles. */
 const GameCrop = z.tuple([gnum(0, 1), gnum(0, 1), gnum(0.001, 1), gnum(0.001, 1)]).refine(([x, y, w, h]) => x + w <= 1.0001 && y + h <= 1.0001, "A part of the picture inside it");
-const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional(), crop: GameCrop.optional() }).strict()
+const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional(), crop: GameCrop.optional(), bg: color.optional() }).strict()
   .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] })
+  // M5c: a box behind an emoji or words (a card).
+  .refine((l) => !l.bg || l.kind === "emoji" || l.kind === "text", { message: "Only an emoji or words have a box behind them", path: ["bg"] })
   .refine((l) => !l.crop || l.kind === "image", { message: "Only a picture has a part of it shown", path: ["crop"] });
 /** M4: a value a variable holds or a rule compares (a number, yes/no, short words), how it compares, and a variable (the
  *  game's or a thing's: a name the game doesn't keep for itself, its kind, start, most; the game's may show with an icon). */
 const GAME_VALUE = z.union([gnum(-99999, 99999), z.boolean(), z.string().max(40).regex(/^[^<>]*$/)]);
 const GAME_OP = z.enum(["=", "!=", ">", "<", ">=", "<="]);
-const GAME_BUILT_INS = ["score", "lives", "level", "time", "hp"];
+const GAME_BUILT_INS = ["score", "lives", "level", "time", "hp", "turn", "round"];
 const GameVar = z.object({
-  name: GAME_TAG.refine((n) => !GAME_BUILT_INS.includes(n), "That name is the game's own (score, lives, level, time, hp)"),
+  name: GAME_TAG.refine((n) => !GAME_BUILT_INS.includes(n), "That name is the game's own (score, lives, level, time, hp, turn, round)"),
   kind: z.enum(["number", "text", "flag"]).optional(), start: GAME_VALUE.optional(), max: gnum(0, 99999).optional(), show: z.boolean().optional(), icon: GamePic.optional(),
 }).strict();
 const uniqueNames = (list: Array<{ name: string }>) => new Set(list.map((x) => x.name)).size === list.length;
@@ -928,12 +930,19 @@ const GameWaves = z.object({
   list: z.array(z.object({ parts: z.array(z.object({ what: GAME_ID, count: gint(1, 50).optional(), every: gnum(0.1, 30).optional(), at: GAME_SPOT.optional() }).strict()).min(1).max(4), delay: gnum(0, 120).optional() }).strict()).min(1).max(20),
   auto: z.boolean().optional(), loop: z.boolean().optional(), harder: gnum(0, 2).optional(),
 }).strict();
+/** M5c: the sides that take turns (each a tag, its name, played by the computer or not), a turn's time, its button. */
+const GameTurns = z.object({
+  sides: z.array(z.object({ tag: GAME_TAG, name: local(24).optional(), computer: z.boolean().optional() }).strict()).min(2).max(4).refine((l) => new Set(l.map((x) => x.tag)).size === l.length, "Each side once"),
+  time: gnum(0, 120).optional(), button: z.boolean().optional(),
+}).strict();
+/** M5c: a deck of cards (templates, so many of each), dealt into a hand that holds so many. */
+const GameDeck = z.object({ cards: z.array(z.object({ what: GAME_ID, count: gint(1, 20).optional() }).strict()).min(1).max(12), hand: gint(1, 9).optional() }).strict();
 /**
  * M5b: a board of pieces: lines of a kind made by swapping neighbours ("match": its pieces templates), or a picture's
  * pieces swapped or slid into place (else numbered ones); its cells, where it is, its moves and points.
  */
 const GameBoard = z.object({
-  mode: z.enum(["match", "swap", "slide"]).optional(),
+  mode: z.enum(["match", "swap", "slide", "pairs"]).optional(),
   cols: gint(2, 10).optional(), rows: gint(2, 10).optional(), cell: gint(24, 160).optional(), x: gnum(-2000, 4000).optional(), y: gnum(-2000, 4000).optional(),
   pieces: z.array(GAME_ID).max(8).optional(), picture: src.or(z.literal("")).optional(),
   min: gint(3, 5).optional(), moves: gint(0, 999).optional(), points: gint(0, 999).optional(),
@@ -968,13 +977,13 @@ const GameThing = z.object({
   control: z.enum(["none", "leftRight", "fourWay", "platform", "pointer", "drag", "sling", "car", "walk", "grid"]).optional(),
   speed: gnum(0, 2000).optional(),
   jump: gnum(0, 3000).optional(),
-  behave: z.enum(["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"]).optional(),
+  behave: z.enum(["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path", "steps"]).optional(),
   tags: z.array(GAME_TAG).max(4).optional(),
   life: gnum(0, 120).optional(),
   keepIn: z.boolean().optional(),
   // G1b: how far it sees; the way it goes round (points after its start, from it).
   sight: gnum(0, 3000).optional(),
-  path: z.object({ points: z.array(z.tuple([gnum(-8000, 8000), gnum(-8000, 8000)])).min(1).max(12), loop: z.boolean().optional(), smooth: z.boolean().optional() }).strict().optional(),
+  path: z.object({ points: z.array(z.tuple([gnum(-8000, 8000), gnum(-8000, 8000)])).min(1).max(40), loop: z.boolean().optional(), smooth: z.boolean().optional() }).strict().optional(),
   // G2: a thing's shape (M2: its outline's points in its box, -0.5…0.5, up to 32, going in and out) and material.
   shape: z.enum(["box", "circle", "poly"]).optional(),
   points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(32).optional(),
@@ -1031,7 +1040,11 @@ const GameWhen = z.discriminatedUnion("on", [
   // M5b: a step taken, every one of a kind on its marks, a line on the board, the board solved, out of moves.
   z.object({ on: z.literal("step"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("placed"), what: GAME_WHO, at: GAME_WHO }).strict(),
-  z.object({ on: z.literal("board"), ev: z.enum(["match", "solved", "out"]).optional(), what: GAME_WHO.or(z.literal("")).optional(), count: gint(3, 10).optional() }).strict(),
+  z.object({ on: z.literal("board"), ev: z.enum(["match", "solved", "out"]).optional(), what: GAME_WHO.or(z.literal("")).optional(), count: gint(2, 10).optional() }).strict(),
+  // M5c: a side's turn begins or ends; a card played; a thing that hopped lands (anywhere, or on a thing or a tile).
+  z.object({ on: z.literal("turn"), ev: z.enum(["start", "end"]).optional(), side: GAME_TAG.or(z.literal("")).optional() }).strict(),
+  z.object({ on: z.literal("card"), what: GAME_WHO.or(z.literal("")).optional() }).strict(),
+  z.object({ on: z.literal("landed"), who: GAME_WHO, at: GAME_WHO.or(z.literal("")).optional() }).strict(),
 ]);
 const GAME_SELF = z.enum(["self", "other"]);
 const GAME_VAR_OF = z.enum(["game", "self", "other"]);
@@ -1063,7 +1076,7 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("roll"), of: GAME_VAR_OF.optional(), name: GAME_TAG, lo: gint(-9999, 9999).optional(), hi: gint(-9999, 9999).optional() }).strict(),
   z.object({ act: z.literal("give"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
   z.object({ act: z.literal("take"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
-  z.object({ act: z.literal("damage"), who: GAME_SELF.optional(), amount: gint(1, 999).optional(), knock: z.boolean().optional() }).strict(),
+  z.object({ act: z.literal("damage"), who: GAME_SELF.optional(), amount: gint(1, 999).optional(), knock: z.boolean().optional(), by: GAME_TAG.optional() }).strict(),
   z.object({ act: z.literal("heal"), who: GAME_SELF.optional(), amount: gint(1, 999).optional() }).strict(),
   z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
   // M3: the player in the rule starts again from here.
@@ -1074,6 +1087,11 @@ const GameAct = z.discriminatedUnion("act", [
   // M5b: the last step taken back; the board mixed again.
   z.object({ act: z.literal("undo") }).strict(),
   z.object({ act: z.literal("shuffle") }).strict(),
+  // M5c: the next side's turn; dice into a variable; cards drawn; a thing hops along its path.
+  z.object({ act: z.literal("endturn") }).strict(),
+  z.object({ act: z.literal("dice"), of: GAME_VAR_OF.optional(), name: GAME_TAG, count: gint(1, 3).optional(), sides: gint(2, 20).optional() }).strict(),
+  z.object({ act: z.literal("draw"), n: gint(1, 9).optional() }).strict(),
+  z.object({ act: z.literal("hop"), who: GAME_WHO, steps: gint(-40, 40).optional(), by: GAME_TAG.or(z.literal("")).optional() }).strict(),
 ]);
 /** M3: a level's own settings (each left out: the game's): its name, clock, ground, music's mood, weather, its stars. */
 const GameLevel = z.object({
@@ -1124,6 +1142,8 @@ const GameSpecSchema = z.object({
   select: z.boolean().optional(),
   waves: GameWaves.optional(),
   board: GameBoard.optional(),
+  turns: GameTurns.optional(),
+  deck: GameDeck.optional(),
   lives: gint(0, 9).optional(),
   time: gint(0, 600).optional(),
   timeWins: z.boolean().optional(),
@@ -1170,7 +1190,11 @@ const GameSpecSchema = z.object({
     if (new Set(pieces).size !== pieces.length) ctx.addIssue({ code: "custom", message: "Each kind of piece once", path: ["board", "pieces"] });
     if ((b.mode ?? "match") === "match" && pieces.length < 2) ctx.addIssue({ code: "custom", message: "A board that matches needs two kinds of piece or more", path: ["board", "pieces"] });
     if ((b.mode ?? "match") === "match" && ((b.cols ?? 7) < 3 || (b.rows ?? 7) < 3)) ctx.addIssue({ code: "custom", message: "A board that matches is three cells or more each way", path: ["board"] });
+    if (b.mode === "pairs" && !pieces.length) ctx.addIssue({ code: "custom", message: "A board of pairs needs a kind of piece", path: ["board", "pieces"] });
   }
+  // M5c: a deck's cards are templates; a side is a tag the game has.
+  (g.deck?.cards ?? []).forEach((c, j) => { if (!templates.has(c.what)) ctx.addIssue({ code: "custom", message: `“${c.what}” isn't a template`, path: ["deck", "cards", j] }); });
+  (g.turns?.sides ?? []).forEach((x, j) => { if (!tags.has(x.tag)) ctx.addIssue({ code: "custom", message: `No thing has the tag “${x.tag}”`, path: ["turns", "sides", j] }); });
   // A joint holds things in the world (not templates), two different ones; a motor turns a pin or pushes a slider.
   const inWorld = new Set(g.things.filter((t) => !t.template).map((t) => t.id));
   (g.joints ?? []).forEach((j, i) => {
@@ -1191,6 +1215,17 @@ const GameSpecSchema = z.object({
     // M5b: what's placed and where; a board's rule needs a board (and what it names, the game's).
     if (r.when.on === "placed") for (const who of [r.when.what, r.when.at]) if (!known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
     if (r.when.on === "board" && !g.board) ctx.addIssue({ code: "custom", message: "The game has no board", path: ["rules", i, "when"] });
+    // M5c: turns' rules need turns (and a side of them), cards' a deck; what's landed on, and what hops, the game's.
+    const turnWhen = r.when.on === "turn" ? r.when : null;
+    if (turnWhen && (!g.turns || (turnWhen.side && !g.turns.sides.some((x) => x.tag === turnWhen.side)))) ctx.addIssue({ code: "custom", message: g.turns ? `No side “${turnWhen.side}”` : "The game takes no turns", path: ["rules", i, "when"] });
+    if (r.when.on === "card" && !g.deck) ctx.addIssue({ code: "custom", message: "The game has no deck", path: ["rules", i, "when"] });
+    if ((r.when.on === "card" || r.when.on === "landed") && "what" in r.when && r.when.what && !known(r.when.what)) ctx.addIssue({ code: "custom", message: `No thing or tag “${r.when.what}”`, path: ["rules", i, "when"] });
+    if (r.when.on === "landed" && r.when.at && !known(r.when.at)) ctx.addIssue({ code: "custom", message: `No thing or tag “${r.when.at}”`, path: ["rules", i, "when"] });
+    [...r.do, ...(r.else ?? [])].forEach((a) => {
+      if (a.act === "hop" && a.who !== "self" && a.who !== "other" && !known(a.who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${a.who}”`, path: ["rules", i] });
+      if ((a.act === "draw") && !g.deck) ctx.addIssue({ code: "custom", message: "The game has no deck", path: ["rules", i] });
+      if (a.act === "endturn" && !g.turns) ctx.addIssue({ code: "custom", message: "The game takes no turns", path: ["rules", i] });
+    });
     if (r.when.on === "board" && r.when.what && !known(r.when.what)) ctx.addIssue({ code: "custom", message: `No thing or tag “${r.when.what}”`, path: ["rules", i, "when"] });
     // M4: an "else" goes with conditions; the bag's kinds a rule names are the game's.
     if (r.else?.length && !r.if?.length) ctx.addIssue({ code: "custom", message: "“Else” needs a condition", path: ["rules", i, "else"] });
