@@ -6,6 +6,7 @@
  * look: the game's rules never meet them. Pure (no DOM, no React).
  */
 import type { GameState } from "./gameEngine";
+import { levelOf } from "./gameSpec";
 
 /** How a particle is drawn: a soft dot, a ring (a bubble), a little square (confetti, a leaf). */
 export type Shape = 0 | 1 | 2;
@@ -62,24 +63,27 @@ export function stepParticles(p: Particles, s: GameState, dt: number, few = fals
     }
     p.trailAcc.set(b.n, acc);
   }
-  /* ---- the weather across the view */
+  /* ---- the weather across the view (M3: the level's own, or the game's) */
   const W = spec.w, H = spec.h, cx = s.cx, cy = s.cy;
-  if (spec.weather === "stars") {
+  const weather = levelOf(spec, s.level).weather;
+  // Another level's weather: the stars that stay go.
+  if (weather !== "stars" && p.starsFor) { p.starsFor = ""; p.list = p.list.filter((q) => q.max < 1e6); }
+  if (weather === "stars") {
     // Stars stay: made once for a view, each twinkling.
     const key = `${W}x${H}`;
     if (p.starsFor !== key) {
       p.starsFor = key;
       for (let k = 0; k < (few ? 30 : 70); k++) add(p, { x: Math.random() * W, y: Math.random() * H * 0.8, life: 1e9, size: 2 + Math.random() * 3, color: "#ffffff", twinkle: 1 + Math.random() * 3, sway: -1 });
     }
-  } else if (spec.weather && !few) {
-    const per = { snow: 40, rain: 120, leaves: 6, bubbles: 8 }[spec.weather] * rate;
+  } else if (weather && !few) {
+    const per = { snow: 40, rain: 120, leaves: 6, bubbles: 8 }[weather] * rate;
     p.weatherAcc += per * dt;
     while (p.weatherAcc >= 1) {
       p.weatherAcc -= 1;
       const x = cx + Math.random() * (W + 100) - 50;
-      if (spec.weather === "snow") add(p, { x, y: cy - 10, vx: 0, vy: 40 + Math.random() * 40, life: H / 50 + 2, size: 3 + Math.random() * 4, color: "#ffffff", sway: 1 + Math.random() * 2 });
-      else if (spec.weather === "rain") add(p, { x, y: cy - 10, vx: -60, vy: 700 + Math.random() * 200, life: H / 650 + 0.3, size: 2.5, color: "#9ecfff" });
-      else if (spec.weather === "leaves") add(p, { x, y: cy - 10, vx: 20, vy: 50 + Math.random() * 30, life: H / 50 + 2, size: 9, color: pickOf(LEAVES), shape: 2, sway: 2 + Math.random() * 2 });
+      if (weather === "snow") add(p, { x, y: cy - 10, vx: 0, vy: 40 + Math.random() * 40, life: H / 50 + 2, size: 3 + Math.random() * 4, color: "#ffffff", sway: 1 + Math.random() * 2 });
+      else if (weather === "rain") add(p, { x, y: cy - 10, vx: -60, vy: 700 + Math.random() * 200, life: H / 650 + 0.3, size: 2.5, color: "#9ecfff" });
+      else if (weather === "leaves") add(p, { x, y: cy - 10, vx: 20, vy: 50 + Math.random() * 30, life: H / 50 + 2, size: 9, color: pickOf(LEAVES), shape: 2, sway: 2 + Math.random() * 2 });
       else add(p, { x, y: cy + H + 10, vx: 0, vy: -50 - Math.random() * 40, life: H / 50 + 2, size: 6 + Math.random() * 8, color: "#d4f1ff", shape: 1, sway: 1.5 });
     }
   }

@@ -577,6 +577,33 @@ describe("the game editor", () => {
     expect(Object.keys((last().rules as Obj[]).at(-1)!)).toEqual(["when", "do"]);
   });
 
+  test("M3: the levels: a map to pick them from, the picked level's name, music and stars, levels made of pieces; a rule for one level", () => {
+    const { last } = mount("adventure");
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "tiles")!);
+    fireEvent.click(screen.getByTestId("game-ed-select"));
+    expect(last().select).toBe(true);
+    fireEvent.click(screen.getAllByTestId("game-ed-level").find((b) => b.getAttribute("data-level") === "1")!);
+    const name = screen.getByTestId("game-ed-level-name");
+    fireEvent.change(name, { target: { value: "Caves" } });
+    fireEvent.blur(name);
+    fireEvent.change(screen.getByTestId("game-ed-level-mood"), { target: { value: "=spooky" } });
+    fireEvent.change(screen.getByTestId("game-ed-level-stars-by"), { target: { value: "time" } });
+    fireEvent.change(screen.getByTestId("game-ed-level-two"), { target: { value: "40" } });
+    fireEvent.blur(screen.getByTestId("game-ed-level-two"));
+    expect((last().levels as Obj[])[1]).toEqual({ name: { en: "Caves" }, mood: "spooky", stars: { by: "time", two: 40 } });
+    fireEvent.change(screen.getByTestId("game-ed-level-mood"), { target: { value: "" } });
+    expect((last().levels as Obj[])[1].mood).toBeUndefined();
+    fireEvent.click(screen.getByTestId("game-ed-level-rule"));
+    expect(((last().rules as Obj[]).at(-1)!.if as Obj[])[0]).toEqual({ test: "is", of: "game", name: "level", op: "=", value: 2 });
+    fireEvent.click(screen.getByTestId("game-ed-mix"));
+    expect(obj(last().tiles)).toMatchObject({ gen: "mix", piece: 8, count: 2 });
+    fireEvent.change(screen.getByTestId("game-ed-mix-count"), { target: { value: "9" } });
+    fireEvent.blur(screen.getByTestId("game-ed-mix-count"));
+    expect(obj(last().tiles).count).toBe(9);
+    fireEvent.click(screen.getByTestId("game-ed-mix"));
+    expect(obj(last().tiles).gen).toBeUndefined();
+  });
+
   test("M4: the vault tried here: the health, the gold and the bag shown, X zaps, no hitch", async () => {
     let now = 0;
     const frames: FrameRequestCallback[] = [];
