@@ -35,11 +35,14 @@
  *    its square), turned the way it faces; the keys are the game's own (letters, digits, Shift; W A S D for a second
  *    player), the rest left to the page; a touch screen gets a stick for a thing that goes four ways (a walker, a car)
  *    and a round button for each action that asks for one.
+ *  - M4: the bar shows the player's health, the game's variables that show (an icon and a value) and the bag (each
+ *    kind with how many, a button that uses it); a thing just hurt is faded while nothing can hurt it; a hurt thing
+ *    that isn't a player has a health bar over it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from "react";
 import type * as T from "three";
 import { saveWonCoupon } from "../lib/wonCoupon";
-import { NO_INPUT, STEP, coverOf, endGame, holdKey, levelCount, newGame, startGame, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
+import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, newGame, startGame, stepGame, timeLeft, type Body, type GameInput, type GameState, type Phase } from "./gameEngine";
 import { needsPhysics, physJoints, type Rapier } from "./gamePhysics";
 import { needs3d, type Rapier3 } from "./gamePhysics3d";
 import { Music, playNote, playSound } from "./gameSound";
@@ -51,7 +54,7 @@ import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -183,14 +186,17 @@ export type GameViewProps = {
   rtl: boolean;
 };
 
-type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number };
+type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number } & ReturnType<typeof hudOf>;
+const NO_EXTRA = { vars: [], bag: [], hp: null } as ReturnType<typeof hudOf>;
+/** An icon in the bar: an emoji, or a picture's address. */
+const Icon = ({ pic }: { pic: string }) => (/^(https:\/\/|\/)/.test(pic) ? <img src={pic} alt="" width={18} height={18} className="pt-gs-icon" draggable={false} /> : <>{pic}</>);
 
 export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<GameState | null>(null);
   const input = useRef<GameInput>({ ...NO_INPUT, pressed: [], taps: [] });
-  const [hud, setHud] = useState<Hud>({ phase: "ready", score: 0, lives: spec.lives, time: spec.time || null, level: 1 });
+  const [hud, setHud] = useState<Hud>({ phase: "ready", score: 0, lives: spec.lives, time: spec.time || null, level: 1, ...NO_EXTRA });
   const cover = useRef<HTMLDivElement>(null);
   const levels = levelCount(spec);
   // Real 3D physics (its own build) or the 2D one: whichever the game needs, loaded before it starts.
@@ -293,6 +299,10 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         return tx;
       };
       const meshes = new Map<number, T.Mesh>();
+      // M4: a hurt thing's health bar over it (its back and how full).
+      const bars = new Map<number, { back: T.Mesh; fill: T.Mesh }>();
+      const barBack = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.55, depthTest: false });
+      const barFills = ["#ef4444", "#f59e0b", "#22c55e"].map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c), depthTest: false }));
       // A thing's look with an effect: its own shader (a glow drawn in a bigger square round it).
       const glowColour = new THREE.Color(cssColour(probe, colours.accent ?? "#f59e0b"));
       const materialOf = (b: Body, map: T.Texture): T.Material => {
@@ -495,12 +505,25 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
           // Flashed a moment ago: bigger and brighter, fading back.
           const lit = Math.max(0, 1 - (s.t - b.flash) / 0.25);
           if (lit) { sx *= 1 + 0.15 * lit; sy *= 1 + 0.15 * lit; }
-          if (!b.thing.fx) (m.material as T.MeshBasicMaterial).color.setScalar(1 + 0.9 * lit);
+          if (!b.thing.fx) {
+            (m.material as T.MeshBasicMaterial).color.setScalar(1 + 0.9 * lit);
+            // Just hurt: faded while nothing can hurt it.
+            (m.material as T.MeshBasicMaterial).opacity = isSafe(s, b) ? 0.45 : 1;
+          }
           m.position.set(b.x, y, i * 0.001);
           m.scale.set(sx, sy, 1);
           m.rotation.z = b.rot;
+          const share = hpShare(b);
+          let bar = bars.get(b.n);
+          if (share === null) { if (bar) { scene.remove(bar.back, bar.fill); bars.delete(b.n); } return; }
+          if (!bar) { bar = { back: new THREE.Mesh(square, barBack), fill: new THREE.Mesh(square, barFills[2]) }; bar.back.renderOrder = bar.fill.renderOrder = 14; scene.add(bar.back, bar.fill); bars.set(b.n, bar); }
+          const bw = Math.max(28, Math.min(120, b.w)), by = b.y - b.h / 2 - 9;
+          bar.back.position.set(b.x, by, 0.9); bar.back.scale.set(bw + 2, 7, 1);
+          bar.fill.material = barFills[share > 0.5 ? 2 : share > 0.25 ? 1 : 0];
+          bar.fill.position.set(b.x - bw / 2 + (bw * share) / 2, by, 0.95); bar.fill.scale.set(Math.max(0.01, bw * share), 5, 1);
         });
         for (const [n, m] of meshes) if (!alive.has(n)) { scene.remove(m); (m.material as T.Material).dispose(); if (m.geometry !== square) m.geometry.dispose(); meshes.delete(n); }
+        for (const [n, bar] of bars) if (!alive.has(n)) { scene.remove(bar.back, bar.fill); bars.delete(n); }
         for (const e of s.effects.splice(0)) {
           if (e.kind === "sound") { if (soundRef.current) playSound(e.sound, e.x, s.cx, spec.w); }
           else if (e.kind === "note") { if (soundRef.current) playNote(e.instrument, e.freq, e.x, s.cx, spec.w); }
@@ -565,6 +588,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
             stepGame(s, input.current);
             input.current.pressed = [];
             input.current.taps = [];
+            input.current.uses = [];
             acc -= STEP;
             n++;
           }
@@ -591,7 +615,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         // The cover between levels, set straight on its element (each frame, no React).
         const c = coverOf(s), css = coverCss(coverKind, c.k, c.closing, ink);
         if (css !== covered && cover.current) { covered = css; cover.current.style.cssText = css; }
-        const next: Hud = { phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), level: s.level + 1 };
+        const next: Hud = { phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), level: s.level + 1, ...hudOf(s) };
         const key = JSON.stringify(next);
         if (key !== shown) { shown = key; setHud(next); }
       };
@@ -605,6 +629,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         for (const m of meshes.values()) (m.material as T.Material).dispose();
         for (const t of textures.values()) t.dispose();
         for (const t of frames.values()) t.dispose();
+        barBack.dispose();
+        for (const m of barFills) m.dispose();
         for (const t of sheets.values()) t.dispose();
         for (const t of tileTextures) t?.dispose();
         alertTx?.dispose();
@@ -671,7 +697,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     const s = game.current!;
     startGame(s);
     setSaved(false);
-    setHud({ phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), level: s.level + 1 });
+    setHud({ phase: s.phase, score: s.score, lives: s.lives, time: timeLeft(s), level: s.level + 1, ...hudOf(s) });
     if (soundRef.current) playSound("click");
     host.current?.focus({ preventScroll: true });
   }, [physReady]);
@@ -741,6 +767,23 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         <div className="pt-gs-hud" aria-live="polite">
           <span data-pt-game-hud="score">{words.score}: <b>{hud.score}</b></span>
           {spec.lives ? <span data-pt-game-hud="lives" aria-label={`${words.lives}: ${hud.lives}`}>{"❤".repeat(Math.max(0, hud.lives)) || "—"}</span> : null}
+          {hud.hp ? (
+            <span data-pt-game-hud="hp" role="meter" aria-label={words.health} aria-valuemin={0} aria-valuemax={hud.hp[1]} aria-valuenow={hud.hp[0]}>
+              <span className="pt-gs-hp"><i style={{ width: `${(hud.hp[0] / hud.hp[1]) * 100}%` }} /></span>
+            </span>
+          ) : null}
+          {hud.vars.map((v) => <span key={v.name} data-pt-game-var={v.name}>{v.icon ? <Icon pic={v.icon} /> : `${v.name}:`} <b>{v.text}</b></span>)}
+          {hud.bag.length ? (
+            <span className="pt-gs-bag" data-pt-game-hud="bag" aria-label={words.bag}>
+              {hud.bag.map((it) => (it.use ? (
+                <button key={it.name} type="button" data-pt-game-item={it.name} aria-label={`${words.use}: ${it.name} (${it.n})`} onClick={() => { const i = input.current; i.uses = [...(i.uses ?? []), it.name]; }}>
+                  <Icon pic={it.icon} />{it.n > 1 ? <small>×{it.n}</small> : null}
+                </button>
+              ) : (
+                <span key={it.name} data-pt-game-item={it.name} aria-label={`${it.name} (${it.n})`}><Icon pic={it.icon} />{it.n > 1 ? <small>×{it.n}</small> : null}</span>
+              )))}
+            </span>
+          ) : null}
           {hud.time !== null ? <span data-pt-game-hud="time">{words.time}: <b>{hud.time}</b></span> : null}
           {levels > 1 ? <span data-pt-game-hud="level">{words.level} <b>{hud.level}</b>/{levels}</span> : null}
           <button type="button" className="pt-gs-sound" onClick={() => setSound((x) => !x)} aria-pressed={sound} aria-label={words.sound}>{sound ? "🔊" : "🔇"}</button>

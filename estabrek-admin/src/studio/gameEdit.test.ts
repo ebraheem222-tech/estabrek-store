@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { gameOf } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { READY_GAMES } from "../../../estabrek-storefront/src/pageTree/gameReady";
 import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf, withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction } from "./gameEdit";
+import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, withItemName, withNewItem, withPickupRule, withVarName, withoutItem } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -247,5 +248,93 @@ describe("editing a game", () => {
     expect(ruleText({ when: { on: "start" }, do: [{ act: "spawn", what: "gift", at: "front" }] })).toMatch(/gift/);
     expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space"]));
     expect(Object.keys(KEY_NAMES)).toHaveLength(43);
+  });
+
+  test("M4: variables: new ones with names of their own; renamed with the rules that name them (the game's, and a thing's by its first or second); read whole by the shop", () => {
+    const g0 = catchGame();
+    const gold = newVar([], g0, true)!;
+    expect(gold).toEqual({ name: "gold", kind: "number", start: 0, show: true, icon: "💰" });
+    let g: Obj = { ...g0, vars: [gold, { name: "open", kind: "flag", start: false }], things: thingsOf(g0).map((t) => (t.id === "bag" ? { ...t, hp: 3, vars: [{ name: "ammo", kind: "number", start: 5 }] } : t)) };
+    expect(newVar(gameVarsOf(g), g, true)!.name).toBe("energy");
+    expect(newVar([], g, false)).toEqual({ name: "energy", kind: "number", start: 0 });
+    g = { ...g, rules: [...rulesOf(g), {
+      when: { on: "var", name: "gold", op: ">=", value: 3 },
+      if: [{ test: "is", name: "gold", op: ">", value: 1 }, { test: "is", of: "self", name: "ammo", op: ">", value: 0 }],
+      do: [{ act: "add", name: "gold", by: 1 }, { act: "add", of: "self", name: "ammo", by: -1 }],
+      else: [{ act: "set", name: "gold", value: 0 }],
+    }] };
+    const renamed = withVarName(g, "game", "gold", "Coins!")!;
+    expect(gameVarsOf(renamed).map((v) => v.name)).toEqual(["coins", "open"]);
+    const r = rulesOf(renamed).at(-1)!;
+    expect(obj(r.when).name).toBe("coins");
+    expect((r.if as Obj[]).map((c) => c.name)).toEqual(["coins", "ammo"]);
+    expect((r.do as Obj[]).map((a) => a.name)).toEqual(["coins", "ammo"]);
+    expect((r.else as Obj[])[0].name).toBe("coins");
+    for (const bad of ["score", "open", "!!"]) expect(withVarName(g, "game", "gold", bad), bad).toBeNull();
+    // A thing's: only what its rules read or set on the first or second.
+    const arrows = withVarName(g, "bag", "ammo", "arrows")!;
+    expect((thingsOf(arrows).find((t) => t.id === "bag")!.vars as Obj[])[0].name).toBe("arrows");
+    expect((rulesOf(arrows).at(-1)!.do as Obj[]).map((a) => a.name)).toEqual(["gold", "arrows"]);
+    expect((rulesOf(arrows).at(-1)!.if as Obj[]).map((c) => c.name)).toEqual(["gold", "arrows"]);
+    const spec = read(renamed);
+    expect(spec.vars.map((v) => v.name)).toEqual(["coins", "open"]);
+    expect(spec.things.find((t) => t.id === "bag")!.hp).toBe(3);
+    expect(spec.rules.at(-1)!.else).toEqual([{ act: "set", of: "game", name: "coins", value: 0 }]);
+    expect(valueNames(g, "game")).toEqual(["gold", "open", "score", "lives", "level", "time"]);
+    expect(valueNames(g, "self")).toEqual(["hp", "ammo"]);
+    expect([varKind(g, "game", "open"), varKind(g, "self", "ammo"), varKind(g, "game", "score")]).toEqual(["flag", "number", "number"]);
+  });
+
+  test("M4: the bag: kinds with names of their own, renamed and taken away with their rules; a ready rule to pick one up", () => {
+    let g = withNewItem(catchGame())!;
+    expect(itemsOf(g)).toEqual([{ name: "key", icon: "🗝️", max: 9 }]);
+    g = withNewItem(g)!;
+    expect(itemsOf(g).map((i) => i.name)).toEqual(["key", "potion"]);
+    // Nothing tagged #key yet: no rule to pick one up.
+    expect(withPickupRule(g, "key")).toBeNull();
+    g = { ...g, things: [...thingsOf(g), { id: "k1", look: { kind: "emoji", emoji: "🗝️" }, x: 100, y: 100, w: 30, h: 30, tags: ["key"] }] };
+    g = withPickupRule(g, "key")!;
+    expect(rulesOf(g).at(-1)).toEqual({ when: { on: "hit", a: "bag", b: "#key" }, do: [{ act: "give", item: "key", n: 1 }, { act: "destroy", who: "other" }, { act: "sound", kind: "coin" }] });
+    expect(withPickupRule(g, "key")).toBeNull();
+    g = { ...g, rules: [...rulesOf(g),
+      { when: { on: "use", item: "potion" }, do: [{ act: "heal", who: "self", amount: 1 }] },
+      { when: { on: "hit", a: "bag", b: "#key" }, if: [{ test: "is", of: "bag", name: "potion", op: ">=", value: 1 }], do: [{ act: "take", item: "potion", n: 1 }, { act: "score", add: 1 }], else: [{ act: "give", item: "potion", n: 1 }] },
+    ] };
+    const renamed = withItemName(g, "potion", "Elixir")!;
+    expect(itemsOf(renamed).map((i) => i.name)).toEqual(["key", "elixir"]);
+    expect(obj(rulesOf(renamed).at(-2)!.when).item).toBe("elixir");
+    expect((rulesOf(renamed).at(-1)!.if as Obj[])[0].name).toBe("elixir");
+    expect((rulesOf(renamed).at(-1)!.do as Obj[])[0].item).toBe("elixir");
+    expect((rulesOf(renamed).at(-1)!.else as Obj[])[0].item).toBe("elixir");
+    expect(withItemName(g, "potion", "key")).toBeNull();
+    expect(read(renamed).items.map((i) => i.name)).toEqual(["key", "elixir"]);
+    // Taken away: the rule for using it goes, the other keeps what's left (no condition: no other list).
+    const gone = withoutItem(renamed, "elixir");
+    expect(itemsOf(gone).map((i) => i.name)).toEqual(["key"]);
+    expect(rulesOf(gone).some((x) => obj(x.when).on === "use")).toBe(false);
+    expect(rulesOf(gone).at(-1)).toEqual({ when: { on: "hit", a: "bag", b: "#key" }, do: [{ act: "score", add: 1 }] });
+  });
+
+  test("M4: conditions and the new rules' first values are read whole by the shop and told in words", () => {
+    const g = withNewItem({ ...catchGame(), vars: [{ name: "gold", kind: "number", start: 0, show: true, icon: "💰" }] })!;
+    for (const on of ["var", "use", "hurt", "down"] as const) {
+      const edited = { ...g, rules: [{ when: newWhen(on, g), if: [newCond("is", g), newCond("chance", g), newCond("above", g)], do: (["set", "add", "roll", "give", "take", "damage", "heal", "wait"] as const).map((a) => newAct(a, g)), else: [newAct("give", g)] }] };
+      const r = read(edited).rules[0];
+      expect(r.when.on, on).toBe(on);
+      expect(r.if, on).toHaveLength(3);
+      expect(r.do, on).toHaveLength(8);
+      expect(r.else, on).toHaveLength(1);
+    }
+    expect(newWhen("var", g)).toEqual({ on: "var", of: "game", name: "gold", op: ">=", value: 10 });
+    expect(newCond("is", g)).toEqual({ test: "is", of: "bag", name: "key", op: ">=", value: 1 });
+    expect([actPossible("give", catchGame()), actPossible("give", g), actPossible("wait", catchGame())]).toEqual([false, true, true]);
+    const text = ruleText({
+      when: { on: "hit", a: "bag", b: "#door" }, if: [{ test: "is", of: "bag", name: "key", op: ">=", value: 1 }, { test: "chance", percent: 30 }],
+      do: [{ act: "take", item: "key", n: 1 }, { act: "wait", seconds: 2 }, { act: "add", name: "gold", by: 5 }], else: [{ act: "damage", who: "self", amount: 2 }],
+    });
+    expect(text).toContain(condText({ test: "is", of: "bag", name: "key", op: ">=", value: 1 }));
+    expect(text).toMatch(/key.*≥ 1.*30.*gold \+5/);
+    expect(text).toContain(say("؛ وإلا ← |; else → |; אחרת ← "));
+    expect(ruleText({ when: { on: "var", name: "lives", op: "<", value: 2 }, do: [{ act: "set", of: "self", name: "hp", value: 3 }] })).toMatch(/< 2.*= 3/);
   });
 });

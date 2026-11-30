@@ -5,8 +5,10 @@
  * first values, and a rule told in a sentence. The names in Arabic, English and Hebrew. No React.
  * M1: pictures for each state (a look's states and their pictures), a thing's actions (a new one on a free key, one
  * renamed or taken away with its rules, a ready rule that throws a copy ahead), the new rules' names and sentences.
+ * M4: the game's variables and a thing's (a new one, one renamed with the rules that name it), the bag's kinds, a
+ * rule's conditions and its other list, the new rules' first values and sentences.
  */
-import { GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
+import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
 
 export type Obj = Record<string, unknown>;
@@ -33,6 +35,10 @@ export const WHEN_NAMES = {
   press: "لما ينكبس زر وشي بيلمس شي|When a key is pressed as one thing touches another|כשנלחץ מקש בזמן שדבר נוגע בדבר",
   tip: "لما شي يوقع على جنبه (فيزياء 3D)|When a thing tips over (3D physics)|כשדבר נופל על הצד (פיזיקה תלת־ממדית)",
   action: "لما شي يعمل فعل من أفعاله|When a thing does one of its actions|כשדבר עושה אחת מהפעולות שלו",
+  var: "لما متغيّر يصير…|When a variable comes to…|כשמשתנה מגיע ל…",
+  use: "لما ينستعمل شي من الشنطة|When a thing in the bag is used|כשמשתמשים בדבר מהתיק",
+  hurt: "لما شي ينصاب|When a thing is hurt|כשדבר נפגע",
+  down: "لما تخلص صحّة شي|When a thing's health runs out|כשהבריאות של דבר נגמרת",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -56,9 +62,34 @@ export const ACT_NAMES = {
   flash: "خلّيه يلمع|Light it up|הדליקו אותו",
   pose: "ورجّي صور حالة شوي|Show a state's pictures a while|הציגו תמונות של מצב לרגע",
   dash: "اندفاع لقدّام|A dash ahead|זינוק קדימה",
+  set: "حط قيمة لمتغيّر|Set a variable|קבעו משתנה",
+  add: "زيد على متغيّر (أو نقّص)|Add to a variable (or take away)|הוסיפו למשתנה (או הורידו)",
+  roll: "رقم عشوائي (نرد)|A number at random (a die)|מספר אקראי (קובייה)",
+  give: "حط بالشنطة|Put in the bag|הכניסו לתיק",
+  take: "شيل من الشنطة|Take out of the bag|הוציאו מהתיק",
+  damage: "ضرر (بينقّص الصحّة)|Damage (takes health)|נזק (מוריד בריאות)",
+  heal: "رجّع صحّة|Give health back|החזירו בריאות",
+  wait: "استنّى شوي، بعدين كمّل|Wait a while, then go on|חכו רגע, ואז המשיכו",
 } as const;
+/** M4: how a condition compares, a variable's kinds, where a value is, what a condition tests, a thing's end. */
+export const OP_NAMES = { "=": "=|=|=", "!=": "≠|≠|≠", ">": ">|>|>", "<": "<|<|<", ">=": "≥|≥|≥", "<=": "≤|≤|≤" } as const;
+export const VAR_KIND_NAMES = { number: "رقم|A number|מספר", text: "كلام|Words|מילים", flag: "نعم أو لا|Yes or no|כן או לא" } as const;
+export const VAR_OF_NAMES = { game: "اللعبة|The game|המשחק", self: "الأول|The first|הראשון", other: "التاني|The second|השני", bag: "الشنطة (كم معك)|The bag (how many)|התיק (כמה יש)" } as const;
+export const COND_NAMES = { is: "قيمة|A value|ערך", chance: "بالصدفة|By chance|במקרה", above: "الأول نازل فوق التاني (دعسة)|The first lands on the second (a stomp)|הראשון נוחת על השני (דריכה)" } as const;
+export const HP_OUT_NAMES = {
+  auto: "تلقائي: اللاعب بيخسر روح، والباقي بينشال|Automatic: a player loses a life, the rest go|אוטומטי: שחקן מאבד חיים, השאר נעלמים",
+  destroy: "بينشال|It goes|הוא נעלם",
+  life: "بيخسر روح وبيرجع لمكانه بصحّة كاملة|Loses a life, starts again whole|מאבד חיים ומתחיל שוב שלם",
+  lose: "بتنخسر اللعبة|The game is lost|המשחק אבוד",
+  none: "ولا إشي (القواعد بتقرّر)|Nothing (the rules decide)|כלום (הכללים מחליטים)",
+} as const;
+/** The game's own values a condition can read, and a thing's health. */
+export const BUILT_IN_NAMES = { score: "النقاط|the score|הניקוד", lives: "الأرواح|the lives|החיים", level: "رقم المرحلة|the level|השלב", time: "الثواني بالمرحلة|seconds into the level|שניות בשלב", hp: "الصحّة|health|בריאות" } as const;
+/** First names and icons for a new variable and a new kind of thing for the bag (plain English words, their meaning in words). */
+export const VAR_PRESETS: Array<[string, string, string]> = [["gold", "💰", "دهب|Gold|זהב"], ["energy", "⚡", "طاقة|Energy|אנרגיה"], ["ammo", "🎯", "ذخيرة|Ammo|תחמושת"], ["stars", "⭐", "نجوم|Stars|כוכבים"], ["gems", "💎", "جواهر|Gems|אבני חן"], ["open", "🚪", "مفتوح|Open|פתוח"]];
+export const ITEM_PRESETS: Array<[string, string, string]> = [["key", "🗝️", "مفتاح|Key|מפתח"], ["potion", "🧪", "دوا|Potion|שיקוי"], ["gem", "💎", "جوهرة|Gem|אבן חן"], ["bomb", "💣", "قنبلة|Bomb|פצצה"], ["apple", "🍎", "تفّاحة|Apple|תפוח"], ["shield", "🛡️", "درع|Shield|מגן"], ["map", "🗺️", "خريطة|Map|מפה"], ["coin", "💰", "عملة|Coin|מטבע"]];
 /** M1: the states a body is in by itself, for its pictures. */
-export const STATE_NAMES = { idle: "واقف|Still|עומד", run: "ماشي|Moving|זז", jump: "طالع|Going up|עולה", fall: "نازل|Coming down|יורד", hurt: "مصاب (لما يخسر روح)|Hurt (a life lost)|נפגע (כשמאבד חיים)" } as const;
+export const STATE_NAMES = { idle: "واقف|Still|עומד", run: "ماشي|Moving|זז", jump: "طالع|Going up|עולה", fall: "نازل|Coming down|יורד", hurt: "مصاب (ضرر أو روح راحت)|Hurt (damage or a life lost)|נפגע (נזק או חיים שאבדו)" } as const;
 /** What an action does by itself. */
 export const MOVE_NAMES = { "": "ولا إشي (بس قواعده)|Nothing (only its rules)|כלום (רק הכללים שלו)", jump: "نطّة|A jump|קפיצה", dash: "اندفاع لقدّام|A dash ahead|זינוק קדימה" } as const;
 /** Names an action can take, with what they mean (the name itself is a plain English word). */
@@ -204,6 +235,9 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
       const t = thingsOf(game).find((x) => list(x.actions).length);
       return { on, who: String(t?.id ?? who), name: String(list(t?.actions)[0]?.name ?? "action") };
     }
+    case "var": return { on, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 10 };
+    case "use": return { on, item: String(itemsOf(game)[0]?.name ?? "item") };
+    case "hurt": case "down": return { on, who: thingsOf(game).find((t) => Number(t.hp) > 0) ? String(thingsOf(game).find((t) => Number(t.hp) > 0)!.id) : who };
     default: return { on: "start" };
   }
 }
@@ -223,12 +257,36 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
     case "note": return { act, instrument: "bell", scale: "pentatonic", step: -1 };
     case "pose": return { act, who: "self", state: "hurt", time: 0.5 };
     case "dash": return { act, who: "self", power: 0 };
+    case "set": { const v = gameVarsOf(game)[0]; return { act, of: "game", name: String(v?.name ?? "score"), value: v?.kind === "flag" ? true : v?.kind === "text" ? "" : 1 }; }
+    case "add": return { act, of: "game", name: String(gameVarsOf(game).find((v) => (v.kind ?? "number") === "number")?.name ?? "score"), by: 1 };
+    case "roll": return { act, of: "game", name: String(gameVarsOf(game).find((v) => (v.kind ?? "number") === "number")?.name ?? "die"), lo: 1, hi: 6 };
+    case "give": case "take": return { act, item: String(itemsOf(game)[0]?.name ?? "item"), n: 1 };
+    case "damage": return { act, who: "other", amount: 1, knock: true };
+    case "heal": return { act, who: "self", amount: 1 };
+    case "wait": return { act, seconds: 1 };
     default: return { act };
   }
 }
-/** Can this action be in the game: a copy needs a template to copy. */
-export const actPossible = (act: string, game: Obj) => act !== "spawn" || templatesOf(game).length > 0;
+/** Can this action be in the game: a copy needs a template to copy, the bag a kind of thing to hold. */
+export const actPossible = (act: string, game: Obj) => (act === "spawn" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : true);
 
+/** A value in words: yes/no, words in quotes, a number. */
+const valueWord = (v: unknown) => (v === true ? say("نعم|yes|כן") : v === false ? say("لا|no|לא") : typeof v === "string" ? `«${v}»` : String(v ?? ""));
+/** Where a value is, in words: the game's own (score, lives…), a variable, a thing's, the bag's count. */
+export function refWord(of: unknown, name: unknown): string {
+  const nm = String(name ?? "");
+  const own = nm in BUILT_IN_NAMES ? say(BUILT_IN_NAMES[nm as keyof typeof BUILT_IN_NAMES]) : nm;
+  if (of === "bag") return say(`${nm} بالشنطة|${nm} in the bag|${nm} בתיק`);
+  if (of === "self") return say(`${own} الأول|the first's ${own}|${own} של הראשון`);
+  if (of === "other") return say(`${own} التاني|the second's ${own}|${own} של השני`);
+  return own;
+}
+/** A condition in words. */
+export function condText(c: Obj): string {
+  if (c.test === "chance") return say(`بالصدفة ${String(c.percent ?? 50)}٪|${String(c.percent ?? 50)}% chance|סיכוי ${String(c.percent ?? 50)}%`);
+  if (c.test === "above") return say("الأول نازل فوق التاني|the first lands on the second|הראשון נוחת על השני");
+  return `${refWord(c.of, c.name)} ${say(OP_NAMES[String(c.op ?? "=") as keyof typeof OP_NAMES] ?? "=|=|=")} ${valueWord(c.value)}`;
+}
 /** A rule in a sentence: "When bag meets #good → burst, remove the second, +1 point". */
 export function ruleText(rule: Obj): string {
   const w = obj(rule.when);
@@ -250,11 +308,15 @@ export function ruleText(rule: Obj): string {
       case "tip": return say(`لما يوقع ${n(w.who)}|When ${n(w.who)} tips over|כש־${n(w.who)} נופל`);
       case "break": return say(`لما ينكسر مفصل ${n(w.who)}|When ${n(w.who)}'s joint breaks|כשמפרק של ${n(w.who)} נשבר`);
       case "action": return say(`لما ${n(w.who)} يعمل «${n(w.name)}»|When ${n(w.who)} does «${n(w.name)}»|כש־${n(w.who)} עושה «${n(w.name)}»`);
+      case "var": return say(`لما يصير ${condText({ ...w, test: "is" })}|When ${condText({ ...w, test: "is" })}|כאשר ${condText({ ...w, test: "is" })}`);
+      case "use": return say(`لما ينستعمل ${n(w.item)}|When ${n(w.item)} is used|כשמשתמשים ב־${n(w.item)}`);
+      case "hurt": return say(`لما ${n(w.who)} ينصاب|When ${n(w.who)} is hurt|כש־${n(w.who)} נפגע`);
+      case "down": return say(`لما تخلص صحّة ${n(w.who)}|When ${n(w.who)}'s health runs out|כשהבריאות של ${n(w.who)} נגמרת`);
       case "level": return Number(w.at) ? say(`لما تبلّش المرحلة ${n(w.at)}|When level ${n(w.at)} begins|כששלב ${n(w.at)} מתחיל`) : say("لما تبلّش أي مرحلة|When any level begins|כשכל שלב מתחיל");
       default: return say(WHEN_NAMES.start);
     }
   })();
-  const acts = list(rule.do).map((a) => {
+  const actText = (a: Obj) => {
     switch (a.act) {
       case "destroy": return say(`امحي ${a.who === "self" ? "الأول" : a.who === "both" ? "التنين" : "التاني"}|remove ${a.who === "self" ? "the first" : a.who === "both" ? "both" : "the second"}|הסירו ${a.who === "self" ? "את הראשון" : a.who === "both" ? "את שניהם" : "את השני"}`);
       case "score": return `${Number(a.add) >= 0 ? "+" : ""}${n(a.add)} ${say("نقاط|points|נקודות")}`;
@@ -264,10 +326,23 @@ export function ruleText(rule: Obj): string {
       case "note": return `${say("نغمة|a note|צליל")} ${say(INSTRUMENT_NAMES[a.instrument as keyof typeof INSTRUMENT_NAMES] ?? n(a.instrument))}`;
       case "pose": return say(`صور «${stateWord(n(a.state))}»|«${stateWord(n(a.state))}» pictures|תמונות «${stateWord(n(a.state))}»`);
       case "spawn": if (a.at === "front") return say(`نسخة من ${n(a.what)} لقدّام|a copy of ${n(a.what)} ahead|עותק של ${n(a.what)} קדימה`); return say(`نسخة من ${n(a.what)}|a copy of ${n(a.what)}|עותק של ${n(a.what)}`);
+      case "set": return `${refWord(a.of, a.name)} = ${valueWord(a.value)}`;
+      case "add": return `${refWord(a.of, a.name)} ${Number(a.by) >= 0 ? "+" : ""}${n(a.by)}`;
+      case "roll": return say(`${refWord(a.of, a.name)} = عشوائي ${n(a.lo)}–${n(a.hi)}|${refWord(a.of, a.name)} = random ${n(a.lo)}–${n(a.hi)}|${refWord(a.of, a.name)} = אקראי ${n(a.lo)}–${n(a.hi)}`);
+      case "give": return say(`+${n(a.n)} ${n(a.item)} بالشنطة|+${n(a.n)} ${n(a.item)} in the bag|+${n(a.n)} ${n(a.item)} לתיק`);
+      case "take": return say(`−${n(a.n)} ${n(a.item)} من الشنطة|−${n(a.n)} ${n(a.item)} from the bag|−${n(a.n)} ${n(a.item)} מהתיק`);
+      case "damage": return say(`ضرر ${n(a.amount)} عـ${a.who === "self" ? "الأول" : "التاني"}|${n(a.amount)} damage to ${a.who === "self" ? "the first" : "the second"}|נזק ${n(a.amount)} ל${a.who === "self" ? "ראשון" : "שני"}`);
+      case "heal": return say(`+${n(a.amount)} صحّة|+${n(a.amount)} health|+${n(a.amount)} בריאות`);
+      case "wait": return say(`استنّى ${n(a.seconds)} ث|wait ${n(a.seconds)} s|חכו ${n(a.seconds)} שנ׳`);
       default: return say(ACT_NAMES[a.act as keyof typeof ACT_NAMES] ?? n(a.act));
     }
-  });
-  return `${when} ${say("←|→|←")} ${acts.join(say("، |, |, "))}`;
+  };
+  const acts = list(rule.do).map(actText);
+  // M4: its conditions, and what it does else.
+  const conds = list(rule.if);
+  const otherwise = conds.length ? list(rule.else).map(actText) : [];
+  const ifs = conds.length ? ` ${say("إذا|if|אם")} ${conds.map(condText).join(say(" و | and | וגם "))}` : "";
+  return `${when}${ifs} ${say("←|→|←")} ${acts.join(say("، |, |, "))}${otherwise.length ? `${say("؛ وإلا ← |; else → |; אחרת ← ")}${otherwise.join(say("، |, |, "))}` : ""}`;
 }
 
 /* ---------------------------------------------------------------- G1: the tile map, the world's size */
@@ -445,3 +520,111 @@ export function withShotRule(game: Obj, id: string, name: string, what: string):
 }
 /** Every action name of the game (what a rule's "does an action" can pick). */
 export const actionNames = (game: Obj) => [...new Set(thingsOf(game).flatMap((t) => list(t.actions).map((a) => String(a.name ?? "")).filter(Boolean)))];
+
+/* ---------------------------------------------------------------- M4: variables, the bag, conditions */
+
+export const gameVarsOf = (game: Obj) => list(game.vars);
+export const itemsOf = (game: Obj) => list(game.items);
+const RESERVED = new Set<string>(BUILT_INS);
+/** A plain name made from what was typed ("Gold coins" → "gold-coins"), or "" if nothing's left. */
+export const plainName = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "").slice(0, 16);
+/** The names a value can be read from or set: the game's own and its variables; a thing's health and every thing's
+ *  variables; the bag's kinds. */
+export function valueNames(game: Obj, of: string): string[] {
+  if (of === "bag") return itemsOf(game).map((i) => String(i.name ?? "")).filter(Boolean);
+  if (of === "self" || of === "other") return [...new Set(["hp", ...thingsOf(game).flatMap((t) => list(t.vars).map((v) => String(v.name ?? ""))).filter(Boolean)])];
+  return [...new Set([...gameVarsOf(game).map((v) => String(v.name ?? "")).filter(Boolean), "score", "lives", "level", "time"])];
+}
+/** A variable's kind where it's declared (the game's, or a thing's), else a number. */
+export function varKind(game: Obj, of: string, name: string): string {
+  if (of === "bag" || RESERVED.has(name)) return "number";
+  const pool = of === "game" ? gameVarsOf(game) : thingsOf(game).flatMap((t) => list(t.vars));
+  return String(pool.find((v) => v.name === name)?.kind ?? "number");
+}
+/** A new variable in a list (the game's, or a thing's): a name of its own from the presets, a number from 0. */
+export function newVar(vars: Obj[], game: Obj, shown: boolean): Obj | null {
+  if (vars.length >= (shown ? GAME_LIMITS.vars : GAME_LIMITS.thingVars)) return null;
+  const taken = new Set([...gameVarsOf(game), ...thingsOf(game).flatMap((t) => list(t.vars))].map((v) => String(v.name)));
+  const preset = VAR_PRESETS.find(([n]) => !taken.has(n));
+  const name = preset?.[0] ?? (() => { for (let k = 2; ; k++) if (!taken.has(`var-${k}`)) return `var-${k}`; })();
+  return { name, kind: "number", start: 0, ...(shown ? { show: true, icon: preset?.[1] ?? "🔢" } : {}) };
+}
+/** The game with a variable renamed, and every rule that names it (the game's: of "game"; a thing's: of "self" or
+ *  "other") following (null: not a plain name, a name the game keeps, or one taken). */
+export function withVarName(game: Obj, owner: "game" | string, from: string, to: string): Obj | null {
+  const name = plainName(to);
+  if (!name || name === from || RESERVED.has(name)) return null;
+  const isGame = owner === "game";
+  const pool = isGame ? gameVarsOf(game) : list(thingsOf(game).find((t) => t.id === owner)?.vars);
+  if (pool.some((v) => v.name === name)) return null;
+  const rename = (v: Obj[]) => v.map((x) => (x.name === from ? { ...x, name } : x));
+  const ours = (of: unknown) => (isGame ? (of ?? "game") === "game" : of === "self" || of === "other");
+  const fix = (x: Obj) => ((x.act === "set" || x.act === "add" || x.act === "roll" || x.test === "is") && x.name === from && ours(x.of) ? { ...x, name } : x);
+  const rules = rulesOf(game).map((r) => {
+    const w = obj(r.when);
+    return {
+      ...r,
+      ...(isGame && w.on === "var" && (w.of ?? "game") === "game" && w.name === from ? { when: { ...w, name } } : {}),
+      do: list(r.do).map(fix),
+      ...(Array.isArray(r.if) ? { if: list(r.if).map(fix) } : {}),
+      ...(Array.isArray(r.else) ? { else: list(r.else).map(fix) } : {}),
+    };
+  });
+  return isGame
+    ? { ...game, vars: rename(gameVarsOf(game)), rules }
+    : { ...game, things: thingsOf(game).map((t) => (t.id === owner ? { ...t, vars: rename(list(t.vars)) } : t)), rules };
+}
+/** A new kind of thing for the bag (null: it holds as many kinds as it may). */
+export function withNewItem(game: Obj): Obj | null {
+  if (itemsOf(game).length >= GAME_LIMITS.items) return null;
+  const taken = new Set(itemsOf(game).map((i) => String(i.name)));
+  const preset = ITEM_PRESETS.find(([n]) => !taken.has(n));
+  const name = preset?.[0] ?? (() => { for (let k = 2; ; k++) if (!taken.has(`item-${k}`)) return `item-${k}`; })();
+  return { ...game, items: [...itemsOf(game), { name, icon: preset?.[1] ?? "📦", max: 9 }] };
+}
+/** A kind of the bag renamed: its rules (used, put in, taken out, how many) follow (null: not a plain name, or taken). */
+export function withItemName(game: Obj, from: string, to: string): Obj | null {
+  const name = plainName(to);
+  if (!name || name === from || itemsOf(game).some((i) => i.name === name)) return null;
+  const fix = (x: Obj) => ((x.act === "give" || x.act === "take") && x.item === from ? { ...x, item: name } : x.test === "is" && x.of === "bag" && x.name === from ? { ...x, name } : x);
+  const rules = rulesOf(game).map((r) => {
+    const w = obj(r.when);
+    const when = w.on === "use" && w.item === from ? { ...w, item: name } : w.on === "var" && w.of === "bag" && w.name === from ? { ...w, name } : w;
+    return { ...r, when, do: list(r.do).map(fix), ...(Array.isArray(r.if) ? { if: list(r.if).map(fix) } : {}), ...(Array.isArray(r.else) ? { else: list(r.else).map(fix) } : {}) };
+  });
+  return { ...game, items: itemsOf(game).map((i) => (i.name === from ? { ...i, name } : i)), rules };
+}
+/** A kind of the bag taken away, with the rules for using it or counting it, and what put it in or took it out (a rule
+ *  left with no condition loses its other list too). */
+export function withoutItem(game: Obj, name: string): Obj {
+  const rules = rulesOf(game).flatMap((r) => {
+    const w = obj(r.when);
+    if ((w.on === "use" && w.item === name) || (w.on === "var" && w.of === "bag" && w.name === name)) return [];
+    const keep = (x: Obj) => !((x.act === "give" || x.act === "take") && x.item === name);
+    const acts = list(r.do).filter(keep);
+    if (!acts.length) return [];
+    const conds = list(r.if).filter((c) => !(c.test === "is" && c.of === "bag" && c.name === name));
+    const otherwise = list(r.else).filter(keep);
+    const rest = Object.fromEntries(Object.entries(r).filter(([k]) => k !== "if" && k !== "else"));
+    return [{ ...rest, do: acts, ...(conds.length ? { if: conds, ...(otherwise.length ? { else: otherwise } : {}) } : {}) }];
+  });
+  return { ...game, items: itemsOf(game).filter((i) => i.name !== name), rules };
+}
+/** A ready rule for a kind of the bag: the player picks up each thing (or tile) tagged with its name (null: no player,
+ *  nothing so tagged, or a rule already puts it in the bag). */
+export function withPickupRule(game: Obj, name: string): Obj | null {
+  const player = thingsOf(game).find((t) => (t.control ?? "none") !== "none");
+  const tagged = (v: unknown) => (Array.isArray(v) ? v : []).includes(name);
+  const has = thingsOf(game).some((t) => tagged(t.tags)) || Object.values(obj(obj(game.tiles).kinds)).some((k) => tagged(obj(k).tags));
+  const given = rulesOf(game).some((r) => [...list(r.do), ...list(r.else)].some((a) => a.act === "give" && a.item === name));
+  if (!player || !has || given) return null;
+  return { ...game, rules: [...rulesOf(game), { when: { on: "hit", a: String(player.id), b: `#${name}` }, do: [{ act: "give", item: name, n: 1 }, { act: "destroy", who: "other" }, { act: "sound", kind: "coin" }] }] };
+}
+/** A new condition, with its first values. */
+export function newCond(test: keyof typeof COND_NAMES, game: Obj): Obj {
+  if (test === "chance") return { test, percent: 50 };
+  if (test === "above") return { test };
+  const item = itemsOf(game)[0];
+  if (item) return { test, of: "bag", name: String(item.name), op: ">=", value: 1 };
+  return { test, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 1 };
+}

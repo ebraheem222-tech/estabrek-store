@@ -891,6 +891,24 @@ const GameFrames = z.object({
 }).strict();
 const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional() }).strict()
   .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] });
+/** M4: a value a variable holds or a rule compares (a number, yes/no, short words), how it compares, and a variable (the
+ *  game's or a thing's: a name the game doesn't keep for itself, its kind, start, most; the game's may show with an icon). */
+const GAME_VALUE = z.union([gnum(-99999, 99999), z.boolean(), z.string().max(40).regex(/^[^<>]*$/)]);
+const GAME_OP = z.enum(["=", "!=", ">", "<", ">=", "<="]);
+const GAME_BUILT_INS = ["score", "lives", "level", "time", "hp"];
+const GameVar = z.object({
+  name: GAME_TAG.refine((n) => !GAME_BUILT_INS.includes(n), "That name is the game's own (score, lives, level, time, hp)"),
+  kind: z.enum(["number", "text", "flag"]).optional(), start: GAME_VALUE.optional(), max: gnum(0, 99999).optional(), show: z.boolean().optional(), icon: GamePic.optional(),
+}).strict();
+const uniqueNames = (list: Array<{ name: string }>) => new Set(list.map((x) => x.name)).size === list.length;
+/** M4: a kind of thing the bag holds: its name, icon, most, the key that uses it, whether using it keeps it. */
+const GameItem = z.object({ name: GAME_TAG, icon: GamePic.optional(), max: gint(1, 99).optional(), key: GAME_KEY.or(z.literal("")).optional(), keep: z.boolean().optional() }).strict();
+/** M4: a rule's condition: a value compared (the game's, the first's or second's, the bag's count), a chance, a stomp. */
+const GameCond = z.discriminatedUnion("test", [
+  z.object({ test: z.literal("is"), of: z.enum(["game", "self", "other", "bag"]).optional(), name: GAME_TAG, op: GAME_OP.optional(), value: GAME_VALUE }).strict(),
+  z.object({ test: z.literal("chance"), percent: gnum(0, 100) }).strict(),
+  z.object({ test: z.literal("above") }).strict(),
+]);
 /** An action of a thing (M1): its name, key, touch button and its icon, its wait, how long its pictures show, its move. */
 const GameAction = z.object({
   name: GAME_TAG, key: GAME_KEY.optional(), button: z.boolean().optional(), icon: z.string().min(1).max(4).regex(/^[^<>"'`]+$/).optional(),
@@ -944,6 +962,13 @@ const GameThing = z.object({
   // M1: its actions (each name once), and which player moves it.
   actions: z.array(GameAction).max(8).refine((a) => new Set(a.map((x) => x.name)).size === a.length, "Each action needs its own name").optional(),
   player: z.union([z.literal(1), z.literal(2)]).optional(),
+  // M4: its own variables (each name once), its health, how long it's safe after a hit, its knock back, its bar, its end.
+  vars: z.array(GameVar).max(6).refine(uniqueNames, "Each variable needs its own name").optional(),
+  hp: gint(0, 999).optional(),
+  guard: gnum(0, 5).optional(),
+  knock: gnum(0, 2000).optional(),
+  bar: z.boolean().optional(),
+  hpOut: z.enum(["auto", "destroy", "life", "lose", "none"]).optional(),
 }).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "A convex shape needs three points or more", path: ["points"] });
 const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("start") }).strict(),
@@ -963,8 +988,14 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("press"), key: GAME_KEY, a: GAME_WHO, b: GAME_WHO }).strict(),
   z.object({ on: z.literal("tip"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("action"), who: GAME_WHO, name: GAME_TAG }).strict(),
+  // M4: a variable comes to a value (the game's, or the bag's count), a kind in the bag used, a thing hurt, its health out.
+  z.object({ on: z.literal("var"), of: z.enum(["game", "bag"]).optional(), name: GAME_TAG, op: GAME_OP.optional(), value: GAME_VALUE }).strict(),
+  z.object({ on: z.literal("use"), item: GAME_TAG }).strict(),
+  z.object({ on: z.literal("hurt"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("down"), who: GAME_WHO }).strict(),
 ]);
 const GAME_SELF = z.enum(["self", "other"]);
+const GAME_VAR_OF = z.enum(["game", "self", "other"]);
 const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("spawn"), what: GAME_ID, at: z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]).optional(), vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional() }).strict(),
   z.object({ act: z.literal("destroy"), who: z.enum(["self", "other", "both"]).optional() }).strict(),
@@ -987,6 +1018,15 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("flash"), who: GAME_SELF.optional() }).strict(),
   z.object({ act: z.literal("pose"), who: GAME_SELF.optional(), state: GAME_TAG, time: gnum(0.1, 10).optional() }).strict(),
   z.object({ act: z.literal("dash"), who: GAME_SELF.optional(), power: gnum(0, 3000).optional() }).strict(),
+  // M4: variables set, added to, a die; the bag; damage and health back; a wait before the rest.
+  z.object({ act: z.literal("set"), of: GAME_VAR_OF.optional(), name: GAME_TAG, value: GAME_VALUE }).strict(),
+  z.object({ act: z.literal("add"), of: GAME_VAR_OF.optional(), name: GAME_TAG, by: gnum(-99999, 99999).optional() }).strict(),
+  z.object({ act: z.literal("roll"), of: GAME_VAR_OF.optional(), name: GAME_TAG, lo: gint(-9999, 9999).optional(), hi: gint(-9999, 9999).optional() }).strict(),
+  z.object({ act: z.literal("give"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
+  z.object({ act: z.literal("take"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
+  z.object({ act: z.literal("damage"), who: GAME_SELF.optional(), amount: gint(1, 999).optional(), knock: z.boolean().optional() }).strict(),
+  z.object({ act: z.literal("heal"), who: GAME_SELF.optional(), amount: gint(1, 999).optional() }).strict(),
+  z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
 ]);
 /** A joint (G2b): a and b (another thing in the world, or "" for the world), anchors, length, a spring's stiffness,
  *  limits (a pin's degrees, a slider's pixels), a slider's axis, a motor (always or on a key), the force that breaks it. */
@@ -1020,7 +1060,11 @@ const GameSpecSchema = z.object({
   edges: z.enum(["walls", "sides", "floor", "open"]).optional(),
   things: z.array(GameThing).max(40),
   joints: z.array(GameJoint).max(40).optional(),
-  rules: z.array(z.object({ when: GameWhen, do: z.array(GameAct).min(1).max(8) }).strict()).max(40).optional(),
+  // M4: a rule's conditions (all must hold) and what it does else.
+  rules: z.array(z.object({ when: GameWhen, if: z.array(GameCond).max(4).optional(), do: z.array(GameAct).min(1).max(8), else: z.array(GameAct).max(8).optional() }).strict()).max(40).optional(),
+  // M4: the game's variables and the kinds of thing its bag holds (each name once).
+  vars: z.array(GameVar).max(12).refine(uniqueNames, "Each variable needs its own name").optional(),
+  items: z.array(GameItem).max(8).refine(uniqueNames, "Each kind in the bag needs its own name").optional(),
   lives: gint(0, 9).optional(),
   time: gint(0, 600).optional(),
   timeWins: z.boolean().optional(),
@@ -1036,6 +1080,7 @@ const GameSpecSchema = z.object({
   const kinds = g.tiles?.kinds ?? {};
   // A rule names things' tags and the tile map's.
   const tags = new Set([...g.things.flatMap((t) => t.tags ?? []), ...Object.values(kinds).flatMap((k) => k.tags ?? [])]);
+  const items = new Set((g.items ?? []).map((x) => x.name));
   if (ids.size !== g.things.length) ctx.addIssue({ code: "custom", message: "Two things share a name", path: ["things"] });
   if (g.tiles) {
     const t = g.tiles;
@@ -1065,6 +1110,15 @@ const GameSpecSchema = z.object({
     if (r.when.on === "level" && r.when.at > 1 + (g.tiles?.levels?.length ?? 0)) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
     for (const who of [w.a, w.b, w.who]) if (who !== undefined && !known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
     r.do.forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
+    (r.else ?? []).forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    // M4: an "else" goes with conditions; the bag's kinds a rule names are the game's.
+    if (r.else?.length && !r.if?.length) ctx.addIssue({ code: "custom", message: "“Else” needs a condition", path: ["rules", i, "else"] });
+    const bagNames = [
+      ...(r.when.on === "use" ? [r.when.item] : r.when.on === "var" && r.when.of === "bag" ? [r.when.name] : []),
+      ...(r.if ?? []).flatMap((c) => (c.test === "is" && c.of === "bag" ? [c.name] : [])),
+      ...[...r.do, ...(r.else ?? [])].flatMap((a) => (a.act === "give" || a.act === "take" ? [a.item] : [])),
+    ];
+    for (const n of bagNames) if (!items.has(n)) ctx.addIssue({ code: "custom", message: `The bag holds no “${n}”`, path: ["rules", i] });
   });
 });
 
