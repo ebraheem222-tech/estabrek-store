@@ -443,12 +443,33 @@ const pictureFxDemo = { id: "picture-fx", slug: "/picture-fx", name: "Picture ef
       { id: "slides", type: "slider", props: { arrows: true, dots: true, loop: false, glfx: { kind: "ripple" }, slides: [
         { src: "/templates/fixture-subject.svg", kind: "image", alt: { en: "First" }, title: { en: "Words over the picture" } },
         { src: "/editorial/scarves.webp", kind: "image", alt: { en: "Second" } },
-        { src: "/templates/fixture.mp4", kind: "video" },
+        { src: "/editorial/rose-campaign-mobile.mp4", kind: "video" },
       ] }, style: { base: { width: "400px", height: "300px" } } },
     ] },
     { id: "gap", type: "section", props: {}, style: { base: { minHeight: "1600px" } }, children: [] },
     { id: "low", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], minHeight: "500px" } }, children: [
       fxPicture("reveal", "reveal", { width: "400px", height: "300px" }),
+    ] },
+  ] },
+} };
+// Clips with a live effect (pageTree/pictureFxRun.ts takes each new frame of them), the shop's own campaign clip in
+// boxes of its own proportions (480 × 854): one pressed to play, with its buttons; one playing by itself; two "on
+// Cloudinary" (video-fx.spec.ts answers them, once saying the shop may read them and once not); one far down the
+// page that comes out of a grain as it scrolls into view and plays. The shop's own lightening is off (a clip it
+// lightened would wait to be pressed).
+const FX_CLIP = "/editorial/rose-campaign-mobile.mp4";
+const fxClip = (id, kind, props = {}) => ({ id, type: "video", props: { src: FX_CLIP, muted: true, label: { en: id }, glfx: { kind }, ...props }, style: { base: { width: "270px", height: "480px" } } });
+const videoFxDemo = { id: "video-fx", slug: "/video-fx", name: "Clip effects", status: "PUBLISHED", format: 2, sections: [], tree: {
+  version: 1, root: { id: "page", type: "page", props: { perfAuto: false }, children: [
+    { id: "top", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], gap: 20 } }, children: [
+      fxClip("pressed", "shift", { controls: true, loop: true, preload: "auto" }),
+      fxClip("playing", "ripple", { autoplay: true, loop: true }),
+      fxClip("far-yes", "liquid", { src: "https://res.cloudinary.com/estabrek-test/video/upload/yes.mp4", autoplay: true, loop: true }),
+      fxClip("far-no", "liquid", { src: "https://res.cloudinary.com/estabrek-test/video/upload/no.mp4", autoplay: true, loop: true }),
+    ] },
+    { id: "gap", type: "section", props: {}, style: { base: { minHeight: "1600px" } }, children: [] },
+    { id: "low", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], minHeight: "600px" } }, children: [
+      fxClip("reveal", "reveal", { playOn: "view", loop: true, preload: "auto" }),
     ] },
   ] },
 } };
@@ -2421,6 +2442,7 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       if (slug === "/physics-shapes") return res.end(JSON.stringify(physicsShapesDemo));
       if (slug === "/physics-hits") return res.end(JSON.stringify(physicsHitsDemo));
       if (slug === "/picture-fx") return res.end(JSON.stringify(pictureFxDemo));
+      if (slug === "/video-fx") return res.end(JSON.stringify(videoFxDemo));
       if (slug === "/stage-demo") return res.end(JSON.stringify(stageDemo));
       if (slug === "/speed-demo" || slug === "/speed-off") return res.end(JSON.stringify(speedDemo(slug === "/speed-off")));
       if (slug === "/media-demo") return res.end(JSON.stringify(mediaDemo));

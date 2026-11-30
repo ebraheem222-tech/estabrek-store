@@ -52,6 +52,7 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
   }
   if (node.type === "video") {
     add("video-editor", "🎬", "محرّر الفيديو|The video editor|עורך הווידאו", "قص، ترتيب المقاطع، سرعة، كلام على الفيديو، موسيقى|Cut, order the clips, speed, words on the video, music|חיתוך, סדר הקטעים, מהירות, מילים על הווידאו, מוזיקה", { kind: "videoEditor" });
+    add("video-fx", "🌊", "تأثير حيّ عليه|A live effect on it|אפקט חי עליו", "تموّج مي، سائل أو انفصال ألوان على الفيديو وهو شغّال لما يمرّ الزبون عليه، أو كشف ناعم لما يبيّن بالسكرول (بيرسمه كرت الشاشة)|A water ripple, a flow or a colour split on the playing clip when the shopper is on it, or a soft reveal when it scrolls into view (the graphics card draws it)|אדוות מים, זרימה או פיצול צבעים על הווידאו המתנגן כשהקונה עליו, או חשיפה רכה בגלילה", { kind: "group", group: "motion", card: "studio-picture-fx" });
     add("video-scenes", "⏯", "قسّمه لمشاهد مع السكرول|Split it into scenes that follow the scroll|חלק אותו לסצנות עם הגלילה", "الفيديو بيمشي مع نزول الصفحة، وبكل مشهد بتحط أي عنصر بدك (كلام، زر، صورة…) بيطلع بوقته|The video plays as the page scrolls, and in each scene you put any element (words, a button, a picture…) that shows at its moment|הווידאו מתנגן עם הגלילה, ובכל סצנה שמים כל רכיב שמופיע בזמנו", { kind: "sceneFromVideo" });
   }
   if (node.type === "scrollScene") {

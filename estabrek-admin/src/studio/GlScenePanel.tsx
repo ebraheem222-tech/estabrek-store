@@ -119,7 +119,17 @@ function scenePicture(key: string, gl: Obj, lang: Lang, done: (url: string | nul
 function next() {
   const job = queue.shift();
   drawing = Boolean(job);
-  if (job) window.setTimeout(() => { job(); next(); }, 20);
+  if (!job) return;
+  setTimeout(() => {
+    // The page is gone (a test's page taken down while pictures were still waiting): the rest aren't drawn.
+    if (typeof window === "undefined") {
+      queue.length = 0;
+      drawing = false;
+      return;
+    }
+    job();
+    next();
+  }, 20);
 }
 
 function PresetTile({ preset, lang, busy, onPick }: { preset: GlPreset; lang: Lang; busy: boolean; onPick: () => void }) {

@@ -322,8 +322,8 @@ export const PREVIEW_VARS = ["--pt-rx", "--pt-ry", "--pt-rz", "--pt-p", "--pt-s"
 /** Whether a picture or clip is drawn inside a frame (for a colour layer, an animated layer, a zoom on hover, stars or a live effect). */
 export function framed(n: TreeNode, motion = motionOf(n)): boolean {
   if (n.type !== "image" && n.type !== "video") return false;
-  // A picture's live effect is a canvas over it (pictureFxRun.ts): it needs the frame to sit in.
-  if (n.type === "image" && pictureFxOf(n.props?.glfx)) return true;
+  // A picture's (or a clip's) live effect is a canvas over it (pictureFxRun.ts): it needs the frame to sit in.
+  if (pictureFxOf(n.props?.glfx)) return true;
   // A 3D picture's canvas sits in it too (photo3dRun.ts).
   if (n.type === "image" && photo3dOf(n.props?.photo3d)) return true;
   // A flashlight's second picture (PointerParts.tsx FlashReveal) sits in the frame over it.
@@ -417,7 +417,7 @@ export function treeNeeds(tree: PageTree) {
   eachNode(tree, (n) => {
     if (((n.type === "lottie" || n.type === "rive") && typeof n.props?.src === "string") || (n.type === "section" && n.props?.particles)) media = true;
     if (n.type === "video" && typeof n.props?.src === "string" && videoPlay(n.props).live) media = true;
-    if ((n.type === "image" || n.type === "slider") && pictureFxOf(n.props?.glfx)) media = true;
+    if ((n.type === "image" || n.type === "video" || n.type === "slider") && pictureFxOf(n.props?.glfx)) media = true;
     if (n.type === "image" && photo3dOf(n.props?.photo3d)) media = true;
   });
   const smooth = tree.root.props?.smooth === true;

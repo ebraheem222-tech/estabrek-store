@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PageTreeNode } from "../api/pages.api";
 import { setLangForTests } from "../lib/lang";
-import { PICTURE_FX, canvasSize, fitUv, pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
+import { CLIP_BUTTONS_PX, PICTURE_FX, canvasSize, clipCrossOrigin, fitNumber, fitUv, onClipButtons, pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
 import { PICTURE_FX_NAMES, PictureFxPanel } from "./PictureFxPanel";
 
 // A picture's live effect (shared/pictureFx.ts): how its setting is read, where a point of its box falls in the
@@ -55,6 +55,11 @@ test("a point of the box falls where CSS puts the picture: filling the box, or s
   // Shown whole at the top: the band is all below.
   near(fitUv(0.5, 0, { w: 300, h: 300 }, pic, "contain", { x: 0.5, y: 0 }), 0.5, 0);
   expect(fitUv(0.5, 0.8, { w: 300, h: 300 }, pic, "contain", { x: 0.5, y: 0 })).toBeNull();
+  // Stretched to the box (fill): the same point whatever the proportions.
+  near(fitUv(0.2, 0.9, { w: 300, h: 300 }, pic, "fill"), 0.2, 0.9);
+  near(fitUv(1, 0, { w: 100, h: 900 }, pic, "fill"), 1, 0);
+  // The shader is told the fit as CSS gives it; what it can't draw (none, scale-down) is drawn as cover.
+  expect(["contain", "cover", "fill", "none", "scale-down", ""].map(fitNumber)).toEqual([0, 1, 2, 1, 1, 1]);
   // Nothing to place.
   expect(fitUv(0.5, 0.5, { w: 0, h: 300 }, pic, "cover")).toBeNull();
   expect(fitUv(0.5, 0.5, { w: 300, h: 300 }, { w: 400, h: 0 }, "cover")).toBeNull();
@@ -69,6 +74,46 @@ test("the canvas is as sharp as the screen, up to twice, and never bigger than a
   expect(big.w * big.h).toBeLessThanOrEqual(1_600_000);
   expect(big.w / big.h).toBeCloseTo(16 / 9, 1);
   expect(canvasSize({ w: 0, h: 0 }, 1)).toEqual({ w: 1, h: 1 });
+});
+
+test("a clip: the effect steps aside on the strip of its own buttons, and only where it has them", () => {
+  // A clip 400 high: its buttons are in the last 64 pixels.
+  expect(onClipButtons(400 - CLIP_BUTTONS_PX - 1, 400, true)).toBe(false);
+  expect(onClipButtons(400 - CLIP_BUTTONS_PX, 400, true)).toBe(true);
+  expect(onClipButtons(399, 400, true)).toBe(true);
+  expect(onClipButtons(390, 400, false)).toBe(false);
+  // A short one: never more than its bottom 40%.
+  expect(onClipButtons(50, 100, true)).toBe(false);
+  expect(onClipButtons(61, 100, true)).toBe(true);
+  expect(onClipButtons(10, 0, true)).toBe(false);
+});
+
+test("a clip is asked for with \"anonymous\" only from a place known to say yes", () => {
+  expect(clipCrossOrigin("https://res.cloudinary.com/demo/video/upload/v1/clip.mp4")).toBe("anonymous");
+  expect(clipCrossOrigin("https://player.cloudinary.com/x.mp4")).toBe("anonymous");
+  // The shop's own (no need), another site (it would stop it loading), a look-alike, plain http.
+  for (const src of ["/editorial/clip.mp4", "https://videos.example.com/clip.mp4", "https://cloudinary.com.evil.test/clip.mp4", "https://notcloudinary.com/clip.mp4", "http://res.cloudinary.com/clip.mp4", "not a url"]) expect(clipCrossOrigin(src), src).toBeUndefined();
+});
+
+test("a clip's panel: the same four kinds said of a clip, and what to know about clips", () => {
+  setLangForTests("en");
+  const edits: unknown[] = [];
+  const onTry = vi.fn();
+  const view = render(<PictureFxPanel node={{ id: "v", type: "video", props: { src: "/a.mp4", controls: true } } as PageTreeNode} busy={false} onOps={(_l, ops) => edits.push(ops[0])} onTry={onTry} />);
+  const kind = () => screen.getByTestId("studio-picture-fx-kind") as HTMLSelectElement;
+  expect(screen.getByTestId("studio-picture-fx").textContent).toContain("A live effect on the clip");
+  expect([...kind().options].map((o) => o.value)).toEqual(["", "ripple", "liquid", "shift", "reveal"]);
+  fireEvent.change(kind(), { target: { value: "liquid" } });
+  expect(edits.at(-1)).toEqual({ op: "setProps", nodeId: "v", props: { src: "/a.mp4", controls: true, glfx: { kind: "liquid" } } });
+  view.rerender(<PictureFxPanel node={{ id: "v", type: "video", props: { src: "/a.mp4", glfx: { kind: "liquid" } } } as PageTreeNode} busy={false} onOps={(_l, ops) => edits.push(ops[0])} onTry={onTry} />);
+  expect(screen.getByTestId("studio-picture-fx-hint").textContent).toContain("The clip flows");
+  expect(screen.getByTestId("studio-picture-fx-clip-note").textContent).toContain("steps aside");
+  fireEvent.click(screen.getByTestId("studio-picture-fx-try"));
+  expect(onTry).toHaveBeenCalledTimes(1);
+  // A picture's panel has no word about clips.
+  view.rerender(<PictureFxPanel node={{ id: "p", type: "image", props: { src: "/a.webp", glfx: { kind: "liquid" } } } as PageTreeNode} busy={false} onOps={(_l, ops) => edits.push(ops[0])} onTry={onTry} />);
+  expect(screen.queryByTestId("studio-picture-fx-clip-note")).toBeNull();
+  expect(screen.getByTestId("studio-picture-fx-hint").textContent).toContain("The picture flows");
 });
 
 test("the panel: a kind, its strength, a try on the page; none takes it off", () => {

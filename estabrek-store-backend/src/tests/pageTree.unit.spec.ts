@@ -445,10 +445,18 @@ describe("checking a page tree", () => {
     const slider = (glfx: unknown) => page([section("s", [{ id: "sl", type: "slider", props: { slides: [{ src: "/a.webp" }], glfx } }])]);
     expect(checkTree(slider({ kind: "liquid", strength: 0.8 })).ok).toBe(true);
     expect(issuesOf(slider({ kind: "reveal" })).length).toBeGreaterThan(0);
-    // Only a picture has one: on a clip it is left out, as any setting a kind doesn't have.
-    const clip = checkTree(page([section("s", [{ id: "v", type: "video", props: { src: "/a.mp4", glfx: { kind: "ripple" } } }])]));
-    expect(clip.ok).toBe(true);
-    if (clip.ok) expect(clip.tree.root.children![0].children![0].props.glfx).toBeUndefined();
+    // A clip has the same ones (drawn on its frames as it plays), checked the same way.
+    const clip = (glfx: unknown) => page([section("s", [{ id: "v", type: "video", props: { src: "/a.mp4", glfx } }])]);
+    for (const kind of ["ripple", "liquid", "shift", "reveal"]) {
+      const r = checkTree(clip({ kind, strength: 0.4 }));
+      expect(r.ok, kind).toBe(true);
+      if (r.ok) expect(r.tree.root.children![0].children![0].props.glfx).toEqual({ kind, strength: 0.4 });
+    }
+    for (const wrong of [{ kind: "melt" }, { kind: "ripple", strength: 2 }, "liquid"]) expect(issuesOf(clip(wrong)).length, JSON.stringify(wrong)).toBeGreaterThan(0);
+    // On a kind that has none (a heading) it is left out, as any setting a kind doesn't have.
+    const words = checkTree(page([section("s", [{ id: "h", type: "heading", props: { text: { en: "Hi" }, glfx: { kind: "ripple" } } }])]));
+    expect(words.ok).toBe(true);
+    if (words.ok) expect(words.tree.root.children![0].children![0].props.glfx).toBeUndefined();
   });
 
   test("a picture's sparkling stars: where, their drawing, colour, size, speed and when", () => {

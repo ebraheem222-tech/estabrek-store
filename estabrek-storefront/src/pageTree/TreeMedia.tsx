@@ -223,8 +223,8 @@ export function TreeMedia({ smooth, revision = 0 }: { smooth?: boolean; revision
       ...viewTargets(document, "canvas[data-pt-lottie]", ["data-pt-lottie"]),
       ...viewTargets(document, "canvas[data-pt-rive]", ["data-pt-rive"]),
       ...(still ? [] : viewTargets(document, "[data-pt-particles]", ["data-pt-particles", "$color"])),
-      // Its picture's address is part of what it is: a changed picture starts again with the new one.
-      ...(still ? [] : viewTargets(document, "[data-pt-glfx]", ["data-pt-glfx"]).map((t) => ({ ...t, config: `${t.config}|${t.node.querySelector("img")?.getAttribute("src") ?? ""}` }))),
+      // Its picture's (or clip's) address is part of what it is: a changed one starts again with the new one.
+      ...(still ? [] : viewTargets(document, "[data-pt-glfx]", ["data-pt-glfx"]).map((t) => ({ ...t, config: `${t.config}|${t.node.querySelector("img, video")?.getAttribute("src") ?? ""}` }))),
       // A 3D picture: also its own picture's address (a new picture is built again).
       ...(still ? [] : viewTargets(document, "[data-pt-3d]", ["data-pt-3d"]).map((t) => ({ ...t, config: `${t.config}|${t.node.querySelector("img")?.getAttribute("src") ?? ""}` }))),
     ]);

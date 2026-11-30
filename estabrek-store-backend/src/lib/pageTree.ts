@@ -1277,6 +1277,8 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     preload: z.enum(["none", "metadata", "auto"]).optional(),
     // The player's own download button is hidden.
     noDownload: z.boolean().optional(),
+    // A live effect on it, as a picture's (`image.glfx`): the shop draws it on its frames as it plays.
+    glfx: z.object({ kind: z.enum(PICTURE_FX), strength: z.number().min(0.1).max(1).optional() }).strict().optional(),
   }),
   // A picture or an MP4 clip on each slide, with its words and an optional link. No autoplay = it waits to be turned.
   // A product's 360° view (a scan linked to it, lib/productSpins.ts): that colour's, else the one for every colour.
