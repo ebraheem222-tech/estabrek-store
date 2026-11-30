@@ -13,6 +13,9 @@
  *  cut from a sheet (a cell each, or three by three as one kind whose edges join by themselves).
  * M5a: shots and waves in the rules (names, first values, sentences), a turret's first values, the waves' list, and
  *  ready rules: a thing that shoots where the pointer is while it's held, towers built for gold on a tap.
+ * M5b: a thing that goes cell by cell, and one it pushes; a board of pieces (made with its first pieces: five gems for
+ *  one that matches), taken away with the rules on it; the new rules' names, first values and sentences; ready rules
+ *  (every one on its mark: the next level; a step back on Z, the level again on R; a line of four; solved: a win).
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -46,6 +49,9 @@ export const WHEN_NAMES = {
   hurt: "لما شي ينصاب|When a thing is hurt|כשדבר נפגע",
   down: "لما تخلص صحّة شي|When a thing's health runs out|כשהבריאות של דבר נגמרת",
   wave: "لما موجة تبلّش أو تخلص|When a wave begins or is cleared|כשגל מתחיל או נגמר",
+  step: "لما شي يمشي خطوة (خانة خانة)|When a thing takes a step (cell by cell)|כשדבר עושה צעד (משבצת אחר משבצת)",
+  placed: "لما كلّهم يكونوا على علاماتهم|When all of them are on their marks|כשכולם על הסימנים שלהם",
+  board: "باللوح: صفّ، انحلّ، أو خلصت الحركات|On the board: a line, solved, or out of moves|בלוח: שורה, נפתר, או נגמרו המהלכים",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -80,9 +86,11 @@ export const ACT_NAMES = {
   checkpoint: "نقطة حفظ: اللاعب بيرجع من هون|A checkpoint: the player starts again from here|נקודת שמירה: השחקן מתחיל שוב מכאן",
   shoot: "اطلق (رصاص، حبّ، سهم…)|Shoot (bullets, seeds, arrows…)|ירו (כדורים, זרעים, חצים…)",
   wave: "الموجة الجاية هلّق|The next wave now|הגל הבא עכשיו",
+  undo: "رجّع خطوة لورا|Take a step back|צעד אחורה",
+  shuffle: "اخلط اللوح من جديد|Mix the board again|ערבבו את הלוח מחדש",
 } as const;
 /** M3: what a level's stars are for. */
-export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)" } as const;
+export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)", moves: "الحركات (أقل أحسن)|Moves (fewer is better)|מהלכים (פחות עדיף)" } as const;
 /** M4: how a condition compares, a variable's kinds, where a value is, what a condition tests, a thing's end. */
 export const OP_NAMES = { "=": "=|=|=", "!=": "≠|≠|≠", ">": ">|>|>", "<": "<|<|<", ">=": "≥|≥|≥", "<=": "≤|≤|≤" } as const;
 export const VAR_KIND_NAMES = { number: "رقم|A number|מספר", text: "كلام|Words|מילים", flag: "نعم أو لا|Yes or no|כן או לא" } as const;
@@ -148,7 +156,7 @@ export function shapePick(thing: Obj): string {
   const pts = JSON.stringify(thing.points);
   return SHAPE_PICKS.find(([, , p]) => p && JSON.stringify(p) === pts)?.[0] ?? "poly";
 }
-export const CONTROL_NAMES = { none: "ما حدا بيحرّكه|Nobody moves it|אף אחד לא מזיז", leftRight: "يمين وشمال|Left and right|ימינה ושמאלה", fourWay: "أربع اتجاهات|Four ways|ארבעה כיוונים", platform: "ركض ونط|Run and jump|ריצה וקפיצה", pointer: "بيلحق المؤشر|Follows the pointer|עוקב אחרי הסמן", drag: "بينسحب|Dragged|נגרר", sling: "مقلاع: اسحبه لورا وفلّته|A sling: pull it back and let go|קלע: משכו אחורה ושחררו", car: "سيارة: لفوق بتمشي، ويمين وشمال بتلف|A car: up drives, left and right turn|מכונית: למעלה נוסעת, ימינה ושמאלה פונה", walk: "بيمشي بالأسهم وبينطّ بالمسافة (فيزياء 3D)|Walks on the arrows, jumps on Space (3D physics)|הולך בחצים, קופץ ברווח (פיזיקה תלת־ממדית)" } as const;
+export const CONTROL_NAMES = { none: "ما حدا بيحرّكه|Nobody moves it|אף אחד לא מזיז", leftRight: "يمين وشمال|Left and right|ימינה ושמאלה", fourWay: "أربع اتجاهات|Four ways|ארבעה כיוונים", platform: "ركض ونط|Run and jump|ריצה וקפיצה", pointer: "بيلحق المؤشر|Follows the pointer|עוקב אחרי הסמן", drag: "بينسحب|Dragged|נגרר", sling: "مقلاع: اسحبه لورا وفلّته|A sling: pull it back and let go|קלע: משכו אחורה ושחררו", car: "سيارة: لفوق بتمشي، ويمين وشمال بتلف|A car: up drives, left and right turn|מכונית: למעלה נוסעת, ימינה ושמאלה פונה", walk: "بيمشي بالأسهم وبينطّ بالمسافة (فيزياء 3D)|Walks on the arrows, jumps on Space (3D physics)|הולך בחצים, קופץ ברווח (פיזיקה תלת־ממדית)", grid: "خانة خانة (كبسة = خطوة)|Cell by cell (a press a step)|משבצת אחר משבצת (לחיצה = צעד)" } as const;
 /* G4a: the 3D view. */
 export const VIEW3D_NAMES = { "": "مسطّح (2D)|Flat (2D)|שטוח (2D)", ground: "عالأرض بالـ 3D (من فوق ولقدّام)|On the ground in 3D (seen from above and ahead)|על הקרקע בתלת־ממד", wall: "واقف بالـ 3D (من جنب، بعمق)|Standing in 3D (from the side, with depth)|עומד בתלת־ממד (מהצד, עם עומק)" } as const;
 export const CAMERA3D_NAMES = { follow: "بتلحق اللاعب|Follows the player|עוקבת אחרי השחקן", top: "من فوق|From the top|מלמעלה", angle: "من زاوية|At an angle|בזווית", fixed: "ثابتة عالعالم كله|Still, over the whole world|קבועה על כל העולם" } as const;
@@ -171,6 +179,9 @@ export const SOUND_NAMES = {
 export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡", Click: "🖱️ كبسة الماوس أو الإصبع|🖱️ A click or a tap|🖱️ לחיצה או הקשה" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
 /** M5a: where a shot goes, and a wave's moments. */
 export const AIM_NAMES = { pointer: "صوب الماوس أو الإصبع|Toward the pointer|לכיוון הסמן", nearest: "عأقرب واحد من…|At the nearest of…|על הקרוב מבין…", facing: "لقدّام (وين ما هو متّجه)|Ahead (the way it faces)|קדימה (לכיוון שלו)", player: "صوب اللاعب|At the player|לעבר השחקן" } as const;
+/** M5b: a board's kinds, and what happens on it. */
+export const BOARD_MODE_NAMES = { match: "صفّ تلاتة (بدّل جيران)|Three in a line (swap neighbours)|שלושה בשורה (החלפת שכנים)", swap: "صورة مقطّعة: بدّل قطعتين|A cut picture: swap two pieces|תמונה חתוכה: החליפו שני חלקים", slide: "زحلقة عالخانة الفاضية|Slide into the empty cell|החלקה למשבצת הריקה" } as const;
+export const BOARD_EV_NAMES = { match: "انصفّ صفّ|a line is made|נוצרה שורה", solved: "انحلّت (كل قطعة بمكانها)|solved (each piece in place)|נפתר (כל חלק במקומו)", out: "خلصت الحركات|out of moves|נגמרו המהלכים" } as const;
 export const WAVE_EV_NAMES = { start: "بتبلّش|begins|מתחיל", clear: "بتخلص (ما ضل منها حدا)|is cleared (none of it left)|נגמר (לא נשאר ממנו)", done: "آخر موجة خلصت|the last wave is cleared|הגל האחרון נגמר" } as const;
 export const SIZES: Array<[number, number, string]> = [
   [960, 540, "عريض 16:9|Wide 16:9|רחב 16:9"], [800, 600, "4:3|4:3|4:3"], [640, 640, "مربّع|Square|ריבוע"], [540, 960, "طولي للموبايل|Tall, for phones|גבוה, לטלפון"],
@@ -254,6 +265,9 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
     case "use": return { on, item: String(itemsOf(game)[0]?.name ?? "item") };
     case "hurt": case "down": return { on, who: thingsOf(game).find((t) => Number(t.hp) > 0) ? String(thingsOf(game).find((t) => Number(t.hp) > 0)!.id) : who };
     case "wave": return { on, ev: "clear", at: 0 };
+    case "step": return { on, who: String(thingsOf(game).find((t) => t.control === "grid")?.id ?? who) };
+    case "placed": return { on, what: pushedWho(game), at: markWho(game) };
+    case "board": return { on, ev: boardOf(game) && boardOf(game)!.mode !== undefined && boardOf(game)!.mode !== "match" ? "solved" : "match", what: "", count: 3 };
     default: return { on: "start" };
   }
 }
@@ -285,7 +299,9 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
   }
 }
 /** Can this action be in the game: a copy needs a template to copy, the bag a kind of thing to hold. */
-export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : true);
+export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : act === "undo" ? thingsOf(game).some((t) => t.control === "grid") : act === "shuffle" ? Boolean(boardOf(game)) : true);
+/** M5b: can a rule be on this: a board's needs a board, a step a thing that goes cell by cell. */
+export const whenPossible = (on: string, game: Obj) => (on === "board" ? Boolean(boardOf(game)) : on === "step" ? thingsOf(game).some((t) => t.control === "grid") : true);
 
 /** A value in words: yes/no, words in quotes, a number. */
 const valueWord = (v: unknown) => (v === true ? say("نعم|yes|כן") : v === false ? say("لا|no|לא") : typeof v === "string" ? `«${v}»` : String(v ?? ""));
@@ -334,6 +350,14 @@ export function ruleText(rule: Obj): string {
         if (w.ev === "done") return say("لما تخلص آخر موجة|When the last wave is cleared|כשהגל האחרון נגמר");
         const which = Number(w.at) ? say(`الموجة ${n(w.at)}|wave ${n(w.at)}|גל ${n(w.at)}`) : say("أي موجة|any wave|כל גל");
         return w.ev === "start" ? say(`لما تبلّش ${which}|When ${which} begins|כש${which} מתחיל`) : say(`لما تخلص ${which}|When ${which} is cleared|כש${which} נגמר`);
+      }
+      case "step": return say(`لما ${n(w.who)} يمشي خطوة|When ${n(w.who)} takes a step|כש־${n(w.who)} עושה צעד`);
+      case "placed": return say(`لما كل ${n(w.what)} يكونوا على ${n(w.at)}|When every ${n(w.what)} is on ${n(w.at)}|כשכל ${n(w.what)} על ${n(w.at)}`);
+      case "board": {
+        if (w.ev === "solved") return say("لما تنحلّ اللوحة|When the board is solved|כשהלוח נפתר");
+        if (w.ev === "out") return say("لما تخلص الحركات|When the moves run out|כשנגמרים המהלכים");
+        const c = Number(w.count ?? 3), of = w.what ? ` (${n(w.what)})` : "";
+        return say(`لما ينصفّ ${c} أو أكتر${of}|When ${c} or more line up${of}|כש־${c} או יותר בשורה${of}`);
       }
       default: return say(WHEN_NAMES.start);
     }
@@ -880,4 +904,58 @@ export function withBuildRule(game: Obj, tower: string, cost = 50, spot = "#spot
     else: [{ act: "sound", kind: "blip" }],
   };
   return rulesOf(next).length < GAME_LIMITS.rules ? { ...next, rules: [...rulesOf(next), rule] } : next;
+}
+
+/* ------------------------------------------------------------------ M5b: cell by cell, pushed things, a board */
+
+/** What a "placed" rule is about first: the first thing that's pushed (its first tag, else its name). */
+export function pushedWho(game: Obj): string {
+  const t = thingsOf(game).find((x) => x.push === true);
+  const tag = list(t?.tags).map(String)[0];
+  return t ? (tag ? `#${tag}` : String(t.id)) : whoOptions(game)[0]?.[0] ?? "";
+}
+/** Where they go first: the tag of a kind of tile that isn't solid (a mark), else a thing's "mark" or "goal", else a
+ *  tag that isn't the pushed things' nor the player's, else the second name there is. */
+export function markWho(game: Obj): string {
+  for (const k of Object.values(obj(obj(game.tiles).kinds)).map(obj)) if (!k.solid && !k.thing && list(k.tags).length) return `#${String(list(k.tags)[0])}`;
+  const tags = [...new Set(thingsOf(game).flatMap((t) => list(t.tags).map(String)))];
+  const pushed = new Set(thingsOf(game).filter((t) => t.push === true).flatMap((t) => list(t.tags).map(String)));
+  const tag = tags.find((t) => t === "mark" || t === "goal") ?? tags.find((t) => !pushed.has(t) && t !== "player");
+  return tag ? `#${tag}` : whoOptions(game)[1]?.[0] ?? whoOptions(game)[0]?.[0] ?? "";
+}
+/** The game's board (null: none). */
+export const boardOf = (game: Obj): Obj | null => (game.board && typeof game.board === "object" && !Array.isArray(game.board) ? (game.board as Obj) : null);
+/** The board's settings changed (null: no board, and the rules on it gone too: the server refuses them without one). */
+export function withBoardSet(game: Obj, c: Obj | null): Obj {
+  if (!c) {
+    const g: Obj = { ...game, rules: rulesOf(game).filter((r) => obj(r.when).on !== "board") };
+    delete g.board;
+    return g;
+  }
+  return { ...game, board: { ...(boardOf(game) ?? {}), ...c } };
+}
+/** Five gems for a board that matches: their names and looks. */
+const GEMS: Array<[string, string]> = [["gem-red", "🔴"], ["gem-yellow", "🟡"], ["gem-green", "🟢"], ["gem-blue", "🔵"], ["gem-purple", "🟣"]];
+/**
+ * The game with a board of its kind: one that matches with the game's gems (five made when it has fewer than two),
+ * seven by seven, twenty moves; a picture's or the numbers' three by three.
+ */
+export function withNewBoard(game: Obj, mode: keyof typeof BOARD_MODE_NAMES): Obj {
+  if (mode !== "match") return { ...game, board: { mode, cols: 3, rows: 3, cell: 120 } };
+  let next = game;
+  let gems = templatesOf(next).filter((t) => list(t.tags).map(String).includes("gem")).map((t) => String(t.id));
+  if (gems.length < 2) {
+    const room = GAME_LIMITS.things - thingsOf(next).length;
+    const made = GEMS.filter(([id]) => !thingsOf(next).some((t) => t.id === id)).slice(0, Math.max(0, room));
+    next = { ...next, things: [...thingsOf(next), ...made.map(([id, e]) => ({ id, look: { kind: "emoji", emoji: e, color: "accent" }, x: 0, y: 0, w: 52, h: 52, body: "static", template: true, tags: ["gem"] }))] };
+    gems = templatesOf(next).filter((t) => list(t.tags).map(String).includes("gem")).map((t) => String(t.id));
+  }
+  return { ...next, board: { mode, cols: 7, rows: 7, cell: 60, pieces: gems.slice(0, GAME_LIMITS.pieces), moves: 20, points: 10 } };
+}
+/** The game with a box that the thing going cell by cell pushes (in the world, near its middle). */
+export function withPushBox(game: Obj): { game: Obj; id: string } | null {
+  const made = withNewThing(game, { kind: "emoji", emoji: "📦", color: "accent" }, "box");
+  if (!made) return null;
+  const z = Number(obj(game.tiles).size) || 48;
+  return { game: { ...made.game, things: thingsOf(made.game).map((t) => (t.id === made.id ? { ...t, w: z - 6, h: z - 6, body: "static", push: true, tags: ["box"] } : t)) }, id: made.id };
 }

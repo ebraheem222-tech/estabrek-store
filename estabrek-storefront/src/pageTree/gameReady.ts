@@ -920,6 +920,109 @@ const KEEPERS: Raw = {
   words: words(w("حرّاس الدرب", "The path keepers", "שומרי השביל"), w("الحشرات بتمشي عالدرب لقلعتك 🏰. كبسي ➕ لتبني برج نبّال 🏹 بـ 50 💰، وهو بيرمي لحاله عأقرب حشرة. كل حشرة بتقع بـ 10، وكل موجة بتخلص بـ 20. Enter بيجيب الموجة الجاية بكّير. ست موجات.", "The bugs walk the path to your castle 🏰. Tap a ➕ to build an archers' tower 🏹 for 50 💰; it shoots the nearest bug by itself. Each bug down is 10, each wave cleared 20. Enter brings the next wave early. Six waves.", "החרקים הולכים בשביל אל הטירה שלכם 🏰. הקישו על ➕ כדי לבנות מגדל קשתים 🏹 ב־50 💰; הוא יורה בעצמו בחרק הקרוב. כל חרק שנופל שווה 10, כל גל שנגמר 20. Enter מביא את הגל הבא מוקדם. שישה גלים.")),
 };
 
+/**
+ * The storeroom (M5b): a bear steps cell by cell (a press a step) and pushes the boxes, one at a time, onto the marks;
+ * three levels picked from a map, each with three stars for doing it in as few steps as it can be done; Z takes a step
+ * back, R begins the level again (both buttons on a phone, the stick to step).
+ */
+const STORE_MAPS = [
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~",
+    "~~~~#######~~~~~",
+    "~~~~#.....#~~~~~",
+    "~~~~#.@b.o#~~~~~",
+    "~~~~#..b.o#~~~~~",
+    "~~~~#.....#~~~~~",
+    "~~~~#######~~~~~",
+    "~~~~~~~~~~~~~~~~",
+  ],
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~~########~~~~",
+    "~~~~#o.....#~~~~",
+    "~~~~#.#b##.#~~~~",
+    "~~~~#.b@..o#~~~~",
+    "~~~~#..#b..#~~~~",
+    "~~~~#o.....#~~~~",
+    "~~~~########~~~~",
+    "~~~~~~~~~~~~~~~~",
+  ],
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~#########~~~~",
+    "~~~#...#...#~~~~",
+    "~~~#.b.b.b.#~~~~",
+    "~~~#.#o#o#.#~~~~",
+    "~~~#...o..@#~~~~",
+    "~~~##.b..###~~~~",
+    "~~~~#..o.#~~~~~~",
+    "~~~~######~~~~~~",
+  ],
+];
+/** The fewest steps each level can be done in (worked out by trying every way): its three stars. */
+const STORE_BEST = [7, 28, 44];
+const STOREROOM: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 503, transition: "circle", select: true,
+  music: { mood: "calm", tempo: 92, volume: 0.4 },
+  tiles: {
+    size: 60, cols: 16, rows: 9, map: STORE_MAPS[0], levels: STORE_MAPS.slice(1),
+    kinds: {
+      "~": { look: { kind: "box", color: "accent-soft" }, solid: true },
+      "#": { look: emoji("🧱"), solid: true, tags: ["wall"] },
+      "o": { look: emoji("⭕"), tags: ["mark"] },
+      "b": { look: emoji("📦"), thing: "box" },
+      "@": { look: emoji("🐻"), thing: "bear" },
+    },
+  },
+  things: [
+    {
+      id: "bear", look: emoji("🐻"), x: 0, y: 0, w: 50, h: 50, body: "kinematic", control: "grid", speed: 420, tags: ["player"],
+      actions: [{ name: "back", key: "Z", button: true, icon: "↩️", cooldown: 0.12, pose: 0 }, { name: "again", key: "R", button: true, icon: "🔄", cooldown: 0.6, pose: 0 }],
+    },
+    { id: "box", look: emoji("📦"), x: 0, y: 0, w: 54, h: 54, body: "static", push: true, template: true, tags: ["box"] },
+  ],
+  rules: [
+    { when: { on: "placed", what: "#box", at: "#mark" }, do: [{ act: "confetti" }, { act: "next" }] },
+    { when: { on: "hit", a: "#box", b: "#mark" }, do: [{ act: "flash", who: "self" }, { act: "sound", kind: "chime" }] },
+    { when: { on: "action", who: "bear", name: "back" }, do: [{ act: "undo" }] },
+    { when: { on: "action", who: "bear", name: "again" }, do: [{ act: "retry" }] },
+  ],
+  levels: [
+    { name: w("أول رفّ", "The first shelf", "המדף הראשון"), stars: { by: "moves", two: STORE_BEST[0] + 4, three: STORE_BEST[0] } },
+    { name: w("زاوية ضيّقة", "A tight corner", "פינה צרה"), stars: { by: "moves", two: STORE_BEST[1] + 12, three: STORE_BEST[1] } },
+    { name: w("المخزن الكبير", "The big store", "המחסן הגדול"), stars: { by: "moves", two: STORE_BEST[2] + 16, three: STORE_BEST[2] } },
+  ],
+  words: words(w("ترتيب المخزن", "The storeroom", "סידור המחסן"), w("ادفش كل الصناديق 📦 عالعلامات ⭕. الأسهم بتمشّي الدبدوب خطوة خطوة (أو كبسة جنبه، أو العصا عالموبايل). بيدفش صندوق واحد بس كل مرّة. Z بترجّع خطوة لورا، وR بتعيد المرحلة.", "Push every box 📦 onto a mark ⭕. The arrows step the bear a cell at a time (or a tap beside it, or the stick on a phone). It pushes one box at a time. Z takes a step back, R begins the level again.", "דחפו כל ארגז 📦 אל סימן ⭕. החצים מזיזים את הדובי משבצת אחר משבצת (או הקשה לידו, או המקל בטלפון). הוא דוחף ארגז אחד בכל פעם. Z מחזיר צעד אחורה, R מתחיל את השלב מחדש.")),
+};
+
+/**
+ * The sweets stall (M5b): three or more of a kind in a line, across or down, go, those above fall and new ones come in;
+ * twenty moves to make 2,000 points; a line of four or five is worth more.
+ */
+const sweet = (id: string, e: string) => ({ id, look: emoji(e), x: 0, y: 0, w: 56, h: 56, body: "static", template: true, tags: ["sweet"] });
+const SWEETS: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 607, winScore: 2000,
+  music: { mood: "lively", tempo: 118, volume: 0.4 },
+  board: { mode: "match", cols: 8, rows: 7, cell: 64, pieces: ["candy", "donut", "cupcake", "cookie", "lolly"], min: 3, moves: 20, points: 10, color: "accent-soft" },
+  things: [sweet("candy", "🍬"), sweet("donut", "🍩"), sweet("cupcake", "🧁"), sweet("cookie", "🍪"), sweet("lolly", "🍭")],
+  rules: [
+    { when: { on: "board", ev: "match", what: "", count: 4 }, do: [{ act: "score", add: 40 }, { act: "sound", kind: "power" }] },
+    { when: { on: "board", ev: "match", what: "", count: 5 }, do: [{ act: "score", add: 100 }, { act: "confetti" }, { act: "shake" }] },
+  ],
+  words: words(w("بسطة الحلو", "The sweets stall", "דוכן הממתקים"), w("بدّل حبّتين جنب بعض (اسحب وحدة صوب التانية، أو اكبس عليهن) لتصفّ تلاتة من نفس النوع. عشرين حركة لتوصل لـ 2000 نقطة، وأربعة أو خمسة بصف بيجيبوا أكتر.", "Swap two side by side (pull one toward the other, or tap both) to line up three of a kind. Twenty moves to reach 2,000 points; four or five in a line are worth more.", "החליפו שניים זה לצד זה (משכו אחד אל השני, או הקישו על שניהם) כדי לסדר שלושה מאותו סוג. עשרים מהלכים כדי להגיע ל־2,000 נקודות; ארבעה או חמישה בשורה שווים יותר.")),
+};
+
+/** Slide the numbers (M5b): eight numbered pieces and an empty cell; a tap on one in line with it slides them along. */
+const NUMBERS: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 709,
+  board: { mode: "slide", cols: 3, rows: 3, cell: 140, color: "accent-soft" },
+  things: [],
+  rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "sound", kind: "success" }, { act: "win" }] }],
+  levels: [{ stars: { by: "moves", two: 120, three: 60 } }],
+  words: words(w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), w("رتّب الأرقام من 1 لـ 8. اكبس على رقم جنب الخانة الفاضية (أو بنفس صفّها أو عامودها) ليتزحلق لعندها، أو استعمل الأسهم.", "Put the numbers in order from 1 to 8. Tap a number beside the empty cell (or in its row or column) to slide it there, or use the arrows.", "סדרו את המספרים מ־1 עד 8. הקישו על מספר ליד המשבצת הריקה (או בשורה או בעמודה שלה) כדי להחליק אותו לשם, או השתמשו בחצים.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -947,5 +1050,8 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "hills", name: w("التلال", "The hills", "הגבעות"), line: w("أرض بشكلها الحقيقي: مطالع ونزلات", "Ground in its real shape: up and down the slopes", "קרקע בצורתה האמיתית: עליות וירידות"), icon: "⛰️", game: HILLS },
   { key: "garden", name: w("حارسة الجنينة", "The garden guard", "שומרת הגן"), line: w("رشّ عالحشرات وين ما بتأشّري، خمس موجات", "Spray the bugs where you point, five waves", "רססו את החרקים לאן שמצביעים, חמישה גלים"), icon: "🐝", game: GARDEN },
   { key: "keepers", name: w("حرّاس الدرب", "The path keepers", "שומרי השביל"), line: w("ابني أبراج بترمي لحالها، ست موجات", "Build towers that shoot by themselves, six waves", "בנו מגדלים שיורים בעצמם, שישה גלים"), icon: "🏹", game: KEEPERS },
+  { key: "storeroom", name: w("ترتيب المخزن", "The storeroom", "סידור המחסן"), line: w("ادفش الصناديق عالعلامات خطوة خطوة", "Push the boxes onto the marks, step by step", "דחפו את הארגזים אל הסימנים, צעד אחר צעד"), icon: "📦", game: STOREROOM },
+  { key: "sweets", name: w("بسطة الحلو", "The sweets stall", "דוכן הממתקים"), line: w("صفّ تلاتة من نفس النوع بعشرين حركة", "Line up three of a kind in twenty moves", "סדרו שלושה מאותו סוג בעשרים מהלכים"), icon: "🍬", game: SWEETS },
+  { key: "numbers", name: w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), line: w("زحلق الأرقام لترتّبها", "Slide the numbers into order", "החליקו את המספרים לסדר"), icon: "🔢", game: NUMBERS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { READY_GAMES } from "../src/pageTree/gameReady";
+import { newGame, startGame, type GameState } from "../src/pageTree/gameEngine";
+import { gameOf } from "../src/pageTree/gameSpec";
+import { besideOf, moveOf } from "../src/pageTree/gameGrid";
 
 // G0 of the games stage (docs/game-engine-plan.ar.md): a game on a shop page, drawn by three.js and played with
 // the keyboard and a finger. The game here is small and certain: Enter drops a gift from the middle onto the bag.
@@ -728,6 +731,91 @@ test("M5a: the path keepers on a shop page: a tap on ➕ builds a tower for gold
   // The first wave walks in and the towers down some of it.
   await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score")), { timeout: 25000 }).toBeGreaterThan(0);
   if (OUT) await s.screenshot({ path: path.join(OUT, "keepers.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M5b: the storeroom on a shop page: the bear steps on the arrows and pushes the boxes onto the marks, the level cleared in its fewest steps (three stars); a phone gets the stick, the step back and the level again", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "storeroom")!.game);
+  await page.goto(PATH);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("pt_game_progress_")) localStorage.removeItem(k); });
+  await page.reload();
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("0");
+  const keys: Record<string, string> = { L: "ArrowLeft", R: "ArrowRight", U: "ArrowUp", D: "ArrowDown" };
+  // A step back on Z: the first step taken and taken back.
+  await page.keyboard.press("ArrowRight");
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  await page.waitForTimeout(250);
+  await page.keyboard.press("z");
+  await expect(s).toHaveAttribute("data-pt-game-moves", "0");
+  for (const k of "RRLLDRR") {
+    await page.keyboard.press(keys[k]);
+    await page.waitForTimeout(220);
+  }
+  await expect(s).toHaveAttribute("data-pt-game-phase", "done");
+  await expect(s.locator("[data-pt-game-stars]")).toHaveAttribute("data-pt-game-stars", "3");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "storeroom.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(p.locator("[data-pt-game-stick]")).toBeVisible();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["↩️", "🔄"]);
+  // A tap to the right of the bear: a step that way.
+  const box = (await stage(p).locator("canvas").boundingBox())!;
+  await stage(p).locator("canvas").tap({ position: { x: (510 / 960) * box.width, y: (270 / 540) * box.height } });
+  await expect(stage(p)).toHaveAttribute("data-pt-game-moves", "1");
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await phone.close();
+});
+
+test("M5b: the sweets' board and the numbers on a shop page: a swap that makes a line clears it (a move used), a number slid into the empty cell", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const say = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, string>).en ?? "" : typeof v === "string" ? v : "");
+  // The same board as the page deals (the same seed): a move found on it here.
+  const dealt = (key: string): GameState => { const g = newGame(gameOf(READY_GAMES.find((x) => x.key === key)!.game, say)!); startGame(g); return g; };
+  const at = async (st: GameState, i: number) => {
+    const bd = st.spec.board!, box = (await stage(page).locator("canvas").boundingBox())!;
+    return { x: box.x + ((bd.x + ((i % bd.cols) + 0.5) * bd.cell) / 960) * box.width, y: box.y + ((bd.y + (Math.floor(i / bd.cols) + 0.5) * bd.cell) / 540) * box.height };
+  };
+  await publish(page, READY_GAMES.find((g) => g.key === "sweets")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("20");
+  const sweets = dealt("sweets");
+  const kinds = sweets.board!.cells.map((n) => sweets.bodies.find((b) => b.n === n)?.of ?? "");
+  const [a, b] = moveOf(kinds, 8, 7, 3)!;
+  // Pulled from one onto its neighbour.
+  const from = await at(sweets, a), to = await at(sweets, b);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x * 3) / 4, (from.y + to.y * 3) / 4, { steps: 4 });
+  await page.mouse.up();
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThanOrEqual(30);
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("19");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "sweets.png") });
+
+  await publish(page, READY_GAMES.find((g) => g.key === "numbers")!.game);
+  await page.goto(PATH);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  const numbers = dealt("numbers");
+  const e = numbers.board!.cells.indexOf(0);
+  const near = [besideOf(3, 3, e, 1, 0), besideOf(3, 3, e, -1, 0), besideOf(3, 3, e, 0, 1), besideOf(3, 3, e, 0, -1)].find((i) => i >= 0)!;
+  const tap = await at(numbers, near);
+  await page.mouse.click(tap.x, tap.y);
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "numbers.png") });
   expect(errors).toEqual([]);
 });
 

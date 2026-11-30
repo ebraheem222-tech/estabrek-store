@@ -257,7 +257,7 @@ test("M4: the bag: picked into up to a kind's most, used with its key or a tap (
   expect(s.score).toBe(0);
   press(s, "P"); press(s, "P"); press(s, "P");
   expect(s.bag.potion).toBe(2);
-  expect(hudOf(s)).toEqual({ vars: [{ name: "gold", icon: "💰", text: "2" }, { name: "open", icon: "🚪", text: "✗" }], bag: [{ name: "potion", icon: "🧪", n: 2, use: true }], hp: [1, 5], wave: null });
+  expect(hudOf(s)).toEqual({ vars: [{ name: "gold", icon: "💰", text: "2" }, { name: "open", icon: "🚪", text: "✗" }], bag: [{ name: "potion", icon: "🧪", n: 2, use: true }], hp: [1, 5], wave: null, moves: null });
   press(s, "H");
   expect([s.bag.potion, hero.hp, s.score]).toEqual([1, 3, 1]);
   stepGame(s, input({ uses: ["potion"] }));
