@@ -767,6 +767,68 @@ const TRAIL: Raw = {
   words: words(w("الدرب", "The trail", "השביל"), w("ستّ مراحل عالخريطة، كل وحدة معمولة من قطع. لمّ البلّوط، ونطّ فوق القنافذ والنحل، والعلم الأحمر 🚩 بيحفظلك مكانك. 🏁 بيخلّص المرحلة وبيفتح اللي بعدها، والنجوم عالبلّوط (وبالشتي عالسرعة).", "Six levels on the map, each made of pieces. Gather the acorns, land on the hedgehogs and bees, and a red flag 🚩 keeps your place. 🏁 ends a level and opens the next; the stars are for the acorns (in the rain, for being quick).", "שישה שלבים במפה, כל אחד בנוי מחלקים. אספו בלוטים, נחתו על הקיפודים והדבורים, ודגל אדום 🚩 שומר לכם את המקום. 🏁 מסיים שלב ופותח את הבא; הכוכבים על הבלוטים (בגשם, על המהירות).")),
 };
 
+/**
+ * The hills (M2): ground drawn as its real shape (hills and a valley going in and out: cut into convex pieces for the
+ * physics), a goat that walks up the slopes and is stopped by a steep side it has to jump, rocks that fall and roll
+ * down the slopes for real, clovers along them, and cactuses met only on their own outlines (not their boxes).
+ */
+const HILLS_W = 2400, HILLS_H = 540;
+/** Points of the world (pixels) as a thing's outline: in the box from (x0, y0), w by h, each -0.5…0.5. */
+const outline = (pts: Array<[number, number]>, x0: number, y0: number, w: number, h: number): Array<[number, number]> =>
+  pts.map(([x, y]) => [Math.round(((x - x0) / w - 0.5) * 1000) / 1000, Math.round(((y - y0) / h - 0.5) * 1000) / 1000]);
+// Its top, left to right: flat, up a hill, down to a valley, a step to jump, a plateau, down, a second hill, flat.
+const HILL_TOP: Array<[number, number]> = [[0, 440], [300, 440], [450, 385], [600, 330], [700, 318], [820, 340], [960, 420], [1100, 432], [1128, 322], [1300, 300], [1420, 326], [1560, 408], [1700, 420], [1810, 368], [1900, 350], [2000, 366], [2150, 420], [HILLS_W, 420]];
+const hillAt = (x: number) => {
+  for (let i = 1; i < HILL_TOP.length; i++) {
+    const [x0, y0] = HILL_TOP[i - 1], [x1, y1] = HILL_TOP[i];
+    if (x <= x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return 420;
+};
+/** A stretch of a top line from x0 to x1, down to `bottom`: a thing's place and its outline (a thing is 2000 wide at most). */
+function strip(id: string, top: Array<[number, number]>, x0: number, x1: number, bottom: number, more: Record<string, unknown>) {
+  const at = (x: number) => {
+    for (let i = 1; i < top.length; i++) if (x <= top[i][0]) return top[i - 1][1] + ((x - top[i - 1][0]) / (top[i][0] - top[i - 1][0])) * (top[i][1] - top[i - 1][1]);
+    return top[top.length - 1][1];
+  };
+  const pts: Array<[number, number]> = [[x0, at(x0)], ...top.filter(([x]) => x > x0 && x < x1), [x1, at(x1)], [x1, bottom], [x0, bottom]];
+  const y0 = Math.min(...pts.map(([, y]) => y));
+  return { id, x: (x0 + x1) / 2, y: (y0 + bottom) / 2, w: x1 - x0, h: bottom - y0, shape: "poly", points: outline(pts, x0, y0, x1 - x0, bottom - y0), ...more };
+}
+const HILL_BACK_TOP: Array<[number, number]> = [[0, 360], [380, 250], [640, 290], [980, 200], [1350, 270], [1700, 190], [2050, 260], [HILLS_W, 230]];
+// A cactus's outline in its box: the trunk and two arms (between them, nothing hurts).
+const CACTUS: Array<[number, number]> = [[-0.12, -0.5], [0.12, -0.5], [0.12, -0.1], [0.3, -0.1], [0.3, -0.36], [0.45, -0.36], [0.45, 0.06], [0.12, 0.06], [0.12, 0.5], [-0.12, 0.5], [-0.12, 0.16], [-0.45, 0.16], [-0.45, -0.26], [-0.3, -0.26], [-0.3, 0], [-0.12, 0]];
+const clover = (i: number, x: number) => ({ id: `clover${i}`, look: emoji("🍀"), x, y: Math.round(hillAt(x) - 46), w: 30, h: 30, body: "none", tags: ["clover"] });
+const cactus = (i: number, x: number) => ({ id: `cactus${i}`, look: emoji("🌵"), x, y: Math.round(hillAt(x) - 27), w: 46, h: 56, body: "none", shape: "poly", points: CACTUS, tags: ["thorn"] });
+const HILLS: Raw = {
+  w: 960, h: 540, ww: HILLS_W, wh: HILLS_H, bg: "accent-soft", edges: "sides", gravity: 2500, lives: 3, time: 150, seed: 2402, transition: "circle",
+  camera: { follow: "#player", lerp: 0.14 },
+  layers: [{ kind: "gradient", color: "surface", color2: "accent-soft", factor: 0, y: 0, h: 1 }],
+  things: [
+    strip("back", HILL_BACK_TOP, 0, 1200, 470, { look: { kind: "box", color: "surface" }, body: "none" }),
+    strip("back2", HILL_BACK_TOP, 1200, HILLS_W, 470, { look: { kind: "box", color: "surface" }, body: "none" }),
+    strip("ground", HILL_TOP, 0, 1200, HILLS_H, { look: { kind: "box", color: "accent" }, body: "static", solid: true, friction: 0.9, tags: ["ground"] }),
+    strip("ground2", HILL_TOP, 1200, HILLS_W, HILLS_H, { look: { kind: "box", color: "accent" }, body: "static", solid: true, friction: 0.9, tags: ["ground"] }),
+    {
+      id: "goat", look: faces("accent", ["idle", ["🐐"]], ["hurt", ["😵"]]), x: 120, y: 390, w: 44, h: 44, body: "dynamic", control: "platform", speed: 290, jump: 900, tags: ["player"],
+      hp: 3, guard: 1.2, knock: 300,
+    },
+    ...[260, 520, 700, 880, 1210, 1380, 1640, 1860, 1960, 2240].map((x, i) => clover(i, x)),
+    ...[400, 1000, 1500, 2080].map((x, i) => cactus(i, x)),
+    { id: "rock", look: { kind: "circle", color: "text" }, x: 0, y: 0, w: 38, h: 38, body: "rigid", shape: "circle", density: 2, friction: 0.8, bounce: 0.15, life: 9, template: true, tags: ["rock"] },
+    { id: "flag", look: emoji("🏁"), x: 2320, y: Math.round(hillAt(2320) - 30), w: 44, h: 44, body: "none", tags: ["goal"] },
+  ],
+  rules: [
+    { when: { on: "every", seconds: 3 }, do: [{ act: "spawn", what: "rock", at: "top" }] },
+    { when: { on: "hit", a: "#player", b: "#clover" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] },
+    { when: { on: "hit", a: "#player", b: "#thorn" }, do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "sound", kind: "hit" }] },
+    { when: { on: "hit", a: "#player", b: "#rock" }, do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] },
+    { when: { on: "hit", a: "#player", b: "#goal" }, do: [{ act: "confetti" }, { act: "win" }] },
+    { when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "home", who: "self" }, { act: "sound", kind: "hit" }] },
+  ],
+  words: words(w("التلال", "The hills", "הגבעות"), w("الأرض بشكلها الحقيقي: اطلع عالتلال ونزال، ونطّ عالدرجة العالية. لمّ البرسيم 🍀 وانتبه من الصبّار 🌵 (بس الصبّار نفسه بيجرح، مش اللي حواليه) ومن الصخر اللي بيتدحرج. 🏁 بآخر الطريق.", "The ground in its real shape: up the hills and down, and jump the high step. Gather the clovers 🍀 and mind the cactuses 🌵 (only the cactus itself hurts, not the air round it) and the rolling rocks. 🏁 is at the end of the way.", "הקרקע בצורתה האמיתית: עלו על הגבעות וירדו, וקפצו על המדרגה הגבוהה. אספו תלתנים 🍀 והיזהרו מהקקטוסים 🌵 (רק הקקטוס עצמו פוצע, לא האוויר סביבו) ומהסלעים המתגלגלים. 🏁 בסוף הדרך.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -791,5 +853,6 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "friends", name: w("صحاب", "Two friends", "שני חברים"), line: w("لاعبين اتنين عنفس الكيبورد", "Two players on one keyboard", "שני שחקנים על מקלדת אחת"), icon: "🐱", game: FRIENDS },
   { key: "vault", name: w("الخزنة", "The vault", "הכספת"), line: w("مفاتيح وبواب، صحّة وشنطة", "Keys and doors, health and a bag", "מפתחות ודלתות, בריאות ותיק"), icon: "🗝️", game: VAULT },
   { key: "trail", name: w("الدرب", "The trail", "השביל"), line: w("خريطة مراحل ونجوم ونقاط حفظ", "A map of levels, stars and checkpoints", "מפת שלבים, כוכבים ונקודות שמירה"), icon: "🗺️", game: TRAIL },
+  { key: "hills", name: w("التلال", "The hills", "הגבעות"), line: w("أرض بشكلها الحقيقي: مطالع ونزلات", "Ground in its real shape: up and down the slopes", "קרקע בצורתה האמיתית: עליות וירידות"), icon: "⛰️", game: HILLS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

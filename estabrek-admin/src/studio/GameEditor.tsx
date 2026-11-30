@@ -37,7 +37,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { Modal } from "../components/ui/Modal";
 import { MediaLibraryModal } from "../components/media/MediaLibraryModal";
 import type { Lang } from "../lib/lang";
-import { frameLook, framePic, gameOf, keyName, keysOf, type GameLook } from "../../../estabrek-storefront/src/pageTree/gameSpec";
+import { autoCell, frameLook, framePic, gameOf, keyName, keysOf, partLook, type GameLook } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { NO_INPUT, STEP, coverOf, endGame, holdKey, hpShare, hudOf, isSafe, levelCount, levelMap, newGame, startGame, starsOf, stepGame, timeLeft, type GameInput, type GameState } from "../../../estabrek-storefront/src/pageTree/gameEngine";
 import { drawCover, lookCanvas, sheetFrame } from "../../../estabrek-storefront/src/pageTree/gameDraw";
 import { needsPhysics, physJoints, type Rapier } from "../../../estabrek-storefront/src/pageTree/gamePhysics";
@@ -58,7 +58,9 @@ import {
   BUILT_IN_NAMES, COND_NAMES, HP_OUT_NAMES, OP_NAMES, VAR_KIND_NAMES, VAR_OF_NAMES, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind,
   withItemName, withNewItem, withPickupRule, withVarName, withoutItem,
   STAR_NAMES, levelInfos, withCheckpointRule, withLevelInfo, withLevelRule,
+  ROLES, ROLE_LINES, ROLE_NAMES, roleOf, withRole,
 } from "./gameEdit";
+import { PictureThings, TileSheet } from "./GameFromPicture";
 import { say } from "./say";
 
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
@@ -128,7 +130,16 @@ function LookView({ look, colours, lang, poly }: { look: Obj; colours: Record<st
     const first = String(pics?.[0] ?? "🙂");
     return isPicture(first) ? <img src={first} alt="" draggable={false} className="h-full w-full object-contain" /> : <LookView look={{ kind: "emoji", emoji: first, color: look.color }} colours={colours} lang={lang} />;
   }
-  if (look.kind === "image" && typeof look.src === "string") return <img src={look.src} alt="" draggable={false} className="h-full w-full object-cover" />;
+  if (look.kind === "image" && typeof look.src === "string") {
+    // M2: only its part of the picture (a tile of a sheet), its pixels kept sharp.
+    const crop = cropOf(look.crop);
+    if (crop) {
+      const [cx, cy, cw, ch] = crop;
+      const at = (v: number, size: number) => (size < 1 ? `${(v / (1 - size)) * 100}%` : "0%");
+      return <div className="h-full w-full" style={{ backgroundImage: `url("${look.src}")`, backgroundSize: `${100 / cw}% ${100 / ch}%`, backgroundPosition: `${at(cx, cw)} ${at(cy, ch)}`, backgroundRepeat: "no-repeat", imageRendering: "pixelated" }} data-testid="game-ed-crop" />;
+    }
+    return <img src={look.src} alt="" draggable={false} className="h-full w-full object-cover" />;
+  }
   if (look.kind === "emoji" || look.kind === "text") {
     const words = look.kind === "emoji" ? String(look.emoji ?? "⭐") : String(obj(look.text)[lang] ?? obj(look.text).ar ?? obj(look.text).en ?? "");
     return (
@@ -138,6 +149,23 @@ function LookView({ look, colours, lang, poly }: { look: Obj; colours: Record<st
     );
   }
   return <div className="h-full w-full" style={{ background: fill, borderRadius: look.kind === "circle" ? "50%" : 2 }} />;
+}
+
+/** M2: a thing's role with one click (its settings and its ready rules). */
+function RolePick({ game, id, busy, onChange }: { game: Obj; id: string; busy: boolean; onChange: (label: string, next: Obj) => void }) {
+  const thing = thingsOf(game).find((t) => t.id === id);
+  const now = thing ? roleOf(thing) : "";
+  return (
+    <div className="space-y-1 rounded-lg bg-white/4 p-2" data-testid="game-ed-role">
+      <div className="text-[11px] font-medium text-white/60">{say("دوره بكبسة (مع قواعده)|Its role with a click (and its rules)|התפקיד בלחיצה (עם הכללים)")}</div>
+      <div className="flex flex-wrap gap-1">
+        {ROLES.map((r) => (
+          <button key={r} type="button" aria-pressed={now === r} disabled={busy} title={say(ROLE_LINES[r])} onClick={() => onChange(say(ROLE_NAMES[r]), withRole(game, id, r))} className={`rounded-full border px-2 py-0.5 text-[11px] ${now === r ? "border-accent-400 bg-accent-500/20 text-white" : "border-white/12 text-white/65"}`} data-testid="game-ed-role-pick" data-role={r}>{say(ROLE_NAMES[r])}</button>
+        ))}
+      </div>
+      {now ? <p className="text-[10px] leading-4 text-white/45">{say(ROLE_LINES[now])}</p> : null}
+    </div>
+  );
 }
 
 type Drag = { id: string; mode: "move" | "size"; px: number; py: number; x: number; y: number; w: number; h: number };
@@ -164,6 +192,8 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
   const [drag, setDrag] = useState<Drag | null>(null);
   // A thing's picture, its sprite sheet, or a picture for one of its states ("frame:run").
   const [picking, setPicking] = useState<null | string>(null);
+  // M2: things made from a picture.
+  const [fromPicture, setFromPicture] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const thing = things.find((t) => t.id === sel) ?? null;
   // G1b: the level painted and shown; a thing's path being drawn.
@@ -309,6 +339,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
             <div className="text-[11px] font-medium text-white/60">{say("ضيف شي|Add a thing|הוסיפו פריט")}</div>
             <div className="flex flex-wrap gap-1">
               {LOOK_STARTS.map(([key, label, look]) => <button key={key} type="button" className={btn} disabled={busy || trying} onClick={() => addThing(look, key === "emoji" ? "star" : key)} data-testid="game-ed-add" data-look={key}>+ {say(label)}</button>)}
+              <button type="button" className={btn} disabled={busy || trying || things.length >= 40} onClick={() => setFromPicture(true)} data-testid="game-ed-from-picture">📷 {say("أشياء من صورة|Things from a picture|פריטים מתמונה")}</button>
             </div>
             <div className="flex flex-wrap gap-1" role="listbox" aria-label={say("الأشياء|The things|הפריטים")}>
               {things.map((t) => (
@@ -318,6 +349,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
               ))}
             </div>
             {thing ? <ThingSettings key={String(thing.id)} thing={thing} is3d={Boolean(obj(game.view3d).mode)} lang={lang} busy={busy || trying} set={(c, l) => setThing(String(thing.id), c, l)} onRemove={() => removeThing(String(thing.id))} onPicture={(kind) => setPicking(kind)} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : null}
+            {thing ? <RolePick key={`role-${String(thing.id)}`} game={game} id={String(thing.id)} busy={busy || trying} onChange={onChange} /> : null}
             {thing ? <HealthSettings key={`health-${String(thing.id)}`} game={game} id={String(thing.id)} busy={busy || trying} onChange={onChange} /> : null}
             {thing ? <ActionsSettings key={`actions-${String(thing.id)}`} game={game} id={String(thing.id)} busy={busy || trying} onChange={onChange} /> : <p className="text-[11px] text-white/40">{say("اختار شي لتعدّله، أو اسحبه بالعالم.|Choose a thing to change it, or drag it in the world.|בחרו פריט כדי לשנות אותו, או גררו אותו בעולם.")}</p>}
             </> : null}
@@ -395,6 +427,13 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
           </div>
         </div>
       </div>
+      {fromPicture ? <PictureThings open onClose={() => setFromPicture(false)} game={game} busy={busy} onChange={(l, next) => {
+        onChange(l, next);
+        // The new player picked first (else the first new thing that isn't only a look).
+        const fresh = thingsOf(next).filter((t) => !things.some((o) => o.id === t.id) && roleOf(t) !== "decor");
+        const first = fresh.find((t) => roleOf(t) === "player") ?? fresh[0];
+        if (first) setSel(String(first.id));
+      }} /> : null}
       <MediaLibraryModal open={picking !== null} onClose={() => setPicking(null)} title={picking === "sprite" ? say("صورة الحركات|The sprite sheet|גיליון הספרייטים") : picking?.startsWith("frame:") ? say("صورة للحالة|A picture for the state|תמונה למצב") : say("صورة الشي|The thing's picture|תמונת הפריט")} onSelect={(u) => {
         const kind = picking;
         setPicking(null);
@@ -862,7 +901,13 @@ function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Recor
       if (!t || !tileCanvas || !x || !s.tiles) return;
       tileCanvas.width = spec.ww; tileCanvas.height = spec.wh;
       x.clearRect(0, 0, spec.ww, spec.wh);
-      s.tiles.forEach((row, r) => row.forEach((ch, c) => { const k = t.kinds[ch]; if (k && !k.thing) x.drawImage(lookOf(`tile:${ch}`, k.look, t.size, t.size), c * t.size, r * t.size, t.size, t.size); }));
+      s.tiles.forEach((row, r) => row.forEach((ch, c) => {
+        const k = t.kinds[ch];
+        if (!k || k.thing) return;
+        // M2: an autotile kind's part for this cell.
+        const part = k.auto && k.look.kind === "image" ? autoCell(s.tiles!, c, r) : -1;
+        x.drawImage(lookOf(`tile:${ch}:${part}`, partLook(k, part), t.size, t.size), c * t.size, r * t.size, t.size, t.size);
+      }));
     };
     let frame = 0, last = performance.now(), acc = 0;
     const alerts: Array<{ x: number; y: number; t: number }> = [];
@@ -1291,9 +1336,14 @@ function HealthSettings({ game, id, busy, onChange }: { game: Obj; id: string; b
 /* ---------------------------------------------------------------- G1: a sprite sheet, the tile map, the camera */
 
 /** A raw look (the page's) as the shop's GameLook, its words in the language being edited. */
+/** M2: a part of a picture as the game reads it (four numbers 0…1), else none. */
+function cropOf(v: unknown): [number, number, number, number] | undefined {
+  return Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === "number" && Number.isFinite(n)) ? (v as [number, number, number, number]) : undefined;
+}
 function lookOf(raw: unknown, lang: Lang): GameLook {
   const x = obj(raw);
-  return { kind: (String(x.kind ?? "box") as GameLook["kind"]), color: String(x.color ?? "text"), ...(typeof x.src === "string" ? { src: x.src } : {}), ...(typeof x.emoji === "string" ? { emoji: x.emoji } : {}), text: String(obj(x.text)[lang] ?? obj(x.text).ar ?? obj(x.text).en ?? ""), ...(x.sheet ? { sheet: obj(x.sheet) as GameLook["sheet"] } : {}) };
+  const crop = x.kind === "image" ? cropOf(x.crop) : undefined;
+  return { kind: (String(x.kind ?? "box") as GameLook["kind"]), color: String(x.color ?? "text"), ...(typeof x.src === "string" ? { src: x.src } : {}), ...(typeof x.emoji === "string" ? { emoji: x.emoji } : {}), text: String(obj(x.text)[lang] ?? obj(x.text).ar ?? obj(x.text).en ?? ""), ...(x.sheet ? { sheet: obj(x.sheet) as GameLook["sheet"] } : {}), ...(crop ? { crop } : {}) };
 }
 
 /** A sprite sheet's cells and each state's run of frames. */
@@ -1349,11 +1399,16 @@ function TilesCanvas({ tiles, map, ww, wh, colours, lang }: { tiles: Obj; map: s
     map.forEach((row, r) => [...row].forEach((ch, c) => {
       const kind = obj(kinds[ch]);
       if (ch === "." || !Object.keys(kind).length) return;
-      let pic = looks.get(ch);
+      // M2: an autotile kind shows the part of its set its neighbours call for.
+      const parts = Array.isArray(kind.auto) && kind.auto.length === 9 && obj(kind.look).kind === "image" ? kind.auto : null;
+      const part = parts ? autoCell(map, c, r) : -1;
+      let pic = looks.get(`${ch}:${part}`);
       if (!pic) {
-        const look = lookOf(kind.look, lang);
+        const base = lookOf(kind.look, lang);
+        const crop = parts ? cropOf(parts[part]) : undefined;
+        const look = crop ? { ...base, crop } : base;
         pic = lookCanvas(look, z, z, colours[look.color] ?? look.color, "sans-serif", lang !== "en", () => setLoaded((n) => n + 1));
-        looks.set(ch, pic);
+        looks.set(`${ch}:${part}`, pic);
       }
       ctx.drawImage(pic, c * z, r * z, z, z);
       if (kind.thing) { ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.font = `${Math.round(z * 0.3)}px sans-serif`; ctx.fillText("✦", c * z + 2, r * z + z * 0.3); }
@@ -1366,11 +1421,25 @@ function TilesCanvas({ tiles, map, ww, wh, colours, lang }: { tiles: Obj; map: s
 function TilesPanel({ game, brush, setBrush, level, setLevel, busy, colours, lang, onChange }: { game: Obj; brush: string; setBrush: (c: string) => void; level: number; setLevel: (i: number) => void; busy: boolean; colours: Record<string, string>; lang: Lang; onChange: (label: string, next: Obj) => void }) {
   const tiles = obj(game.tiles);
   const [picking, setPicking] = useState(false);
+  // M2: kinds of tile cut from a sheet.
+  const [sheet, setSheet] = useState(false);
+  const sheetButton = <button type="button" className={btn} disabled={busy} onClick={() => setSheet(true)} data-testid="game-ed-sheet">🧩 {say("بلاط من صورة|Tiles from a picture|אריחים מתמונה")}</button>;
+  const sheetModal = sheet ? <TileSheet open onClose={() => setSheet(false)} game={game} busy={busy} onChange={(l, next) => {
+    onChange(l, next);
+    // The brush: the first kind cut from the sheet (not the map's own first kind, when the map was made for them).
+    const made = obj(obj(next.tiles).kinds);
+    const fresh = Object.keys(made).find((ch) => !(ch in obj(tiles.kinds)) && obj(obj(made[ch]).look).kind === "image");
+    if (fresh) setBrush(fresh);
+  }} /> : null;
   if (!Object.keys(tiles).length) {
     return (
       <div className="space-y-2 rounded-lg bg-white/4 p-2 text-[11px] text-white/60">
         <p>{say("خريطة بلاط: أرض وحيطان ومنصّات بترسميها بالفرشاة، والعالم بيصير أعرض من الشاشة والكاميرا بتلحق اللاعب.|A tile map: ground, walls and platforms painted with a brush; the world grows wider than the screen and the camera follows the player.|מפת אריחים: קרקע, קירות ופלטפורמות בצביעה במברשת; העולם רחב מהמסך והמצלמה עוקבת אחרי השחקן.")}</p>
-        <button type="button" className={main} disabled={busy} onClick={() => onChange(say("خريطة بلاط|A tile map|מפת אריחים"), withTiles(game))} data-testid="game-ed-tiles-on">+ {say("خريطة بلاط|A tile map|מפת אריחים")}</button>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={main} disabled={busy} onClick={() => onChange(say("خريطة بلاط|A tile map|מפת אריחים"), withTiles(game))} data-testid="game-ed-tiles-on">+ {say("خريطة بلاط|A tile map|מפת אריחים")}</button>
+          {sheetButton}
+        </div>
+        {sheetModal}
       </div>
     );
   }
@@ -1422,7 +1491,10 @@ function TilesPanel({ game, brush, setBrush, level, setLevel, busy, colours, lan
         ))}
         <button type="button" onClick={() => setBrush(".")} aria-pressed={brush === "."} className={`h-9 rounded-md border px-2 text-[11px] ${brush === "." ? "border-accent-400 bg-accent-500/20 text-white" : "border-white/12 text-white/65"}`} data-testid="game-ed-brush" data-char=".">{say("ممحاة|Rubber|מחק")}</button>
         <button type="button" className={btn} disabled={busy || !nextTileChar(game)} onClick={() => { const ch = nextTileChar(game); if (!ch) return; setTiles({ kinds: { ...kinds, [ch]: { look: { kind: "box", color: "accent" }, solid: true } } }, say("نوع بلاط جديد|A new kind of tile|סוג אריח חדש")); setBrush(ch); }} data-testid="game-ed-kind-add">+ {say("نوع|Kind|סוג")}</button>
+        {sheetButton}
       </div>
+      {sheetModal}
+      {Array.isArray(kind.auto) ? <p className="text-[10px] leading-4 text-white/45" data-testid="game-ed-kind-auto">{say("🧩 حوافه بتركب لحالها: كل خانة بتاخد قطعتها من التلات بتلات حسب جيرانها.|🧩 Its edges join by themselves: each cell takes its part of the three by three by its neighbours.|🧩 הקצוות מתחברים מעצמם: כל תא לוקח את החלק שלו מהשלושה על שלושה לפי השכנים.")}</p> : null}
       {brush !== "." && Object.keys(kind).length ? (
         <div className="space-y-1.5 rounded-lg bg-white/4 p-2" data-testid="game-ed-kind">
           <Row label={say("شكله|Its look|המראה")}><Choose label={say("شكله|Its look|המראה")} value={String(look.kind ?? "box")} options={[["box", say("مربّع|Box|ריבוע")], ["emoji", "⭐"], ["image", say("صورة|Picture|תמונה")]] as const} onPick={(k) => { if (k === "image") setPicking(true); else setKind({ look: { ...look, kind: k, ...(k === "emoji" && !look.emoji ? { emoji: "🧱" } : {}) } }); }} disabled={busy} /></Row>

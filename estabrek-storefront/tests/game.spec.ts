@@ -614,6 +614,72 @@ test("M3: the trail on a shop page: six levels on its map, the first played (its
   await phone.close();
 });
 
+test("M2: the hills on a shop page: the goat walks up the first hill on the ground's real shape, a clover gathered, rocks fall for real; no error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "hills")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(1600);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThan(0);
+  // Still all its lives: it never fell through the hill.
+  await expect(s).toHaveAttribute("data-pt-game-lives", "3");
+  await page.waitForTimeout(2600);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "hills.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M2: tiles cut from a sheet on a shop page: each its part of the picture, a 3×3 kind's edges joined, drawn flat and in 3D without an error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // A sheet of 4 × 3 cells of 16 px: a 3 × 3 set (a different colour in each part, a stripe on its top row) and a crate.
+  await page.setContent("<!doctype html><title>sheet</title>");
+  const png = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 48;
+    const x = c.getContext("2d")!;
+    const parts = ["#2f9e44", "#37b24d", "#2b8a3e", "#8d5a2b", "#a0522d", "#7a4a22", "#6b3f1d", "#5c3317", "#4d2a12"];
+    parts.forEach((col, i) => { x.fillStyle = col; x.fillRect((i % 3) * 16, Math.floor(i / 3) * 16, 16, 16); if (i < 3) { x.fillStyle = "#b2f2bb"; x.fillRect((i % 3) * 16, 0, 16, 4); } });
+    x.fillStyle = "#e8590c"; x.fillRect(48, 0, 16, 16); x.strokeStyle = "#862e09"; x.lineWidth = 2; x.strokeRect(49, 1, 14, 14);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.route("https://pics.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(png, "base64") }));
+  const crop = (c: number, r: number) => [c / 4, r / 3, 0.25, 1 / 3];
+  const sheetGame = (more: Record<string, unknown> = {}) => ({
+    w: 640, h: 360, bg: "surface", gravity: 2000, edges: "walls", seed: 3,
+    tiles: {
+      size: 40, cols: 16, rows: 9,
+      map: ["................", "................", "................", "...........C....", "......####......", "......####......", "................", "######....######", "######....######"],
+      kinds: {
+        "#": { look: { kind: "image", src: "https://pics.test/sheet.png", crop: crop(1, 0), color: "text" }, solid: true, auto: Array.from({ length: 9 }, (_, i) => crop(i % 3, Math.floor(i / 3))) },
+        "C": { look: { kind: "image", src: "https://pics.test/sheet.png", crop: crop(3, 0), color: "text" }, solid: true },
+      },
+    },
+    things: [{ id: "hero", look: { kind: "emoji", emoji: "🦊", color: "accent" }, x: 80, y: 200, w: 36, h: 36, body: "dynamic", control: "platform", speed: 220, jump: 700, tags: ["player"] }],
+    words: { title: en("Tiles"), help: en("Cut from a sheet"), start: en("Play") },
+    ...more,
+  });
+  await publish(page, sheetGame());
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.waitForTimeout(700);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "tiles-sheet.png") });
+  // The same map standing up in 3D.
+  await publish(page, sheetGame({ view3d: { mode: "wall", camera: "fixed" } }));
+  await page.goto(PATH);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.waitForTimeout(700);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "tiles-sheet-3d.png") });
+  expect(errors).toEqual([]);
+});
+
 test("a game with nothing in its world isn't shown", async ({ page }) => {
   await publish(page, { things: [{ id: "a", look: { kind: "box" }, x: 1, y: 1, w: 10, h: 10, template: true }] });
   await page.goto(PATH);

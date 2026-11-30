@@ -889,8 +889,11 @@ const GameFrames = z.object({
   states: z.record(GAME_TAG, z.object({ pics: z.array(GamePic).max(8), fps: gnum(1, 30).optional(), once: z.boolean().optional() }).strict()).refine((s) => Object.keys(s).length <= 12, "At most 12 states"),
   mirror: z.boolean().optional(),
 }).strict();
-const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional() }).strict()
-  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] });
+/** M2: a part of a picture (x, y, width, height, each 0…1 of it, inside it): a tile cut from a sheet of tiles. */
+const GameCrop = z.tuple([gnum(0, 1), gnum(0, 1), gnum(0.001, 1), gnum(0.001, 1)]).refine(([x, y, w, h]) => x + w <= 1.0001 && y + h <= 1.0001, "A part of the picture inside it");
+const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional(), crop: GameCrop.optional() }).strict()
+  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] })
+  .refine((l) => !l.crop || l.kind === "image", { message: "Only a picture has a part of it shown", path: ["crop"] });
 /** M4: a value a variable holds or a rule compares (a number, yes/no, short words), how it compares, and a variable (the
  *  game's or a thing's: a name the game doesn't keep for itself, its kind, start, most; the game's may show with an icon). */
 const GAME_VALUE = z.union([gnum(-99999, 99999), z.boolean(), z.string().max(40).regex(/^[^<>]*$/)]);
@@ -925,7 +928,9 @@ const GameTiles = z.object({
   gen: z.enum(["maze", "mix"]).optional(),
   piece: gint(2, 40).optional(),
   count: gint(1, 50).optional(),
-  kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional() }).strict()).refine((k) => Object.keys(k).length <= 12, "At most 12 kinds of tile"),
+  // M2: up to 24 kinds; an autotile kind's nine parts of its picture (three by three, read across).
+  kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional(), auto: z.array(GameCrop).length(9).optional() }).strict()
+    .refine((k) => !k.auto || (k.look.kind === "image" && !k.thing), { message: "An autotile kind is a picture's nine parts", path: ["auto"] })).refine((k) => Object.keys(k).length <= 24, "At most 24 kinds of tile"),
 }).strict();
 const GameLayer = z.object({ kind: z.enum(["color", "gradient", "image"]), color: color.optional(), color2: color.optional(), src: src.optional(), factor: gnum(0, 1).optional(), y: gnum(0, 1).optional(), h: gnum(0.05, 1).optional() }).strict();
 const GameThing = z.object({
@@ -948,9 +953,9 @@ const GameThing = z.object({
   // G1b: how far it sees; the way it goes round (points after its start, from it).
   sight: gnum(0, 3000).optional(),
   path: z.object({ points: z.array(z.tuple([gnum(-8000, 8000), gnum(-8000, 8000)])).min(1).max(12), loop: z.boolean().optional(), smooth: z.boolean().optional() }).strict().optional(),
-  // G2: a rigid thing's shape (a convex one's points in its box, -0.5…0.5) and material.
+  // G2: a thing's shape (M2: its outline's points in its box, -0.5…0.5, up to 32, going in and out) and material.
   shape: z.enum(["box", "circle", "poly"]).optional(),
-  points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(8).optional(),
+  points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(32).optional(),
   density: gnum(0.05, 50).optional(),
   friction: gnum(0, 2).optional(),
   drag: gnum(0, 20).optional(),
@@ -972,7 +977,7 @@ const GameThing = z.object({
   knock: gnum(0, 2000).optional(),
   bar: z.boolean().optional(),
   hpOut: z.enum(["auto", "destroy", "life", "lose", "none"]).optional(),
-}).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "A convex shape needs three points or more", path: ["points"] });
+}).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "An outline needs three points or more", path: ["points"] });
 const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("start") }).strict(),
   z.object({ on: z.literal("every"), seconds: gnum(0.2, 60) }).strict(),

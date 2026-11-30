@@ -8,6 +8,11 @@ import type { Obj } from "./gameEdit";
 
 vi.mock("../components/media/MediaLibraryModal", () => ({ MediaLibraryModal: () => null }));
 vi.mock("../components/ui/Modal", () => ({ Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
+// M2: pictures read and saved by hand here (no canvas in the test's page); the cut editor isn't opened.
+vi.mock("../components/media/CutoutEditor", () => ({ CutoutEditor: () => null }));
+vi.mock("./gamePictureIO", () => ({ readPixels: vi.fn(), savePictures: vi.fn() }));
+import { readPixels, savePictures } from "./gamePictureIO";
+import type { Pixels } from "./gamePicture";
 
 // G0b: the game editor: the world dragged into place, things added and taken out, rules built from menus, and the
 // game tried right there.
@@ -652,5 +657,112 @@ describe("the game editor", () => {
     const trying = screen.getByTestId("game-ed-trying");
     expect(trying.getAttribute("data-phase")).toBe("playing");
     expect(Number(trying.getAttribute("data-score"))).toBeGreaterThan(0);
+  });
+
+  test("M2: things from a picture: its pieces found, each given a role, saved as their own pictures and added with their outlines and rules", async () => {
+    type RGBA = [number, number, number, number];
+    const pic = (w: number, h: number, at: (x: number, y: number) => RGBA | null): Pixels => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(at(x, y) ?? [0, 0, 0, 0], (y * w + x) * 4);
+      return { width: w, height: h, data };
+    };
+    const inBox = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const scene = pic(200, 120, (x, y) => (y >= 100 ? [30, 200, 80, 255] : inBox(x, y, 20, 40, 39, 89) || inBox(x, y, 20, 70, 69, 89) ? [220, 30, 40, 255] : (x - 150) ** 2 + (y - 60) ** 2 <= 225 ? [30, 60, 220, 255] : null));
+    vi.mocked(readPixels).mockResolvedValue(scene);
+    vi.mocked(savePictures).mockImplementation(async (list) => list.map((_, i) => `https://pics.test/piece-${i + 1}.png`));
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 2000, edges: "sides", things: [{ id: "hero", look: { kind: "emoji", emoji: "🦊" }, x: 100, y: 100, w: 40, h: 40 }] }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("game-ed-from-picture"));
+    fireEvent.change(screen.getByTestId("game-pic-address"), { target: { value: "https://pics.test/scene.png" } });
+    fireEvent.click(screen.getByTestId("game-pic-use"));
+    await waitFor(() => expect(screen.getAllByTestId("game-pic-piece")).toHaveLength(3));
+    expect(readPixels).toHaveBeenCalledWith("https://pics.test/scene.png");
+    // Its background is already clear: nothing to cut, nothing kept behind.
+    expect(screen.queryByTestId("game-pic-cut")).toBeNull();
+    expect(screen.queryByTestId("game-pic-back")).toBeNull();
+    const roles = screen.getAllByTestId("game-pic-role") as HTMLSelectElement[];
+    // The wide one along the bottom is guessed to be the ground.
+    expect(roles.map((r) => r.value)).toEqual(["ground", "decor", "decor"]);
+    fireEvent.change(roles[1], { target: { value: "hazard" } });
+    fireEvent.change(roles[2], { target: { value: "coin" } });
+    fireEvent.click(screen.getByTestId("game-pic-make"));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // Each piece saved as its own picture, its box's size.
+    expect(vi.mocked(savePictures).mock.calls[0][0].map((x) => [x.pixels.width, x.pixels.height])).toEqual([[200, 20], [50, 50], [31, 31]]);
+    const next = onChange.mock.calls.at(-1)![1] as Obj;
+    const things = next.things as Obj[];
+    expect(things.map((t) => t.id)).toEqual(["hero", "ground", "hazard", "coin"]);
+    // Laid in the world as the picture fits it (4.5 times: its height), its bottom on the world's.
+    expect(things[1]).toMatchObject({ body: "static", solid: true, shape: "poly", look: { kind: "image", src: "https://pics.test/piece-1.png" }, w: 900, h: 90, y: 495 });
+    expect((things[2].points as unknown[]).length).toBeGreaterThanOrEqual(6);
+    const whens = (next.rules as Obj[]).map((r) => obj(r.when));
+    expect(whens).toEqual(expect.arrayContaining([expect.objectContaining({ b: "#hazard" }), expect.objectContaining({ b: "#coin" })]));
+  });
+
+  test("M2: a picture with a background offers to take it away first; a thing's role with one click", async () => {
+    vi.mocked(readPixels).mockResolvedValue({ width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) });
+    const { onChange, things } = mount("catch");
+    fireEvent.click(screen.getByTestId("game-ed-from-picture"));
+    fireEvent.change(screen.getByTestId("game-pic-address"), { target: { value: "https://pics.test/photo.jpg" } });
+    fireEvent.click(screen.getByTestId("game-pic-use"));
+    await waitFor(() => expect(screen.getByTestId("game-pic-cut")).toBeTruthy());
+    expect(screen.getByTestId("game-pic-cut-bg")).toBeTruthy();
+    expect(screen.getByTestId("game-pic-cut-pick")).toBeTruthy();
+    expect(screen.queryByTestId("game-pic-make")).toBeNull();
+    // A role for the picked thing.
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "bag")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-role-pick").find((b) => b.getAttribute("data-role") === "hazard")!);
+    expect(onChange).toHaveBeenCalled();
+    expect(things().find((t) => t.id === "bag")!.tags).toContain("hazard");
+    expect(screen.getAllByTestId("game-ed-role-pick").find((b) => b.getAttribute("data-role") === "hazard")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("M2: tiles from a sheet: its cells counted, cells picked as solid, a platform, or a 3×3 set, added to the map", async () => {
+    type RGBA = [number, number, number, number];
+    const colours: Array<RGBA | null> = [[30, 200, 80, 255], [120, 80, 40, 255], null, [30, 200, 80, 255], [220, 30, 40, 255], [30, 60, 220, 255], [250, 200, 0, 255], [10, 10, 10, 255]];
+    const data = new Uint8ClampedArray(64 * 32 * 4);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) data.set(colours[Math.floor(y / 16) * 4 + Math.floor(x / 16)] ?? [0, 0, 0, 0], (y * 64 + x) * 4);
+    vi.mocked(readPixels).mockResolvedValue({ width: 64, height: 32, data });
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] }} onChange={onChange} />);
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "tiles")!);
+    fireEvent.click(screen.getByTestId("game-ed-sheet"));
+    fireEvent.change(screen.getByTestId("game-sheet-address"), { target: { value: "https://pics.test/sheet.png" } });
+    fireEvent.click(screen.getByTestId("game-sheet-use"));
+    await waitFor(() => expect(screen.getByTestId("game-sheet-count").textContent).toMatch(/4×2.*6/));
+    expect((screen.getByTestId("game-sheet-size") as HTMLInputElement).value).toBe("16");
+    const view = screen.getByTestId("game-sheet-view");
+    const cell = (c: number, r: number) => fireEvent.click(view, { clientX: ((c + 0.5) / 4) * 960, clientY: ((r + 0.5) / 2) * 540 });
+    cell(0, 0);
+    fireEvent.click(screen.getAllByTestId("game-sheet-use").find((b) => b.getAttribute("data-use") === "oneWay")!);
+    cell(1, 0);
+    // Empty, and a repeat: not picked.
+    cell(2, 0);
+    cell(3, 0);
+    expect(screen.getByTestId("game-sheet-picked").textContent).toMatch(/2/);
+    fireEvent.click(screen.getByTestId("game-sheet-make"));
+    const next = onChange.mock.calls.at(-1)![1] as Obj;
+    const kinds = obj(obj(next.tiles).kinds);
+    expect(Object.keys(kinds)).toEqual(["#", "=", "^"]);
+    expect(kinds["="]).toMatchObject({ solid: true, look: { kind: "image", src: "https://pics.test/sheet.png", crop: [0, 0, 0.25, 0.5] } });
+    expect(kinds["^"]).toMatchObject({ oneWay: true, look: { crop: [0.25, 0, 0.25, 0.5] } });
+    // The new kind is the brush, and its swatch shows only its part of the sheet.
+    expect(screen.getAllByTestId("game-ed-brush").find((b) => b.getAttribute("aria-pressed") === "true")!.getAttribute("data-char")).toBe("=");
+    expect(screen.getAllByTestId("game-ed-crop").length).toBeGreaterThanOrEqual(2);
+
+    // A 3 × 3 set from a sheet of three by three.
+    vi.mocked(readPixels).mockResolvedValue({ width: 48, height: 48, data: new Uint8ClampedArray(48 * 48 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7) % 251)) });
+    fireEvent.click(screen.getByTestId("game-ed-sheet"));
+    fireEvent.change(screen.getByTestId("game-sheet-address"), { target: { value: "https://pics.test/ground.png" } });
+    fireEvent.click(screen.getByTestId("game-sheet-use"));
+    await waitFor(() => expect(screen.getByTestId("game-sheet-count")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("game-sheet-size"), { target: { value: "16" } });
+    fireEvent.click(screen.getAllByTestId("game-sheet-use").find((b) => b.getAttribute("data-use") === "auto")!);
+    fireEvent.click(screen.getByTestId("game-sheet-view"), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByTestId("game-sheet-make"));
+    const set = obj(obj(obj(onChange.mock.calls.at(-1)![1] as Obj).tiles).kinds)["*"] as Obj;
+    expect(set).toMatchObject({ solid: true, look: { src: "https://pics.test/ground.png" } });
+    expect((set.auto as unknown[]).length).toBe(9);
+    expect(screen.getByTestId("game-ed-kind-auto")).toBeTruthy();
   });
 });

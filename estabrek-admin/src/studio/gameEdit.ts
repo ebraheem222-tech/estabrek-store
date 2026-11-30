@@ -8,6 +8,9 @@
  * M4: the game's variables and a thing's (a new one, one renamed with the rules that name it), the bag's kinds, a
  * rule's conditions and its other list, the new rules' first values and sentences.
  * M3: each level's own settings (kept with its level, gone with it), a rule only for one level, a ready checkpoint rule.
+ * M2: a thing's role with one click (player, enemy, coin, ground, hazard, goal, decor: its settings and its ready
+ *  rules); things made from a picture's pieces (their own pictures and outlines, what was behind them); kinds of tile
+ *  cut from a sheet (a cell each, or three by three as one kind whose edges join by themselves).
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -125,7 +128,7 @@ export const SPOT_NAMES = {
   front: "قدّام الأول وباتجاهه|In front of the first, going its way|לפני הראשון, בכיוון שלו",
 } as const;
 export const BODY_NAMES = { none: "بلا جسم|No body|בלי גוף", static: "ثابت|Fixed|קבוע", dynamic: "بيوقع ويندفع|Falls and is pushed|נופל ונדחף", kinematic: "بيمشي بسرعته|Moves by its speed|זז במהירותו", rigid: "جسم حقيقي: بيوقع وبيدور وبينكوّم|Rigid: falls, tumbles and stacks|קשיח: נופל, מתגלגל ונערם" } as const;
-/** A rigid thing's shapes: its box, a circle, and convex shapes made of points in the box (-0.5…0.5). */
+/** A thing's shapes: its box, a circle, and shapes made of points in the box (-0.5…0.5; M2: its outline, any). */
 export const SHAPE_PICKS: Array<[string, string, Array<[number, number]> | null]> = [
   ["box", "مربّع|Box|ריבוע", null],
   ["circle", "دائرة|Circle|עיגול", null],
@@ -654,4 +657,145 @@ export function newCond(test: keyof typeof COND_NAMES, game: Obj): Obj {
   const item = itemsOf(game)[0];
   if (item) return { test, of: "bag", name: String(item.name), op: ">=", value: 1 };
   return { test, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 1 };
+}
+
+/* ------------------------------------------------------------------ M2: roles, things from a picture, tiles from a sheet */
+
+export const ROLES = ["player", "enemy", "coin", "ground", "hazard", "goal", "decor"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_NAMES: Record<Role, string> = {
+  player: "🙂 لاعب|🙂 Player|🙂 שחקן",
+  enemy: "👾 عدو|👾 Enemy|👾 אויב",
+  coin: "💰 عملة بتنلقط|💰 A coin to pick up|💰 מטבע לאיסוף",
+  ground: "⛰️ أرض بيوقف عليها|⛰️ Ground to stand on|⛰️ קרקע לעמוד עליה",
+  hazard: "⚠️ خطر بيجرح|⚠️ A hazard that hurts|⚠️ סכנה שפוגעת",
+  goal: "🏁 هدف (آخر المرحلة)|🏁 A goal (the level's end)|🏁 יעד (סוף השלב)",
+  decor: "🖼️ زينة (بس صورة)|🖼️ Decor (only a picture)|🖼️ קישוט (רק תמונה)",
+};
+/** What each role does, told under its button. */
+export const ROLE_LINES: Record<Role, string> = {
+  player: "بيتحرّك بالأسهم (وبينطّ لما في جاذبية).|Moves on the arrows (and jumps when there's gravity).|זז בחצים (וקופץ כשיש כוח משיכה).",
+  enemy: "بيمشي رايح جاي، وبيجرح اللاعب (ولما في جاذبية بيندعس من فوق).|Walks to and fro and hurts the player (with gravity, it's landed on from above).|הולך הלוך ושוב ופוגע בשחקן (עם כוח משיכה, דורכים עליו מלמעלה).",
+  coin: "اللاعب بيلقّطها: نقطة.|The player picks it up: a point.|השחקן אוסף: נקודה.",
+  ground: "صلبة: بيوقفوا عليها وبيطلعوا عالمطالع بشكلها الحقيقي.|Solid: stood on, its slopes walked up on its real shape.|מוצקה: עומדים עליה ועולים במדרונות בצורתה האמיתית.",
+  hazard: "بيجرح اللاعب لما يلمسه.|Hurts the player who touches it.|פוגע בשחקן שנוגע בו.",
+  goal: "اللاعب بيوصله: المرحلة الجاية، أو الفوز.|The player reaches it: the next level, or the win.|השחקן מגיע אליו: השלב הבא, או הניצחון.",
+  decor: "بس شكل: ما بيوقف حدا وما بيعمل إشي.|Only a look: stops nobody, does nothing.|רק מראה: לא עוצר אף אחד ולא עושה כלום.",
+};
+const ROLE_TAGS: Record<Role, string> = { player: "player", enemy: "enemy", coin: "coin", ground: "ground", hazard: "hazard", goal: "goal", decor: "decor" };
+const tagsOf = (t: Obj) => (Array.isArray(t.tags) ? (t.tags as unknown[]).filter((x): x is string => typeof x === "string") : []);
+/** The role a thing has (by its tag), "" if none. */
+export function roleOf(thing: Obj): Role | "" {
+  const tags = tagsOf(thing);
+  return ROLES.find((r) => tags.includes(ROLE_TAGS[r])) ?? "";
+}
+/** Is the game seen from the side (a world with gravity: platforms), else from above. */
+const fromSide = (game: Obj) => (Number(game.gravity) || 0) > 0;
+/** Has the game more than one level (its next one is a level, not the win). */
+const manyLevels = (game: Obj) => { const t = obj(game.tiles); return list(t.levels).length > 0 || (t.gen === "mix" && (Number(t.count) || 1) > 1); };
+/** The ready rules of a role (each added once: one with the same "when" is kept). */
+function roleRules(game: Obj, role: Role): Obj[] {
+  const side = fromSide(game);
+  const hit = (b: string) => ({ on: "hit", a: "#player", b });
+  switch (role) {
+    case "coin": return [{ when: hit("#coin"), do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] }];
+    case "enemy": return [side
+      ? { when: hit("#enemy"), if: [{ test: "above" }], do: [{ act: "damage", who: "other", amount: 1 }, { act: "speed", who: "self", vx: 0, vy: -600 }, { act: "sound", kind: "pop" }], else: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] }
+      : { when: hit("#enemy"), do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] }];
+    case "hazard": return [{ when: hit("#hazard"), do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "sound", kind: "hit" }] }];
+    case "goal": return [{ when: hit("#goal"), do: manyLevels(game) ? [{ act: "next" }] : [{ act: "confetti" }, { act: "win" }] }];
+    case "player": return side && game.edges !== "walls" ? [{ when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "home", who: "self" }, { act: "sound", kind: "hit" }] }] : [];
+    default: return [];
+  }
+}
+/** A role's settings for a thing (its body, how it moves, whether it stops others). */
+function roleSettings(game: Obj, role: Role, thing: Obj): Obj {
+  const side = fromSide(game);
+  const still = { control: "none", behave: "none", solid: false };
+  switch (role) {
+    case "player": return { body: "dynamic", control: side ? "platform" : "fourWay", behave: "none", speed: Number(thing.speed) || 260, ...(side ? { jump: Number(thing.jump) || 820 } : {}), keepIn: true, solid: false, template: false };
+    case "enemy": return { body: side ? "dynamic" : "kinematic", control: "none", behave: "patrol", speed: 90, solid: false };
+    case "coin": return { ...still, body: "none" };
+    case "ground": return { ...still, body: "static", solid: true };
+    case "hazard": return { ...still, body: "static" };
+    case "goal": return { ...still, body: "none" };
+    default: return { ...still, body: "none" };
+  }
+}
+/**
+ * The game with a thing given a role: its settings, its role's tag (in place of another role's), and the role's ready
+ * rules (those the game hasn't already). A new player takes the camera when the world is bigger than the view.
+ */
+export function withRole(game: Obj, id: string, role: Role): Obj {
+  const things = thingsOf(game);
+  const t = things.find((x) => x.id === id);
+  if (!t) return game;
+  const roleTags = new Set(Object.values(ROLE_TAGS));
+  const tags = [...tagsOf(t).filter((x) => !roleTags.has(x)), ROLE_TAGS[role]].slice(-GAME_LIMITS.tags);
+  let next: Obj = { ...game, things: things.map((x) => (x.id === id ? { ...x, ...roleSettings(game, role, x), tags } : x)) };
+  const have = new Set(rulesOf(next).map((r) => JSON.stringify(r.when)));
+  const add = roleRules(next, role).filter((r) => !have.has(JSON.stringify(r.when)));
+  if (add.length) next = { ...next, rules: [...rulesOf(next), ...add].slice(0, GAME_LIMITS.rules) };
+  if (role === "player") {
+    const [ww, wh] = worldSize(next);
+    const w = Number(next.w) || 960, h = Number(next.h) || 540;
+    if ((ww > w || wh > h) && !obj(next.camera).follow) next = { ...next, camera: { ...obj(next.camera), follow: "#player", lerp: 0.14 } };
+  }
+  return next;
+}
+
+/** A thing made from a piece of a picture: its own picture's address, its place in the world, its outline, its role. */
+export type PictureThing = { src: string; x: number; y: number; w: number; h: number; points: Array<[number, number]>; role: Role; outline: boolean };
+/**
+ * The game with things made from a picture's pieces (as many as it may still hold), each its own picture, place and
+ * outline (its real shape), then its role; and `back` (what was behind them, the picture with their places filled) as
+ * the first thing, drawn behind the others. The world as wide as `worldW` when it's given (the camera follows then).
+ */
+export function withPictureThings(game: Obj, made: PictureThing[], back: { src: string; x: number; y: number; w: number; h: number } | null, worldW = 0): { game: Obj; ids: string[] } {
+  let next: Obj = worldW ? { ...game, ww: Math.round(worldW) } : { ...game };
+  const room = GAME_LIMITS.things - thingsOf(next).length;
+  if (room <= 0) return { game, ids: [] };
+  const fit = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  const ids: string[] = [];
+  if (back && room > made.length) {
+    const id = freshId(next, "backdrop");
+    next = { ...next, things: [{ id, look: { kind: "image", src: back.src, color: "surface" }, x: fit(back.x, -2000, 4000), y: fit(back.y, -2000, 4000), w: fit(back.w, 4, 2000), h: fit(back.h, 4, 2000), body: "none", tags: ["decor"] }, ...thingsOf(next)] };
+  }
+  for (const m of made.slice(0, GAME_LIMITS.things - thingsOf(next).length)) {
+    const id = freshId(next, m.role === "decor" ? "piece" : m.role);
+    const shaped = m.outline && m.points.length >= 3;
+    const thing: Obj = { id, look: { kind: "image", src: m.src, color: "accent" }, x: fit(m.x, -2000, 4000), y: fit(m.y, -2000, 4000), w: fit(m.w, 4, 2000), h: fit(m.h, 4, 2000), body: "none", ...(shaped ? { shape: "poly", points: m.points } : {}) };
+    next = withRole({ ...next, things: [...thingsOf(next), thing] }, id, m.role);
+    ids.push(id);
+  }
+  return { game: next, ids };
+}
+
+/** How a cell of a sheet becomes a kind of tile: solid, a platform stood on from above, only a look, or the corner of a 3×3 set. */
+export const SHEET_USES = ["solid", "oneWay", "decor", "auto"] as const;
+export type SheetUse = (typeof SHEET_USES)[number];
+export const SHEET_USE_NAMES: Record<SheetUse, string> = {
+  solid: "صلبة|Solid|מוצק",
+  oneWay: "منصّة من فوق|A platform from above|פלטפורמה מלמעלה",
+  decor: "زينة (بتنعدّى)|Decor (passed through)|קישוט (עוברים דרכו)",
+  auto: "3×3 حوافها بتركب لحالها|3×3 whose edges join by themselves|3×3 שהקצוות שלו מתחברים מעצמם",
+};
+type Crop = [number, number, number, number];
+/** A cell picked from a sheet: its part of the sheet (or a 3×3 set's nine parts, the top one shown as its look), and its use. */
+export type SheetPick = { crop: Crop; auto: Crop[] | null; use: SheetUse };
+/** The game with kinds of tile cut from a sheet (a tile map made first if it has none), each on its own free mark. */
+export function withSheetKinds(game: Obj, src: string, picks: SheetPick[]): { game: Obj; chars: string[] } {
+  let next = Object.keys(obj(game.tiles)).length ? game : withTiles(game);
+  const chars: string[] = [];
+  for (const p of picks) {
+    const tiles = obj(next.tiles), kinds = obj(tiles.kinds);
+    if (Object.keys(kinds).length >= GAME_LIMITS.tileKinds) break;
+    const ch = nextTileChar(next);
+    if (!ch) break;
+    const look = { kind: "image", src, color: "text", crop: p.auto ? p.auto[1] : p.crop };
+    const kind: Obj = { look, ...(p.use === "solid" || p.use === "auto" ? { solid: true } : p.use === "oneWay" ? { oneWay: true } : {}), ...(p.auto ? { auto: p.auto } : {}) };
+    next = { ...next, tiles: { ...tiles, kinds: { ...kinds, [ch]: kind } } };
+    chars.push(ch);
+  }
+  return { game: next, chars };
 }

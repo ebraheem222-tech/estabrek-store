@@ -207,6 +207,30 @@ describe("a game on the page", () => {
     expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "explode", radius: 5 }] }] }).length).toBeGreaterThan(0);
   });
 
+  test("M2: outlines of up to 32 points, a part of a picture, 24 kinds of tile and an autotile kind's nine parts", () => {
+    const ring = Array.from({ length: 32 }, (_, i) => [Math.round(Math.cos(i / 5.1) * 450) / 1000, Math.round(Math.sin(i / 5.1) * 450) / 1000]);
+    const nine = Array.from({ length: 9 }, (_, i) => [(i % 3) / 3, Math.floor(i / 3) / 3, 1 / 3, 1 / 3]);
+    const sheet = { kind: "image", src: "https://pics.test/sheet.png" };
+    const base = {
+      things: [
+        thing("hill", { body: "static", solid: true, shape: "poly", points: ring }),
+        thing("piece", { look: { kind: "image", src: "https://pics.test/a.png", crop: [0.25, 0, 0.5, 0.5] } }),
+      ],
+      tiles: {
+        size: 40, cols: 3, rows: 2, map: ["...", "###"],
+        kinds: { "#": { look: { ...sheet, crop: nine[1] }, solid: true, auto: nine }, ...Object.fromEntries("ABCDEFGHIJKLMNOPQRSTUVW".split("").map((c) => [c, { look: { ...sheet, crop: [0, 0, 0.5, 0.5] } }])) },
+      },
+    };
+    expect(issues(base)).toEqual([]);
+    // 33 points, a part past the picture's edge, a part of an emoji, 25 kinds, eight parts, a set that isn't a picture.
+    expect(issues({ ...base, things: [thing("hill", { shape: "poly", points: [...ring, [0, 0]] })] }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, things: [thing("p", { look: { kind: "image", src: "https://pics.test/a.png", crop: [0.75, 0, 0.5, 0.5] } })] }).join()).toMatch(/inside it/);
+    expect(issues({ ...base, things: [thing("p", { look: { kind: "emoji", emoji: "⭐", crop: [0, 0, 0.5, 0.5] } })] }).join()).toMatch(/Only a picture/);
+    expect(issues({ ...base, tiles: { ...base.tiles, kinds: { ...base.tiles.kinds, Z: { look: sheet } } } }).join()).toMatch(/At most 24 kinds/);
+    expect(issues({ ...base, tiles: { ...base.tiles, kinds: { "#": { look: sheet, auto: nine.slice(1) } } } }).length).toBeGreaterThan(0);
+    expect(issues({ ...base, tiles: { ...base.tiles, kinds: { "#": { look: { kind: "box", color: "text" }, auto: nine } } } }).join()).toMatch(/nine parts/);
+  });
+
   test("M3: up to 50 levels, each its own settings, a map to pick them from, levels made of pieces, a checkpoint", () => {
     const map = ["....", "####"];
     const base = {
