@@ -28,7 +28,7 @@
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 12, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 24, points: 32, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
 export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
 /** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
  *  own state is its name. */
@@ -38,7 +38,8 @@ export const ACTION_MOVES = ["", "jump", "dash"] as const;
 export const GAME_ANIMS = ["idle", "run", "jump", "fall"] as const;
 export const LAYER_KINDS = ["color", "gradient", "image"] as const;
 export const GAME_BODIES = ["none", "static", "dynamic", "kinematic", "rigid"] as const;
-/** A rigid thing's shape: its box, a circle in it, or a convex shape of points (each in the box, -0.5…0.5). */
+/** A thing's shape: its box, a circle in it, or its outline's points (each in the box, -0.5…0.5; M2: up to 32, going in
+ *  and out, as traced round its picture). A rigid thing has it in Rapier's world; the others meet and stand on it. */
 export const GAME_SHAPES = ["box", "circle", "poly"] as const;
 export const GAME_CONTROLS = ["none", "leftRight", "fourWay", "platform", "pointer", "drag", "sling", "car", "walk"] as const;
 /** G4a: the 3D view: none (flat), the world on the ground, or the world standing as a wall with depth. */
@@ -102,9 +103,11 @@ export type GameSheet = { cols: number; rows: number; fps: number; anims: Partia
  */
 export type GameFrameState = { pics: string[]; fps: number; once: boolean };
 export type GameFrames = { states: Record<string, GameFrameState>; mirror: boolean };
-/** `poly`: a box drawn as the thing's convex shape (its points, each in the box, -0.5…0.5). `fit`: a picture inside
- *  its box (a frame's), not covering it. */
-export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]>; frames?: GameFrames; fit?: "contain" };
+/** `poly`: a box drawn as the thing's shape (its points, each in the box, -0.5…0.5). `fit`: a picture inside its box
+ *  (a frame's), not covering it. `crop` (M2): only a part of the picture (x, y, width, height, each 0…1 of it): a tile
+ *  cut from a sheet of tiles. */
+export type Crop = [number, number, number, number];
+export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]>; frames?: GameFrames; fit?: "contain"; crop?: Crop };
 /**
  * An action of a thing (M1): its name (rules and its pictures' state go by it), its key and whether a touch screen
  * gets a button for it (showing `icon`, or the key), how long before it can be done again, how long its pictures
@@ -131,8 +134,10 @@ export type GameCond =
   | { test: "above" };
 /** A kind of tile on the map: how it looks; solid (stops bodies), a one-way platform (only from above), its tags (rules
  *  meet it by them); or, `thing`, a template put at each of its cells when the game starts (a coin, an enemy, a flag),
- *  or a thing in the world (the player) put at its first cell: where it starts on that level. */
-export type GameTileKind = { look: GameLook; solid: boolean; oneWay: boolean; tags: string[]; thing: string; height: number };
+ *  or a thing in the world (the player) put at its first cell: where it starts on that level. `auto` (M2): nine parts of
+ *  its picture (a set of three by three: corners, edges and middle, read across), and each cell shows the one its
+ *  neighbours of the same kind call for, so the edges of a piece of ground join by themselves (autotile). */
+export type GameTileKind = { look: GameLook; solid: boolean; oneWay: boolean; tags: string[]; thing: string; height: number; auto?: Crop[] };
 export type GameTiles = {
   size: number; cols: number; rows: number; map: string[]; kinds: Record<string, GameTileKind>;
   /** The levels after the first (whose map is `map`), each a map of the same size. */
@@ -479,6 +484,45 @@ export function framePic(look: GameLook, state: string, age: number): string {
 /** A frame as a look of its own (a picture inside the thing's box, or an emoji). */
 export const frameLook = (pic: string, color: string): GameLook => (/^(https:\/\/|\/)/.test(pic) ? { kind: "image", src: pic, color, fit: "contain" } : { kind: "emoji", emoji: pic, color });
 
+/** A part of a picture (each 0…1 of it, inside it, not too small). */
+function cropOf(v: unknown): Crop | undefined {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n))) return undefined;
+  const x = num(v[0], 0, 1, 0), y = num(v[1], 0, 1, 0);
+  const w = num(v[2], 0.001, 1 - x, 1 - x), h = num(v[3], 0.001, 1 - y, 1 - y);
+  return w >= 0.001 && h >= 0.001 ? [x, y, w, h] : undefined;
+}
+
+/**
+ * Which of the nine parts a cell of an autotile kind shows (0…8, read across: top-left, top, top-right, left, middle,
+ * right, bottom-left, bottom, bottom-right), by its four neighbours of the same kind (past the map's edge counts as the
+ * same, so the ground at the bottom shows no edge there). A row on its own shows the top row (a ledge's top); a column
+ * on its own, the middle column.
+ */
+type Cells = ReadonlyArray<ArrayLike<string>>;
+export function autoCell(map: Cells, c: number, r: number): number {
+  const ch = map[r]?.[c];
+  const same = (cc: number, rr: number) => rr < 0 || rr >= map.length || cc < 0 || cc >= (map[rr]?.length ?? 0) || map[rr][cc] === ch;
+  const up = same(c, r - 1), down = same(c, r + 1), left = same(c - 1, r), right = same(c + 1, r);
+  const row = up && down ? 1 : !up && down ? 0 : up && !down ? 2 : 0;
+  const col = left && right ? 1 : !left && right ? 0 : left && !right ? 2 : 1;
+  return row * 3 + col;
+}
+/** A kind's cells on the map, by the part of its set each shows (-1: its one look, not an autotile kind). */
+export function tileParts(map: Cells, ch: string, kind: GameTileKind): Map<number, Array<[number, number]>> {
+  const out = new Map<number, Array<[number, number]>>();
+  const auto = Boolean(kind.auto && kind.look.kind === "image");
+  for (let r = 0; r < map.length; r++) for (let c = 0; c < map[r].length; c++) {
+    if (map[r][c] !== ch) continue;
+    const part = auto ? autoCell(map, c, r) : -1;
+    let cells = out.get(part);
+    if (!cells) out.set(part, (cells = []));
+    cells.push([c, r]);
+  }
+  return out;
+}
+/** How a part of a kind's set looks (-1: its own look). */
+export const partLook = (kind: GameTileKind, part: number): GameLook => (part >= 0 && kind.auto ? { ...kind.look, crop: kind.auto[part] } : kind.look);
+
 const TILE_CHAR = /^[!-~]$/;
 function tilesOf(raw: unknown, say: Say, ids: Set<string>): GameTiles | null {
   const x = obj(raw);
@@ -492,11 +536,15 @@ function tilesOf(raw: unknown, say: Say, ids: Set<string>): GameTiles | null {
     const kind = pick(lk.kind, GAME_LOOKS, "box");
     const look: GameLook = { kind: kind === "sprite" ? "image" : kind === "frames" ? "box" : kind, color: colourOf(lk.color, "text") };
     if (look.kind === "image") { const src = srcOf(lk.src); if (src) look.src = src; else look.kind = "box"; }
+    if (look.kind === "image") { const crop = cropOf(lk.crop); if (crop) look.crop = crop; }
     if (look.kind === "emoji") look.emoji = typeof lk.emoji === "string" && lk.emoji.length <= 8 && lk.emoji.trim() ? lk.emoji : "⬛";
     if (look.kind === "text") look.text = say(lk.text).slice(0, 4);
     const thing = typeof kk.thing === "string" && ids.has(kk.thing) ? kk.thing : "";
     const tags = (Array.isArray(kk.tags) ? kk.tags : []).filter((t): t is string => typeof t === "string" && TAG.test(t)).slice(0, GAME_LIMITS.tags);
     kinds[ch] = { look, solid: !thing && kk.solid === true, oneWay: !thing && kk.oneWay === true, tags, thing, height: num(kk.height, 0, 1000, 0) };
+    // Nine parts of its picture, all of them readable, or none.
+    const auto = look.kind === "image" && !thing && Array.isArray(kk.auto) && kk.auto.length === 9 ? kk.auto.map(cropOf) : [];
+    if (auto.length === 9 && auto.every(Boolean)) kinds[ch].auto = auto as Crop[];
   }
   // Each row as long as the map is wide; what isn't a kind of tile is empty.
   const mapOf = (v: unknown) => {
@@ -526,6 +574,7 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
   const kind = pick(lk.kind, GAME_LOOKS, "box");
   const look: GameLook = { kind, color: colourOf(lk.color, "accent") };
   if (kind === "image") { const src = srcOf(lk.src); if (src) look.src = src; else look.kind = "box"; }
+  if (look.kind === "image") { const crop = cropOf(lk.crop); if (crop) look.crop = crop; }
   if (kind === "emoji") look.emoji = typeof lk.emoji === "string" && lk.emoji.length <= 8 && lk.emoji.trim() ? lk.emoji : "⭐";
   if (kind === "text") look.text = say(lk.text).slice(0, 40);
   if (kind === "sprite") {
@@ -548,8 +597,8 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     const icon = typeof a.icon === "string" && a.icon.trim() && a.icon.length <= 4 && !/[<>"'`]/.test(a.icon) ? a.icon.trim() : "";
     return [{ name, key: pick(a.key, GAME_KEYS, "Space"), button: a.button === true, icon, cooldown: num(a.cooldown, 0, 30, 0.3), pose: num(a.pose, 0, 5, 0.3), move: pick(a.move, ACTION_MOVES, ""), power: num(a.power, 0, 3000, 0) }];
   });
-  // Its shape (a circle look is a circle unless told), a convex shape's points in its box.
-  const points = (Array.isArray(x.points) ? x.points : []).slice(0, 8).flatMap((p): Array<[number, number]> =>
+  // Its shape (a circle look is a circle unless told), its outline's points in its box.
+  const points = (Array.isArray(x.points) ? x.points : []).slice(0, GAME_LIMITS.points).flatMap((p): Array<[number, number]> =>
     Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number" && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [[num(p[0], -0.5, 0.5, 0), num(p[1], -0.5, 0.5, 0)]] : []);
   let shape = pick(x.shape, GAME_SHAPES, look.kind === "circle" ? "circle" : "box");
   if (shape === "poly" && points.length < 3) shape = "box";

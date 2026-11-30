@@ -4,6 +4,7 @@ import { READY_GAMES } from "../../../estabrek-storefront/src/pageTree/gameReady
 import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf, withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction } from "./gameEdit";
 import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, withItemName, withNewItem, withPickupRule, withVarName, withoutItem } from "./gameEdit";
 import { levelInfos, withCheckpointRule, withLevelInfo, withLevelRule } from "./gameEdit";
+import { ROLES, ROLE_NAMES, roleOf, withPictureThings, withRole, withSheetKinds } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -365,5 +366,91 @@ describe("editing a game", () => {
     expect(text).toMatch(/key.*≥ 1.*30.*gold \+5/);
     expect(text).toContain(say("؛ وإلا ← |; else → |; אחרת ← "));
     expect(ruleText({ when: { on: "var", name: "lives", op: "<", value: 2 }, do: [{ act: "set", of: "self", name: "hp", value: 3 }] })).toMatch(/< 2.*= 3/);
+  });
+
+  test("M2: a thing's role with one click: its settings, its tag in place of another role's, its ready rules once", () => {
+    const side = { w: 960, h: 540, gravity: 2000, things: [{ id: "a", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40, tags: ["shiny", "coin"] }, { id: "b", look: { kind: "box" }, x: 300, y: 100, w: 40, h: 40 }] } as Obj;
+    for (const r of ROLES) expect(say(ROLE_NAMES[r]).length).toBeGreaterThan(2);
+    expect(roleOf(thingsOf(side)[0])).toBe("coin");
+    let g = withRole(side, "a", "player");
+    const a = thingsOf(g)[0];
+    expect(a).toMatchObject({ body: "dynamic", control: "platform", keepIn: true, tags: ["shiny", "player"] });
+    expect(roleOf(a)).toBe("player");
+    // Seen from the side, a player falling out loses a life.
+    expect(rulesOf(g).map((r) => obj(r.when).on)).toEqual(["out"]);
+    g = withRole(g, "b", "enemy");
+    expect(thingsOf(g)[1]).toMatchObject({ body: "dynamic", behave: "patrol", tags: ["enemy"] });
+    // Landed on from above, else it hurts.
+    expect(rulesOf(g)[1]).toMatchObject({ when: { on: "hit", a: "#player", b: "#enemy" }, if: [{ test: "above" }] });
+    // Again: no second rule.
+    expect(rulesOf(withRole(g, "b", "enemy"))).toHaveLength(2);
+    for (const r of ["coin", "ground", "hazard", "goal", "decor"] as const) {
+      const one = withRole(g, "b", r);
+      expect(roleOf(thingsOf(one)[1])).toBe(r);
+      expect(read(one).things).toHaveLength(2);
+    }
+    expect(thingsOf(withRole(g, "b", "ground"))[1]).toMatchObject({ body: "static", solid: true, control: "none" });
+    // The goal: the win in a game of one level, the next level in a game of many.
+    expect(rulesOf(withRole(g, "b", "goal")).at(-1)!.do).toEqual([{ act: "confetti" }, { act: "win" }]);
+    expect(rulesOf(withRole({ ...g, tiles: { size: 40, cols: 2, rows: 1, map: [".."], levels: [[".."]], kinds: {} } }, "b", "goal")).at(-1)!.do).toEqual([{ act: "next" }]);
+    // From above (no gravity): a player on four ways; an enemy that hurts (nothing to land on).
+    const top = withRole(withRole({ ...side, gravity: 0 }, "a", "player"), "b", "enemy");
+    expect(thingsOf(top)[0].control).toBe("fourWay");
+    expect(rulesOf(top).map((r) => obj(r.when).on)).toEqual(["hit"]);
+    expect(rulesOf(top)[0].if).toBeUndefined();
+    // A wider world: the camera follows the new player.
+    expect(obj(withRole({ ...side, ww: 3000 }, "a", "player").camera).follow).toBe("#player");
+    // The shop reads every role's game.
+    expect(read(g).rules).toHaveLength(2);
+  });
+
+  test("M2: things from a picture's pieces (their pictures, places, outlines and roles), what was behind them first", () => {
+    const g = { w: 960, h: 540, gravity: 2000, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] } as Obj;
+    const L: Array<[number, number]> = [[-0.5, -0.5], [0, -0.5], [0, 0], [0.5, 0], [0.5, 0.5], [-0.5, 0.5]];
+    const made = withPictureThings(g, [
+      { src: "https://pics.test/1.png", x: 480, y: 500, w: 960, h: 80, points: L, role: "ground", outline: true },
+      { src: "https://pics.test/2.png", x: 200, y: 300, w: 60, h: 60, points: L, role: "coin", outline: false },
+      { src: "https://pics.test/3.png", x: 9000, y: 300, w: 3000, h: 60, points: [], role: "decor", outline: true },
+    ], { src: "https://pics.test/back.jpg", x: 480, y: 270, w: 960, h: 540 }, 2400);
+    expect(made.ids).toEqual(["ground", "coin", "piece"]);
+    const things = thingsOf(made.game);
+    expect(things.map((t) => t.id)).toEqual(["backdrop", "hero", "ground", "coin", "piece"]);
+    expect(things[0]).toMatchObject({ look: { kind: "image", src: "https://pics.test/back.jpg" }, body: "none", tags: ["decor"] });
+    expect(things[2]).toMatchObject({ shape: "poly", points: L, body: "static", solid: true, look: { src: "https://pics.test/1.png" } });
+    expect(things[3].shape).toBeUndefined();
+    // Kept in the game's bounds (a place, a size).
+    expect(things[4]).toMatchObject({ x: 4000, w: 2000 });
+    expect(made.game.ww).toBe(2400);
+    // The coin's rule, and the shop reads it all (the outline as the ground's shape).
+    expect(rulesOf(made.game).some((r) => obj(r.when).b === "#coin")).toBe(true);
+    const spec = read(made.game);
+    expect(spec.things.find((t) => t.id === "ground")!.points).toHaveLength(6);
+    expect(spec.ww).toBe(2400);
+    // A full game takes no more.
+    const full = { ...g, things: Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, look: { kind: "box" }, x: 0, y: 0, w: 10, h: 10 })) };
+    expect(withPictureThings(full, [{ src: "https://pics.test/1.png", x: 0, y: 0, w: 10, h: 10, points: [], role: "coin", outline: false }], null).ids).toEqual([]);
+  });
+
+  test("M2: kinds of tile cut from a sheet: a map made first, each kind its part, a 3×3 set as one kind", () => {
+    const g = { w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] } as Obj;
+    const nine = Array.from({ length: 9 }, (_, i): [number, number, number, number] => [(i % 3) / 4, Math.floor(i / 3) / 4, 0.25, 0.25]);
+    const made = withSheetKinds(g, "https://pics.test/sheet.png", [
+      { crop: [0.75, 0, 0.25, 0.25], auto: null, use: "solid" },
+      { crop: [0.75, 0.25, 0.25, 0.25], auto: null, use: "oneWay" },
+      { crop: [0.75, 0.5, 0.25, 0.25], auto: null, use: "decor" },
+      { crop: nine[0], auto: nine, use: "auto" },
+    ]);
+    expect(made.chars).toEqual(["=", "^", "*", "+"]);
+    const kinds = obj(obj(made.game.tiles).kinds);
+    expect(kinds["="]).toEqual({ look: { kind: "image", src: "https://pics.test/sheet.png", color: "text", crop: [0.75, 0, 0.25, 0.25] }, solid: true });
+    expect(kinds["^"]).toMatchObject({ oneWay: true });
+    expect(obj(kinds["*"]).solid).toBeUndefined();
+    expect(kinds["+"]).toMatchObject({ solid: true, auto: nine, look: { crop: nine[1] } });
+    const spec = read(made.game);
+    expect(spec.tiles!.kinds["+"].auto).toHaveLength(9);
+    expect(spec.tiles!.kinds["="].look.crop).toEqual([0.75, 0, 0.25, 0.25]);
+    // As many kinds as a map may have.
+    const many = withSheetKinds(made.game, "https://pics.test/sheet.png", Array.from({ length: 40 }, () => ({ crop: [0, 0, 0.25, 0.25] as [number, number, number, number], auto: null, use: "solid" as const })));
+    expect(Object.keys(obj(obj(many.game.tiles).kinds)).length).toBe(24);
   });
 });

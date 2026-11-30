@@ -43,6 +43,8 @@
  *  - M3: up to 50 levels, each with its own clock and stars (its points, or how quickly it's done); a game of levels
  *    picked from a map, each a game of its own (cleared: "done", its stars); a checkpoint the player starts again
  *    from; levels made of pieces of the drawn maps, joined where their edges match.
+ *  - M2: a thing's real shape (its outline, gameShape.ts): two things meet on it, and a solid one with an outline (a
+ *    hill, a rock) is stood on and stopped by it (a slope climbed, a steep side a wall).
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
 import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
@@ -50,6 +52,7 @@ import { findPath, mazeOf, onTrack, rayBox, rayCells, trackOf, type Track } from
 import { noteFreq } from "./gameSound";
 import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d, physStep3d, physWorld3d, type Phys3, type Rapier3 } from "./gamePhysics3d";
 import { heightOf3d, shapeOf3d } from "./gameSpec";
+import { hasOutline, placed, pushOut, shapesMeet } from "./gameShape";
 import { aimPath, isRigid, needsPhysics, physAdd, physCut, physExplode, physFree, physHome, physPush, physSpeed, physStep, physWorld, type Broken, type Phys, type Rapier } from "./gamePhysics";
 
 export const STEP = 1 / 60;
@@ -110,6 +113,8 @@ export type Body = {
   hp: number;
   safeUntil: number;
   knockUntil: number;
+  /** M2: the thing with an outline it stood on last step (it follows that slope down, not falling off it each step). */
+  slope: number;
   vars: Record<string, GameValue>;
 };
 export type GameInput = {
@@ -223,7 +228,7 @@ function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, v
     n, of: thing.id, thing, x, y, w: thing.w, h: thing.h, vx, vy, rot: 0, born, grounded: false, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false,
     mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
     pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
-    hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, vars: varStarts(thing.vars),
+    hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, slope: 0, vars: varStarts(thing.vars),
   };
 }
 /** Variables as they begin. */
@@ -955,7 +960,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
       for (const a of s.bodies) {
         if (a.dead || !isWho(w.a, { id: a.of, tags: a.thing.tags }) || !(byKey || tapped.includes(a))) continue;
         for (const b of s.bodies) {
-          if (b === a || b.dead || !isWho(w.b, { id: b.of, tags: b.thing.tags }) || !overlap(boxOf(a), boxOf(b), 1)) continue;
+          if (b === a || b.dead || !isWho(w.b, { id: b.of, tags: b.thing.tags }) || !overlap(boxOf(a), boxOf(b), 1) || !shapesMeet(a, b)) continue;
           fire(s, r, { self: a, other: b });
         }
       }
@@ -1144,8 +1149,19 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (dynamicOnTiles && b.grounded && b.thing.behave === "patrol" && !groundAhead(s, b)) b.dir = b.dir === 1 ? -1 : 1;
     // Only a dynamic body is pushed by solids (a kinematic one, a paddle or a falling coin, just moves by its speed).
     if (b.thing.body !== "dynamic") continue;
+    const stoodOn = b.slope;
+    b.slope = 0;
     for (const o of solids) {
       if (o === b || !overlap(b, o)) continue;
+      // M2: a solid with an outline (a hill, a rock): stood on and stopped by its real shape.
+      if (hasOutline(o.thing) && !isRigid(o)) {
+        const got = pushOut(b, placed(o.thing.points, o), prevBottom, stoodOn === o.n);
+        const k = b.thing.bounce;
+        if (got.ground) { b.grounded = true; b.ride = o.n; b.slope = o.n; b.vy = k ? -Math.abs(b.vy) * k : 0; }
+        else if (got.head) b.vy = k ? Math.abs(b.vy) * k : 0;
+        if (got.side) { b.vx = k ? Math.abs(b.vx) * got.side * k : 0; if (b.thing.behave === "patrol") b.dir = got.side; }
+        continue;
+      }
       // Out along the shortest way; a bouncy body turns back, the rest stop on that side.
       const px = (b.w + o.w) / 2 - Math.abs(b.x - o.x), py = (b.h + o.h) / 2 - Math.abs(b.y - o.y);
       if (px < py) {
@@ -1220,7 +1236,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
       const both = s.phys?.bodies.has(a.n) && s.phys.bodies.has(b.n);
       const both3 = s.phys3?.bodies.has(a.n) && s.phys3.bodies.has(b.n);
       const key2 = `${Math.min(a.n, b.n)}:${Math.max(a.n, b.n)}`;
-      if (both3 ? !s.phys3!.touching.has(key2) : both ? !s.phys!.touching.has(key2) : !overlap(boxOf(a), boxOf(b), 1) || (s.phys3 && !heightsMeet(a, b))) continue;
+      // M2: on their real shapes when either has an outline.
+      if (both3 ? !s.phys3!.touching.has(key2) : both ? !s.phys!.touching.has(key2) : !overlap(boxOf(a), boxOf(b), 1) || (s.phys3 && !heightsMeet(a, b)) || !shapesMeet(a, b)) continue;
       const key = `${a.n}:${b.n}`;
       now.add(key);
       if (s.contacts.has(key)) continue;

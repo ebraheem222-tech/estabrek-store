@@ -15,7 +15,7 @@
  */
 import type * as T from "three";
 import type { Body, GameState } from "./gameEngine";
-import { frameLook, framePic, heightOf3d, shapeOf3d, type GameSpec, type GameThing } from "./gameSpec";
+import { frameLook, framePic, heightOf3d, partLook, shapeOf3d, tileParts, type GameSpec, type GameThing } from "./gameSpec";
 import { lookCanvas, sheetFrame } from "./gameDraw";
 import { alphaOf, burst, confetti, type Particles } from "./gameParticles";
 import { physJoints } from "./gamePhysics";
@@ -105,26 +105,27 @@ export function scene3d(o: Opts): Scene3D {
     if (!t || !s.tiles) return;
     for (const [ch, kind] of Object.entries(t.kinds)) {
       if (kind.thing) continue;
-      const cells: Array<[number, number]> = [];
-      s.tiles.forEach((row, r) => row.forEach((x, c) => { if (x === ch) cells.push([c, r]); }));
-      if (!cells.length) continue;
-      const plain = kind.look.kind === "box" || kind.look.kind === "circle";
-      // A picture or an emoji on a tile: only its shape shows (not the square round it).
-      const material = new THREE.MeshStandardMaterial({ color: plain ? colourOf(kind.look.color) : 0xffffff, roughness: 0.7, ...(plain ? {} : { map: texOf(kind.look, t.size, t.size, () => {}), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }) });
-      // A solid tile stands its full height; a platform and a tile to step on are thinner.
-      const hgt = kind.height || (kind.solid ? t.size : kind.oneWay ? t.size * 0.25 : t.size * 0.12);
-      const im = new THREE.InstancedMesh(cube, material, cells.length);
-      const m4 = new THREE.Matrix4();
-      cells.forEach(([c, r], i) => {
-        const cx = c * t.size + t.size / 2, cy = r * t.size + t.size / 2;
-        if (ground) { m4.makeScale(t.size, hgt, t.size); m4.setPosition(cx, hgt / 2, cy); }
-        else { m4.makeScale(t.size, t.size, hgt); m4.setPosition(cx, -cy, 0); }
-        im.setMatrixAt(i, m4);
-      });
-      im.castShadow = true;
-      im.receiveShadow = true;
-      scene.add(im);
-      tileMeshes.push(im);
+      // An autotile kind: each part of its set on the cells that show it.
+      for (const [part, cells] of tileParts(s.tiles, ch, kind)) {
+        const look = partLook(kind, part);
+        const plain = look.kind === "box" || look.kind === "circle";
+        // A picture or an emoji on a tile: only its shape shows (not the square round it).
+        const material = new THREE.MeshStandardMaterial({ color: plain ? colourOf(look.color) : 0xffffff, roughness: 0.7, ...(plain ? {} : { map: texOf(look, t.size, t.size, () => {}), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }) });
+        // A solid tile stands its full height; a platform and a tile to step on are thinner.
+        const hgt = kind.height || (kind.solid ? t.size : kind.oneWay ? t.size * 0.25 : t.size * 0.12);
+        const im = new THREE.InstancedMesh(cube, material, cells.length);
+        const m4 = new THREE.Matrix4();
+        cells.forEach(([c, r], i) => {
+          const cx = c * t.size + t.size / 2, cy = r * t.size + t.size / 2;
+          if (ground) { m4.makeScale(t.size, hgt, t.size); m4.setPosition(cx, hgt / 2, cy); }
+          else { m4.makeScale(t.size, t.size, hgt); m4.setPosition(cx, -cy, 0); }
+          im.setMatrixAt(i, m4);
+        });
+        im.castShadow = true;
+        im.receiveShadow = true;
+        scene.add(im);
+        tileMeshes.push(im);
+      }
     }
   };
 

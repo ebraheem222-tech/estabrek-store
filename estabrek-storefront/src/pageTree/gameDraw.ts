@@ -41,14 +41,19 @@ export function lookCanvas(look: GameLook, w: number, h: number, fill: string, f
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
-      const r = (inside ? Math.min : Math.max)(c.width / img.naturalWidth, c.height / img.naturalHeight);
-      const iw = img.naturalWidth * r, ih = img.naturalHeight * r;
+      // Only its part (M2: a tile of a sheet), else the whole picture.
+      const [cx, cy, cw, ch] = look.crop ?? [0, 0, 1, 1];
+      const sx = cx * img.naturalWidth, sy = cy * img.naturalHeight, sw = Math.max(1, cw * img.naturalWidth), sh = Math.max(1, ch * img.naturalHeight);
+      const r = (inside ? Math.min : Math.max)(c.width / sw, c.height / sh);
+      const iw = sw * r, ih = sh * r;
       x.clearRect(0, 0, c.width, c.height);
-      try { x.drawImage(img, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { if (!inside) box(); }
+      // A small tile made bigger keeps its pixels sharp (pixel art), not blurred.
+      x.imageSmoothingEnabled = !(look.crop && r >= 2);
+      try { x.drawImage(img, sx, sy, sw, sh, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { if (!inside) box(); }
     };
     img.src = look.src;
   } else if (look.poly && look.poly.length >= 3) {
-    // A rigid thing's convex shape, its points in its box.
+    // A thing's own shape, its points in its box.
     x.fillStyle = fill;
     x.beginPath();
     look.poly.forEach(([px, py], i) => { const X = (px + 0.5) * c.width, Y = (py + 0.5) * c.height; if (i) x.lineTo(X, Y); else x.moveTo(X, Y); });
