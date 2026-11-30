@@ -11,6 +11,8 @@
  * M2: a thing's role with one click (player, enemy, coin, ground, hazard, goal, decor: its settings and its ready
  *  rules); things made from a picture's pieces (their own pictures and outlines, what was behind them); kinds of tile
  *  cut from a sheet (a cell each, or three by three as one kind whose edges join by themselves).
+ * M5a: shots and waves in the rules (names, first values, sentences), a turret's first values, the waves' list, and
+ *  ready rules: a thing that shoots where the pointer is while it's held, towers built for gold on a tap.
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -43,6 +45,7 @@ export const WHEN_NAMES = {
   use: "لما ينستعمل شي من الشنطة|When a thing in the bag is used|כשמשתמשים בדבר מהתיק",
   hurt: "لما شي ينصاب|When a thing is hurt|כשדבר נפגע",
   down: "لما تخلص صحّة شي|When a thing's health runs out|כשהבריאות של דבר נגמרת",
+  wave: "لما موجة تبلّش أو تخلص|When a wave begins or is cleared|כשגל מתחיל או נגמר",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -75,6 +78,8 @@ export const ACT_NAMES = {
   heal: "رجّع صحّة|Give health back|החזירו בריאות",
   wait: "استنّى شوي، بعدين كمّل|Wait a while, then go on|חכו רגע, ואז המשיכו",
   checkpoint: "نقطة حفظ: اللاعب بيرجع من هون|A checkpoint: the player starts again from here|נקודת שמירה: השחקן מתחיל שוב מכאן",
+  shoot: "اطلق (رصاص، حبّ، سهم…)|Shoot (bullets, seeds, arrows…)|ירו (כדורים, זרעים, חצים…)",
+  wave: "الموجة الجاية هلّق|The next wave now|הגל הבא עכשיו",
 } as const;
 /** M3: what a level's stars are for. */
 export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)" } as const;
@@ -163,7 +168,10 @@ export const SOUND_NAMES = {
   coin: "عملة|Coin|מטבע", jump: "نطّة|Jump|קפיצה", laser: "ليزر|Laser|לייזר", boom: "بوم|Boom|בום", power: "قوّة|Power-up|כוח", blip: "بيب|Blip|ביפ",
 } as const;
 /** Each key a game can use (M1: Shift, the letters and the digits too). */
-export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
+export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡", Click: "🖱️ كبسة الماوس أو الإصبع|🖱️ A click or a tap|🖱️ לחיצה או הקשה" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
+/** M5a: where a shot goes, and a wave's moments. */
+export const AIM_NAMES = { pointer: "صوب الماوس أو الإصبع|Toward the pointer|לכיוון הסמן", nearest: "عأقرب واحد من…|At the nearest of…|על הקרוב מבין…", facing: "لقدّام (وين ما هو متّجه)|Ahead (the way it faces)|קדימה (לכיוון שלו)", player: "صوب اللاعب|At the player|לעבר השחקן" } as const;
+export const WAVE_EV_NAMES = { start: "بتبلّش|begins|מתחיל", clear: "بتخلص (ما ضل منها حدا)|is cleared (none of it left)|נגמר (לא נשאר ממנו)", done: "آخر موجة خلصت|the last wave is cleared|הגל האחרון נגמר" } as const;
 export const SIZES: Array<[number, number, string]> = [
   [960, 540, "عريض 16:9|Wide 16:9|רחב 16:9"], [800, 600, "4:3|4:3|4:3"], [640, 640, "مربّع|Square|ריבוע"], [540, 960, "طولي للموبايل|Tall, for phones|גבוה, לטלפון"],
 ];
@@ -245,6 +253,7 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
     case "var": return { on, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 10 };
     case "use": return { on, item: String(itemsOf(game)[0]?.name ?? "item") };
     case "hurt": case "down": return { on, who: thingsOf(game).find((t) => Number(t.hp) > 0) ? String(thingsOf(game).find((t) => Number(t.hp) > 0)!.id) : who };
+    case "wave": return { on, ev: "clear", at: 0 };
     default: return { on: "start" };
   }
 }
@@ -271,11 +280,12 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
     case "damage": return { act, who: "other", amount: 1, knock: true };
     case "heal": return { act, who: "self", amount: 1 };
     case "wait": return { act, seconds: 1 };
+    case "shoot": return { act, what: String(templatesOf(game)[0]?.id ?? ""), aim: "pointer", speed: 600, count: 1, spread: 0 };
     default: return { act };
   }
 }
 /** Can this action be in the game: a copy needs a template to copy, the bag a kind of thing to hold. */
-export const actPossible = (act: string, game: Obj) => (act === "spawn" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : true);
+export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : true);
 
 /** A value in words: yes/no, words in quotes, a number. */
 const valueWord = (v: unknown) => (v === true ? say("نعم|yes|כן") : v === false ? say("لا|no|לא") : typeof v === "string" ? `«${v}»` : String(v ?? ""));
@@ -320,6 +330,11 @@ export function ruleText(rule: Obj): string {
       case "hurt": return say(`لما ${n(w.who)} ينصاب|When ${n(w.who)} is hurt|כש־${n(w.who)} נפגע`);
       case "down": return say(`لما تخلص صحّة ${n(w.who)}|When ${n(w.who)}'s health runs out|כשהבריאות של ${n(w.who)} נגמרת`);
       case "level": return Number(w.at) ? say(`لما تبلّش المرحلة ${n(w.at)}|When level ${n(w.at)} begins|כששלב ${n(w.at)} מתחיל`) : say("لما تبلّش أي مرحلة|When any level begins|כשכל שלב מתחיל");
+      case "wave": {
+        if (w.ev === "done") return say("لما تخلص آخر موجة|When the last wave is cleared|כשהגל האחרון נגמר");
+        const which = Number(w.at) ? say(`الموجة ${n(w.at)}|wave ${n(w.at)}|גל ${n(w.at)}`) : say("أي موجة|any wave|כל גל");
+        return w.ev === "start" ? say(`لما تبلّش ${which}|When ${which} begins|כש${which} מתחיל`) : say(`لما تخلص ${which}|When ${which} is cleared|כש${which} נגמר`);
+      }
       default: return say(WHEN_NAMES.start);
     }
   })();
@@ -341,6 +356,11 @@ export function ruleText(rule: Obj): string {
       case "damage": return say(`ضرر ${n(a.amount)} عـ${a.who === "self" ? "الأول" : "التاني"}|${n(a.amount)} damage to ${a.who === "self" ? "the first" : "the second"}|נזק ${n(a.amount)} ל${a.who === "self" ? "ראשון" : "שני"}`);
       case "heal": return say(`+${n(a.amount)} صحّة|+${n(a.amount)} health|+${n(a.amount)} בריאות`);
       case "wait": return say(`استنّى ${n(a.seconds)} ث|wait ${n(a.seconds)} s|חכו ${n(a.seconds)} שנ׳`);
+      case "shoot": {
+        const many = Number(a.count) > 1 ? ` ×${n(a.count)}` : "";
+        const to = a.aim === "pointer" ? say("صوب الماوس|toward the pointer|לכיוון הסמן") : a.aim === "nearest" ? say(`عأقرب ${n(a.target)}|at the nearest ${n(a.target)}|על ${n(a.target)} הקרוב`) : a.aim === "player" ? say("صوب اللاعب|at the player|לעבר השחקן") : say("لقدّام|ahead|קדימה");
+        return say(`اطلق ${n(a.what)}${many} ${to}|shoot ${n(a.what)}${many} ${to}|ירו ${n(a.what)}${many} ${to}`);
+      }
       default: return say(ACT_NAMES[a.act as keyof typeof ACT_NAMES] ?? n(a.act));
     }
   };
@@ -798,4 +818,66 @@ export function withSheetKinds(game: Obj, src: string, picks: SheetPick[]): { ga
     chars.push(ch);
   }
   return { game: next, chars };
+}
+
+/* ------------------------------------------------------------------ M5a: waves, turrets, ready rules for shooting and building */
+
+/** The game's waves (each its parts and delay). */
+export const wavesOf = (game: Obj) => list(obj(game.waves).list);
+/** The game with its waves' list (none left: no waves). */
+export function withWaveList(game: Obj, next: Obj[]): Obj {
+  if (!next.length) { const g = { ...game }; delete g.waves; return g; }
+  return { ...game, waves: { ...obj(game.waves), list: next.slice(0, GAME_LIMITS.waves) } };
+}
+/** A new wave: a copy of the last (one more of each) or the first template, five, one a second, where it stands. */
+export function newWave(game: Obj): Obj | null {
+  const last = wavesOf(game).at(-1);
+  if (last) return { ...last, parts: list(last.parts).map((p) => ({ ...p, count: Math.min(50, Number(p.count ?? 5) + 2) })) };
+  const tpl = templatesOf(game)[0];
+  return tpl ? { delay: 2, parts: [{ what: String(tpl.id), count: 5, every: 1, at: "own" }] } : null;
+}
+/** A turret's first values: the first template it isn't, at the first tag of the others (not its own; the player's last). */
+export function newTurret(game: Obj, id: string): Obj | null {
+  const tpl = templatesOf(game).find((t) => t.id !== id);
+  if (!tpl) return null;
+  const own = new Set(list(thingsOf(game).find((t) => t.id === id)?.tags).map(String));
+  const tags = [...new Set(thingsOf(game).filter((t) => t.id !== id).flatMap((t) => list(t.tags).map(String)))].filter((t) => !own.has(t));
+  const tag = tags.find((t) => t !== "player") ?? tags[0];
+  return { what: String(tpl.id), at: tag ? `#${tag}` : whoOptions(game).find(([k]) => k !== id)?.[0] ?? "", every: 0.8, speed: 500, range: 240, lead: true };
+}
+/**
+ * The game with a thing that shoots where the pointer is while it's held: a small shot template (when it has none of
+ * that name), the thing's action on "Click" done again while held, and its rule.
+ */
+export function withPointerShooting(game: Obj, id: string): Obj {
+  let next = game;
+  if (!thingsOf(next).some((t) => t.id === "shot")) {
+    if (thingsOf(next).length >= GAME_LIMITS.things) return game;
+    next = { ...next, things: [...thingsOf(next), { id: "shot", look: { kind: "circle", color: "accent" }, x: 0, y: 0, w: 12, h: 12, body: "kinematic", life: 1.2, template: true, tags: ["shot"] }] };
+  }
+  const thing = thingsOf(next).find((t) => t.id === id);
+  if (!thing) return game;
+  const actions = list(thing.actions);
+  const name = "fire";
+  if (!actions.some((a) => a.name === name)) {
+    if (actions.length >= GAME_LIMITS.actions) return game;
+    next = { ...next, things: thingsOf(next).map((t) => (t.id === id ? { ...t, actions: [...actions, { name, key: "Click", hold: true, cooldown: 0.18, pose: 0 }] } : t)) };
+  }
+  const rule = { when: { on: "action", who: id, name }, do: [{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }] };
+  if (!rulesOf(next).some((r) => JSON.stringify(r.when) === JSON.stringify(rule.when)) && rulesOf(next).length < GAME_LIMITS.rules) next = { ...next, rules: [...rulesOf(next), rule] };
+  return next;
+}
+/**
+ * The game with towers built for gold: a tap on a thing tagged `spot`, with `cost` gold or more, takes the gold, puts
+ * a copy of `tower` there and takes the spot away (else a blip). The game's "gold" (shown, 💰) is made when missing.
+ */
+export function withBuildRule(game: Obj, tower: string, cost = 50, spot = "#spot"): Obj {
+  let next = game;
+  if (!gameVarsOf(next).some((v) => v.name === "gold")) next = { ...next, vars: [...gameVarsOf(next), { name: "gold", kind: "number", start: 100, show: true, icon: "💰" }].slice(0, GAME_LIMITS.vars) };
+  const rule = {
+    when: { on: "tap", who: spot }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: cost }],
+    do: [{ act: "add", of: "game", name: "gold", by: -cost }, { act: "spawn", what: tower, at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }],
+    else: [{ act: "sound", kind: "blip" }],
+  };
+  return rulesOf(next).length < GAME_LIMITS.rules ? { ...next, rules: [...rulesOf(next), rule] } : next;
 }

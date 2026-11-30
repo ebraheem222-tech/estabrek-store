@@ -207,6 +207,35 @@ describe("a game on the page", () => {
     expect(issues({ ...base, rules: [{ when: { on: "start" }, do: [{ act: "explode", radius: 5 }] }] }).length).toBeGreaterThan(0);
   });
 
+  test("M5a: shots, a held action on Click, turrets, waves and their rules", () => {
+    const base = {
+      things: [
+        thing("hero", { tags: ["player"], actions: [{ name: "fire", key: "Click", hold: true, cooldown: 0.2 }] }),
+        thing("tower", { turret: { what: "shot", at: "#bug", every: 0.5, speed: 600, range: 200, lead: true, turn: true } }),
+        thing("shot", { template: true, tags: ["shot"] }),
+        thing("bug", { template: true, tags: ["bug"] }),
+      ],
+      waves: { list: [{ parts: [{ what: "bug", count: 5, every: 1, at: "own" }], delay: 2 }, { parts: [{ what: "bug", count: 9, every: 0.5, at: "left" }, { what: "shot", count: 1 }] }], auto: false, loop: true, harder: 0.5 },
+      rules: [
+        { when: { on: "action", who: "hero", name: "fire" }, do: [{ act: "shoot", what: "shot", aim: "pointer", speed: 700, count: 3, spread: 20 }] },
+        { when: { on: "key", key: "Click" }, do: [{ act: "shoot", what: "shot", aim: "nearest", target: "#bug" }] },
+        { when: { on: "wave", ev: "clear", at: 2 }, do: [{ act: "wave" }] },
+        { when: { on: "wave", ev: "done" }, do: [{ act: "win" }] },
+      ],
+    };
+    expect(issues(base)).toEqual([]);
+    const bad = (more: Record<string, unknown>) => issues({ ...base, ...more }).join(" | ");
+    expect(bad({ rules: [{ when: { on: "start" }, do: [{ act: "shoot", what: "hero" }] }] })).toMatch(/isn't a template/);
+    expect(bad({ rules: [{ when: { on: "start" }, do: [{ act: "shoot", what: "shot", aim: "nearest", target: "#ghost" }] }] })).toMatch(/No thing or tag “#ghost”/);
+    expect(bad({ rules: [{ when: { on: "start" }, do: [{ act: "shoot", what: "shot", count: 10 }] }] }).length).toBeGreaterThan(0);
+    expect(bad({ rules: [{ when: { on: "wave", ev: "start", at: 3 }, do: [{ act: "win" }] }] })).toMatch(/no wave 3/);
+    expect(bad({ things: [...base.things.slice(0, 1), thing("tower", { turret: { what: "hero", at: "#ghost" } }), ...base.things.slice(2)] })).toMatch(/isn't a template.*No thing or tag “#ghost”/);
+    expect(bad({ waves: { list: [{ parts: [{ what: "hero" }] }] } })).toMatch(/isn't a template/);
+    expect(bad({ waves: { list: [{ parts: [] }] } }).length).toBeGreaterThan(0);
+    expect(bad({ waves: { list: Array.from({ length: 21 }, () => ({ parts: [{ what: "bug" }] })) } }).length).toBeGreaterThan(0);
+    expect(bad({ things: [thing("hero", { actions: [{ name: "fire", key: "Mouse" }] }), ...base.things.slice(1)] }).length).toBeGreaterThan(0);
+  });
+
   test("M2: outlines of up to 32 points, a part of a picture, 24 kinds of tile and an autotile kind's nine parts", () => {
     const ring = Array.from({ length: 32 }, (_, i) => [Math.round(Math.cos(i / 5.1) * 450) / 1000, Math.round(Math.sin(i / 5.1) * 450) / 1000]);
     const nine = Array.from({ length: 9 }, (_, i) => [(i % 3) / 3, Math.floor(i / 3) / 3, 1 / 3, 1 / 3]);

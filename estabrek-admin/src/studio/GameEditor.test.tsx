@@ -765,4 +765,71 @@ describe("the game editor", () => {
     expect((set.auto as unknown[]).length).toBe(9);
     expect(screen.getByTestId("game-ed-kind-auto")).toBeTruthy();
   });
+
+  test("M5a: waves made in their tab (parts, counts), ready rules for them; a thing that shoots by itself; a held action; a shot in a rule", () => {
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 0, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40, control: "fourWay", tags: ["player"], actions: [{ name: "fire", key: "Click" }] }, { id: "bug", look: { kind: "box" }, x: 0, y: 100, w: 30, h: 30, template: true, tags: ["bug"] }, { id: "arrow", look: { kind: "circle" }, x: 0, y: 0, w: 8, h: 8, template: true }] }} onChange={onChange} />);
+    const last = () => onChange.mock.calls.at(-1)![1] as Obj;
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "waves")!);
+    fireEvent.click(screen.getByTestId("game-ed-wave-add"));
+    fireEvent.click(screen.getByTestId("game-ed-wave-add"));
+    expect(screen.getAllByTestId("game-ed-wave")).toHaveLength(2);
+    expect((obj(last().waves).list as Obj[]).map((w) => (w.parts as Obj[])[0].count)).toEqual([5, 7]);
+    fireEvent.click(screen.getAllByTestId("game-ed-wave-part-add")[1]);
+    fireEvent.change(screen.getAllByTestId("game-ed-wave-at")[2], { target: { value: "left" } });
+    expect(((obj(last().waves).list as Obj[])[1].parts as Obj[])[1]).toEqual({ what: "bug", count: 3, every: 1, at: "left" });
+    fireEvent.click(screen.getByTestId("game-ed-waves-auto"));
+    expect(obj(last().waves).auto).toBe(false);
+    fireEvent.click(screen.getByTestId("game-ed-waves-win"));
+    fireEvent.click(screen.getByTestId("game-ed-waves-enter"));
+    expect((last().rules as Obj[]).map((r) => obj(r.when).on)).toEqual(["wave", "key"]);
+    expect(screen.queryByTestId("game-ed-waves-win")).toBeNull();
+    // A tower: the arrow template shoots by itself at the bugs; then the build rule is offered for it.
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "things")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "bug")!);
+    fireEvent.click(screen.getByTestId("game-ed-turret"));
+    expect((last().things as Obj[]).find((t) => t.id === "bug")!.turret).toEqual({ what: "arrow", at: "#player", every: 0.8, speed: 500, range: 240, lead: true });
+    fireEvent.change(screen.getByTestId("game-ed-turret-at"), { target: { value: "hero" } });
+    expect(obj((last().things as Obj[]).find((t) => t.id === "bug")!.turret).at).toBe("hero");
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "waves")!);
+    fireEvent.click(screen.getByTestId("game-ed-waves-build"));
+    expect(obj((last().vars as Obj[])[0]).name).toBe("gold");
+    // The hero: its action again while held; shooting toward the pointer, ready.
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "things")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "hero")!);
+    fireEvent.click(screen.getByTestId("game-ed-action-hold"));
+    expect(((last().things as Obj[])[0].actions as Obj[])[0]).toMatchObject({ key: "Click", hold: true });
+    fireEvent.click(screen.getByTestId("game-ed-pointer-shooting"));
+    const rule = (last().rules as Obj[]).find((r) => obj(r.when).on === "action")!;
+    expect(rule.do).toEqual([{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }]);
+    // A shot in a rule: three at the nearest bug, fanned.
+    const builder = screen.getAllByTestId("game-ed-rule").at(-1)!;
+    fireEvent.click(builder);
+    fireEvent.change(screen.getByTestId("game-ed-shoot-aim"), { target: { value: "nearest" } });
+    fireEvent.change(screen.getByTestId("game-ed-shoot-target"), { target: { value: "#bug" } });
+    const count = screen.getByTestId("game-ed-shoot-count");
+    fireEvent.change(count, { target: { value: "3" } });
+    fireEvent.blur(count);
+    expect((last().rules as Obj[]).find((r) => obj(r.when).on === "action")!.do).toEqual([{ act: "shoot", what: "shot", aim: "nearest", speed: 700, target: "#bug", count: 3 }]);
+    expect(screen.getByTestId("game-ed-shoot-spread")).toBeTruthy();
+  });
+
+  test("M5a: the path keepers tried here: the wave in the bar, a tap on a spot builds a tower for gold", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    mount("keepers");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await act(async () => { for (let i = 0; i < 30; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    expect(screen.getByTestId("game-ed-try-wave").textContent).toMatch(/1\/6/);
+    // The first spot (180, 200) on the 960 × 540 stage.
+    const stage = screen.getByTestId("game-ed-trying").querySelector("canvas")!;
+    fireEvent.pointerDown(stage, { clientX: 180, clientY: 200, pointerId: 1 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    await act(async () => { for (let i = 0; i < 10; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    expect(screen.getAllByTestId("game-ed-try-var").find((v) => v.getAttribute("data-var") === "gold")!.textContent).toMatch(/70/);
+  });
 });

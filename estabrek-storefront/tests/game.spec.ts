@@ -680,6 +680,57 @@ test("M2: tiles cut from a sheet on a shop page: each its part of the picture, a
   expect(errors).toEqual([]);
 });
 
+test("M5a: the garden guard on a shop page: the mouse held sprays where it points, the wave in the bar; a phone gets the stick and the stars", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "garden")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="wave"]')).toContainText("1/5");
+  const box = (await s.locator("canvas").boundingBox())!;
+  // Bugs come from the left: point there and hold (the bee stays: the pointer aims, the arrows fly it); Space held
+  // throws stars at the nearest bug.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.keyboard.down("Space");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score")), { timeout: 15000 }).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "garden.png") });
+  await page.keyboard.up("Space");
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
+  // The stick flies it; one button: the stars (the spray is a tap on the stage).
+  await expect(p.locator("[data-pt-game-stick]")).toBeVisible();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["✨"]);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await phone.close();
+});
+
+test("M5a: the path keepers on a shop page: a tap on ➕ builds a tower for gold, and it shoots the bugs by itself", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "keepers")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-var="gold"]')).toContainText("120");
+  const box = (await s.locator("canvas").boundingBox())!;
+  const at = (x: number, y: number) => ({ x: box.x + (x / 960) * box.width, y: box.y + (y / 540) * box.height });
+  for (const [x, y] of [[180, 200], [400, 330]]) { const p = at(x, y); await page.mouse.click(p.x, p.y); }
+  await expect(s.locator('[data-pt-game-var="gold"]')).toContainText("20");
+  // The first wave walks in and the towers down some of it.
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score")), { timeout: 25000 }).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "keepers.png") });
+  expect(errors).toEqual([]);
+});
+
 test("a game with nothing in its world isn't shown", async ({ page }) => {
   await publish(page, { things: [{ id: "a", look: { kind: "box" }, x: 1, y: 1, w: 10, h: 10, template: true }] });
   await page.goto(PATH);

@@ -5,6 +5,7 @@ import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf
 import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, withItemName, withNewItem, withPickupRule, withVarName, withoutItem } from "./gameEdit";
 import { levelInfos, withCheckpointRule, withLevelInfo, withLevelRule } from "./gameEdit";
 import { ROLES, ROLE_NAMES, roleOf, withPictureThings, withRole, withSheetKinds } from "./gameEdit";
+import { AIM_NAMES, WAVE_EV_NAMES, newTurret, newWave, wavesOf, withBuildRule, withPointerShooting, withWaveList } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -248,8 +249,8 @@ describe("editing a game", () => {
     g = { ...g, rules: [{ when: newWhen("action", g), do: [newAct("pose", g)] }] };
     expect(ruleText(rulesOf(g)[0])).toMatch(/bag.*shoot/);
     expect(ruleText({ when: { on: "start" }, do: [{ act: "spawn", what: "gift", at: "front" }] })).toMatch(/gift/);
-    expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space"]));
-    expect(Object.keys(KEY_NAMES)).toHaveLength(43);
+    expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space", "Click"]));
+    expect(Object.keys(KEY_NAMES)).toHaveLength(44);
   });
 
   test("M4: variables: new ones with names of their own; renamed with the rules that name them (the game's, and a thing's by its first or second); read whole by the shop", () => {
@@ -452,5 +453,48 @@ describe("editing a game", () => {
     // As many kinds as a map may have.
     const many = withSheetKinds(made.game, "https://pics.test/sheet.png", Array.from({ length: 40 }, () => ({ crop: [0, 0, 0.25, 0.25] as [number, number, number, number], auto: null, use: "solid" as const })));
     expect(Object.keys(obj(obj(many.game.tiles).kinds)).length).toBe(24);
+  });
+
+  test("M5a: shots and waves in the rules: their first values, whether they can be, their sentences", () => {
+    const g = { things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, tags: ["player"] }, { id: "bug", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true, tags: ["bug"] }] } as Obj;
+    expect(newWhen("wave", g)).toEqual({ on: "wave", ev: "clear", at: 0 });
+    expect(newAct("shoot", g)).toEqual({ act: "shoot", what: "bug", aim: "pointer", speed: 600, count: 1, spread: 0 });
+    expect(actPossible("shoot", g)).toBe(true);
+    expect(actPossible("shoot", { things: [thingsOf(g)[0]] } as Obj)).toBe(false);
+    expect(actPossible("wave", g)).toBe(false);
+    expect(actPossible("wave", { ...g, waves: { list: [{ parts: [{ what: "bug" }] }] } })).toBe(true);
+    for (const names of [AIM_NAMES, WAVE_EV_NAMES]) for (const v of Object.values(names)) expect(say(v).length).toBeGreaterThan(2);
+    expect(ruleText({ when: { on: "wave", ev: "start", at: 2 }, do: [{ act: "shoot", what: "bug", aim: "nearest", target: "#bug", count: 3 }] })).toMatch(/2.*bug ×3.*#bug/);
+    expect(ruleText({ when: { on: "wave", ev: "done" }, do: [{ act: "wave" }] })).toContain(say("لما تخلص آخر موجة|When the last wave is cleared|כשהגל האחרון נגמר"));
+    // The shop reads them.
+    expect(read({ ...g, rules: [{ when: newWhen("wave", g), do: [newAct("shoot", g), { act: "wave" }] }] }).rules[0].do).toHaveLength(2);
+  });
+
+  test("M5a: the waves' list, a new wave, a turret's first values; ready rules to shoot at the pointer and to build for gold", () => {
+    const g = { gravity: 0, things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, control: "fourWay", tags: ["player"] }, { id: "bug", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true, tags: ["bug"] }, { id: "tower", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true }] } as Obj;
+    const first = newWave(g)!;
+    expect(first).toEqual({ delay: 2, parts: [{ what: "bug", count: 5, every: 1, at: "own" }] });
+    const one = withWaveList(g, [first]);
+    expect(wavesOf(one)).toHaveLength(1);
+    // The next: the last again, two more of each.
+    expect(newWave(one)).toEqual({ delay: 2, parts: [{ what: "bug", count: 7, every: 1, at: "own" }] });
+    expect(withWaveList(one, []).waves).toBeUndefined();
+    expect(read(withWaveList(one, [first, newWave(one)!])).waves!.list).toHaveLength(2);
+    expect(newWave({ things: [thingsOf(g)[0]] } as Obj)).toBeNull();
+    // A turret: a template that isn't itself, at the first tag that isn't the player's.
+    expect(newTurret(g, "tower")).toEqual({ what: "bug", at: "#bug", every: 0.8, speed: 500, range: 240, lead: true });
+    expect(newTurret({ things: [thingsOf(g)[0]] } as Obj, "hero")).toBeNull();
+    // Shooting at the pointer: a shot template, the action on Click held, its rule; once.
+    const shooting = withPointerShooting(g, "hero");
+    expect(thingsOf(shooting).find((t) => t.id === "shot")).toMatchObject({ template: true, tags: ["shot"] });
+    expect(thingsOf(shooting)[0].actions).toEqual([{ name: "fire", key: "Click", hold: true, cooldown: 0.18, pose: 0 }]);
+    expect(rulesOf(shooting)).toEqual([{ when: { on: "action", who: "hero", name: "fire" }, do: [{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }] }]);
+    expect(withPointerShooting(shooting, "hero")).toEqual(shooting);
+    expect(read(shooting).things[0].actions[0]).toMatchObject({ key: "Click", hold: true });
+    // Building for gold: the gold made (shown), and the tap rule.
+    const build = withBuildRule(g, "tower", 40);
+    expect(build.vars).toEqual([{ name: "gold", kind: "number", start: 100, show: true, icon: "💰" }]);
+    expect(rulesOf(build)[0]).toMatchObject({ when: { on: "tap", who: "#spot" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 40 }], else: [{ act: "sound", kind: "blip" }] });
+    expect(rulesOf(build)[0].do).toEqual([{ act: "add", of: "game", name: "gold", by: -40 }, { act: "spawn", what: "tower", at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }]);
   });
 });

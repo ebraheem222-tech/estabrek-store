@@ -28,7 +28,7 @@
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 24, points: 32, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4 } as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 24, points: 32, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4, waves: 20, waveParts: 4 } as const;
 export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
 /** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
  *  own state is its name. */
@@ -50,8 +50,12 @@ export const VIEW3D_LIGHTS = ["day", "sunset", "night", "studio"] as const;
 export const SHAPES3D = ["auto", "box", "ball", "cylinder", "cone", "card", "model"] as const;
 export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"] as const;
 export const GAME_EDGES = ["walls", "sides", "floor", "open"] as const;
-export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action", "var", "use", "hurt", "down"] as const;
-export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait", "checkpoint"] as const;
+export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action", "var", "use", "hurt", "down", "wave"] as const;
+export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait", "checkpoint", "shoot", "wave"] as const;
+/** M5a: where a shot goes: toward the pointer, the nearest of its targets, the way the shooter faces, or the player. */
+export const SHOT_AIMS = ["pointer", "nearest", "facing", "player"] as const;
+/** M5a: a wave of things begins, is cleared (all of it made and gone), or the last wave is cleared. */
+export const WAVE_EVENTS = ["start", "clear", "done"] as const;
 /** M3: what a level's stars are for: its points, or how quickly it's done. */
 export const STAR_KINDS = ["score", "time"] as const;
 /** M4: a variable's kind (a number, words, yes or no), how a condition compares, what happens when health runs out. */
@@ -66,11 +70,12 @@ export const GAME_JOINTS = ["pin", "weld", "spring", "rope", "slider"] as const;
 /** How one level gives way to the next: a fade, a wipe across, a closing circle, or at once. */
 export const GAME_TRANSITIONS = ["fade", "wipe", "circle", "none"] as const;
 export const GAME_SPOTS = ["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"] as const;
-/** The keys a game can use: the arrows, Space and Enter; M1: Shift, the letters and the digits. */
+/** The keys a game can use: the arrows, Space and Enter; M1: Shift, the letters and the digits; M5a: "Click", the pointer
+ *  pressed on the stage (a mouse button or a finger). */
 export const GAME_KEYS = [
   "Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift",
   "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
-  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Click",
 ] as const;
 export type GameKey = (typeof GAME_KEYS)[number];
 /** A key on the keyboard as the game names it (KeyX → "X", Digit5 → "5", either Shift → "Shift"), whatever the layout. */
@@ -114,7 +119,19 @@ export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?:
  * show, and what it does by itself: a jump (`power`: its strength, 0 the thing's own) or a dash (`power`: its speed,
  * 0 two and a half times the thing's).
  */
-export type GameAction = { name: string; key: GameKey; button: boolean; icon: string; cooldown: number; pose: number; move: (typeof ACTION_MOVES)[number]; power: number };
+export type GameAction = { name: string; key: GameKey; button: boolean; icon: string; cooldown: number; pose: number; move: (typeof ACTION_MOVES)[number]; power: number; hold: boolean };
+/**
+ * M5a: a thing that shoots by itself: a copy of `what` at the nearest of `at` (an id or "#tag") within `range`, every
+ * `every` seconds, at `speed`; `lead`: where the target will be when the shot gets there; `turn`: the thing turns to it.
+ */
+export type GameTurret = { what: string; at: string; every: number; speed: number; range: number; lead: boolean; turn: boolean };
+/** M5a: a wave of things: each part so many copies of a template, one every so many seconds, made at a spot; the wave
+ *  begins `delay` seconds after the one before it is cleared (or when a rule says so). */
+export type GameWavePart = { what: string; count: number; every: number; at: (typeof GAME_SPOTS)[number] };
+export type GameWave = { parts: GameWavePart[]; delay: number };
+/** The game's waves: begun by themselves (else by a rule's "next wave"), over again when the last is cleared (each round
+ *  `harder`: so many more of each, 0.25 = a quarter more), or done then. */
+export type GameWaves = { list: GameWave[]; auto: boolean; loop: boolean; harder: number };
 /**
  * M4: a variable, the game's (one for the whole game, kept from level to level) or a thing's (each copy its own, made
  * again with each level): a number (at most `max` and at least 0 when it has a max), words, or yes/no. The game's can
@@ -237,6 +254,8 @@ export type GameThing = {
   knock: number;
   bar: boolean;
   hpOut: (typeof HP_OUTS)[number];
+  /** M5a: it shoots by itself (a tower). */
+  turret: GameTurret | null;
 };
 export type GameWhen =
   | { on: "start" }
@@ -270,7 +289,9 @@ export type GameWhen =
   | { on: "use"; item: string }
   /** A thing is hurt (its health goes down), and its health runs out: the second is what hurt it. */
   | { on: "hurt"; who: string }
-  | { on: "down"; who: string };
+  | { on: "down"; who: string }
+  /** M5a: a wave begins (`at` 0: each, else that one), is cleared, or the last is cleared. */
+  | { on: "wave"; ev: (typeof WAVE_EVENTS)[number]; at: number };
 export type GameAct =
   | { act: "spawn"; what: string; at: (typeof GAME_SPOTS)[number]; vx: number; vy: number }
   | { act: "destroy"; who: "self" | "other" | "both" }
@@ -316,7 +337,14 @@ export type GameAct =
   /** What comes after it in the list happens this many seconds later (a timer). */
   | { act: "wait"; seconds: number }
   /** M3: the player in the rule starts again from here (a life lost, "back where it started") on this level. */
-  | { act: "checkpoint" };
+  | { act: "checkpoint" }
+  /**
+   * M5a: the thing in the rule (else the player) shoots `count` copies of `what`, fanned `spread` degrees, at `speed`:
+   * toward the pointer, the nearest `target`, the way it faces, or the player.
+   */
+  | { act: "shoot"; what: string; aim: (typeof SHOT_AIMS)[number]; target: string; speed: number; count: number; spread: number }
+  /** The next wave now (between waves). */
+  | { act: "wave" };
 /** A rule: when it happens, if its conditions all hold (M4) do these, else those. */
 export type GameRule = { when: GameWhen; if?: GameCond[]; do: GameAct[]; else?: GameAct[] };
 export type GameWords = { title: string; start: string; win: string; lose: string; again: string; prize: string; help: string };
@@ -352,6 +380,8 @@ export type GameSpec = {
   /** M3: each level's own settings, and a map of the levels to pick from (each one won opens the next, with its stars). */
   levels: GameLevel[];
   select: boolean;
+  /** M5a: waves of things (null: none). */
+  waves: GameWaves | null;
   lives: number;
   /** Seconds (0: no clock). When it runs out: `timeWins` → won, else lost. */
   time: number;
@@ -595,7 +625,7 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     if (!name) return [];
     names.add(name);
     const icon = typeof a.icon === "string" && a.icon.trim() && a.icon.length <= 4 && !/[<>"'`]/.test(a.icon) ? a.icon.trim() : "";
-    return [{ name, key: pick(a.key, GAME_KEYS, "Space"), button: a.button === true, icon, cooldown: num(a.cooldown, 0, 30, 0.3), pose: num(a.pose, 0, 5, 0.3), move: pick(a.move, ACTION_MOVES, ""), power: num(a.power, 0, 3000, 0) }];
+    return [{ name, key: pick(a.key, GAME_KEYS, "Space"), button: a.button === true, icon, cooldown: num(a.cooldown, 0, 30, 0.3), pose: num(a.pose, 0, 5, 0.3), move: pick(a.move, ACTION_MOVES, ""), power: num(a.power, 0, 3000, 0), hold: a.hold === true }];
   });
   // Its shape (a circle look is a circle unless told), its outline's points in its box.
   const points = (Array.isArray(x.points) ? x.points : []).slice(0, GAME_LIMITS.points).flatMap((p): Array<[number, number]> =>
@@ -639,7 +669,29 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
     knock: num(x.knock, 0, 2000, 300),
     bar: x.bar !== false,
     hpOut: pick(x.hpOut, HP_OUTS, "auto"),
+    turret: turretOf(x.turret),
   };
+}
+/** M5a: a thing's turret, read safely (none without a template to shoot and a target). */
+function turretOf(raw: unknown): GameTurret | null {
+  const x = obj(raw);
+  const what = typeof x.what === "string" && ID.test(x.what) ? x.what : "";
+  const at = whoOf(x.at);
+  if (!what || !at) return null;
+  return { what, at, every: num(x.every, 0.05, 30, 0.8), speed: num(x.speed, 50, 3000, 500), range: num(x.range, 20, 4000, 260), lead: x.lead === true, turn: x.turn === true };
+}
+/** M5a: the game's waves, read safely (each part a template, each wave a part at least). */
+function wavesOf(raw: unknown): GameWaves | null {
+  const x = obj(raw);
+  const list = (Array.isArray(x.list) ? x.list : []).slice(0, GAME_LIMITS.waves).flatMap((w): GameWave[] => {
+    const parts = (Array.isArray(obj(w).parts) ? (obj(w).parts as unknown[]) : []).slice(0, GAME_LIMITS.waveParts).flatMap((p): GameWavePart[] => {
+      const q = obj(p);
+      const what = typeof q.what === "string" && ID.test(q.what) ? q.what : "";
+      return what ? [{ what, count: int(q.count, 1, 50, 5), every: num(q.every, 0.1, 30, 1), at: pick(q.at, GAME_SPOTS, "own") }] : [];
+    });
+    return parts.length ? [{ parts, delay: num(obj(w).delay, 0, 120, 2) }] : [];
+  });
+  return list.length ? { list, auto: x.auto !== false, loop: x.loop === true, harder: num(x.harder, 0, 2, 0.25) } : null;
 }
 function d3Of(raw: unknown): GameThing["d3"] {
   const x = obj(raw);
@@ -676,6 +728,7 @@ function whenOf(raw: unknown): GameWhen | null {
     case "var": { const name = tagOf(x.name), value = valueOf(x.value); return name && value !== null ? { on: "var", of: x.of === "bag" ? "bag" : "game", name, op: pick(x.op, GAME_OPS, ">="), value } : null; }
     case "use": { const item = tagOf(x.item); return item ? { on: "use", item } : null; }
     case "hurt": case "down": { const who = whoOf(x.who); return who ? { on: x.on === "hurt" ? "hurt" : "down", who } : null; }
+    case "wave": return { on: "wave", ev: pick(x.ev, WAVE_EVENTS, "start"), at: int(x.at, 0, GAME_LIMITS.waves, 0) };
     default: return null;
   }
 }
@@ -716,6 +769,11 @@ function actOf(raw: unknown): GameAct | null {
     case "heal": return { act: "heal", who: pick(x.who, ["self", "other"] as const, "self"), amount: int(x.amount, 1, 999, 1) };
     case "wait": return { act: "wait", seconds: num(x.seconds, 0.05, 60, 1) };
     case "checkpoint": return { act: "checkpoint" };
+    case "shoot": {
+      const what = typeof x.what === "string" && ID.test(x.what) ? x.what : "";
+      return what ? { act: "shoot", what, aim: pick(x.aim, SHOT_AIMS, "facing"), target: whoOf(x.target), speed: num(x.speed, 50, 3000, 600), count: int(x.count, 1, 9, 1), spread: num(x.spread, 0, 180, 0) } : null;
+    }
+    case "wave": return { act: "wave" };
     default: return null;
   }
 }
@@ -791,6 +849,7 @@ export function gameOf(raw: unknown, say: Say = (w) => (typeof w === "string" ? 
     items: itemsOf(x.items),
     levels: levelsOf(x.levels, say),
     select: x.select === true,
+    waves: wavesOf(x.waves),
     lives: int(x.lives, 0, 9, 3),
     time: int(x.time, 0, 600, 0),
     timeWins: x.timeWins === true,
@@ -835,8 +894,8 @@ export function actionButtons(spec: Pick<GameSpec, "things">): Array<{ key: Game
 export const isWho = (who: string, t: Pick<GameThing, "id" | "tags">) => (who.startsWith("#") ? t.tags.includes(who.slice(1)) : who === t.id);
 
 /** The stage's own words (GameView.tsx), the game's words aside. */
-export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string }> = {
-  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل", cleared: "خلصت المرحلة!", next: "المرحلة الجاية", map: "خريطة المراحل", locked: "مقفولة", stars: "نجوم" },
-  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use", cleared: "Level cleared!", next: "Next level", map: "The map", locked: "Locked", stars: "stars" },
-  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש", cleared: "השלב הושלם!", next: "השלב הבא", map: "מפת השלבים", locked: "נעול", stars: "כוכבים" },
+export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string }> = {
+  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل", cleared: "خلصت المرحلة!", next: "المرحلة الجاية", map: "خريطة المراحل", locked: "مقفولة", stars: "نجوم", wave: "الموجة" },
+  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use", cleared: "Level cleared!", next: "Next level", map: "The map", locked: "Locked", stars: "stars", wave: "Wave" },
+  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש", cleared: "השלב הושלם!", next: "השלב הבא", map: "מפת השלבים", locked: "נעול", stars: "כוכבים", wave: "גל" },
 };

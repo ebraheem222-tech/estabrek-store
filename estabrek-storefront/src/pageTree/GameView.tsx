@@ -58,7 +58,7 @@ import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -241,7 +241,7 @@ export type GameViewProps = {
 };
 
 type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number } & ReturnType<typeof hudOf>;
-const NO_EXTRA = { vars: [], bag: [], hp: null } as ReturnType<typeof hudOf>;
+const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null } as ReturnType<typeof hudOf>;
 /** An icon in the bar: an emoji, or a picture's address. */
 const Icon = ({ pic }: { pic: string }) => (/^(https:\/\/|\/)/.test(pic) ? <img src={pic} alt="" width={18} height={18} className="pt-gs-icon" draggable={false} /> : <>{pic}</>);
 
@@ -741,7 +741,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     const up = (e: KeyboardEvent) => holdKey(input.current, keyName(e), false, two);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false, jumpHeld: false, p2: undefined }); };
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false, jumpHeld: false, p2: undefined, held: [] }); };
   }, [hud.phase, keys, two]);
 
   /* ---- the pointer on the stage, in the world's units */
@@ -759,10 +759,13 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     input.current.pointer = p;
     input.current.pointerDown = true;
     input.current.taps.push(p);
+    // M5a: the pointer pressed is the key "Click" (pressed, and held while it's down).
+    input.current.pressed.push("Click");
+    holdKey(input.current, "Click", true);
     (e.target as Element).setPointerCapture?.(e.pointerId);
   };
   const onMove = (e: RPointerEvent) => { if (hud.phase === "playing") input.current.pointer = toWorld(e); };
-  const onUp = () => { input.current.pointerDown = false; };
+  const onUp = () => { input.current.pointerDown = false; holdKey(input.current, "Click", false); };
 
   const play = useCallback((level = 0) => {
     if (!physReady) return;
@@ -861,6 +864,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
               <span className="pt-gs-hp"><i style={{ width: `${(hud.hp[0] / hud.hp[1]) * 100}%` }} /></span>
             </span>
           ) : null}
+          {hud.wave ? <span data-pt-game-hud="wave" data-pt-game-wave={hud.wave[0]}>{words.wave} <b>{hud.wave[1] ? `${hud.wave[0]}/${hud.wave[1]}` : hud.wave[0]}</b></span> : null}
           {hud.vars.map((v) => <span key={v.name} data-pt-game-var={v.name}>{v.icon ? <Icon pic={v.icon} /> : `${v.name}:`} <b>{v.text}</b></span>)}
           {hud.bag.length ? (
             <span className="pt-gs-bag" data-pt-game-hud="bag" aria-label={words.bag}>

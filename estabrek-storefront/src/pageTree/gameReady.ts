@@ -829,6 +829,97 @@ const HILLS: Raw = {
   words: words(w("التلال", "The hills", "הגבעות"), w("الأرض بشكلها الحقيقي: اطلع عالتلال ونزال، ونطّ عالدرجة العالية. لمّ البرسيم 🍀 وانتبه من الصبّار 🌵 (بس الصبّار نفسه بيجرح، مش اللي حواليه) ومن الصخر اللي بيتدحرج. 🏁 بآخر الطريق.", "The ground in its real shape: up the hills and down, and jump the high step. Gather the clovers 🍀 and mind the cactuses 🌵 (only the cactus itself hurts, not the air round it) and the rolling rocks. 🏁 is at the end of the way.", "הקרקע בצורתה האמיתית: עלו על הגבעות וירדו, וקפצו על המדרגה הגבוהה. אספו תלתנים 🍀 והיזהרו מהקקטוסים 🌵 (רק הקקטוס עצמו פוצע, לא האוויר סביבו) ומהסלעים המתגלגלים. 🏁 בסוף הדרך.")),
 };
 
+/**
+ * The garden guard (M5a): a bee flies on the arrows (or the stick), sprays pollen where the pointer is (held: again and
+ * again), and Space throws three stars at the nearest bug. Five waves of bugs come from the edges after it.
+ */
+const GARDEN: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "walls", gravity: 0, lives: 3, seed: 911,
+  layers: [{ kind: "gradient", color: "accent-soft", color2: "surface", factor: 0, y: 0, h: 1 }],
+  vars: [],
+  things: [
+    {
+      id: "bee", look: faces("accent", ["idle", ["🐝"]], ["hurt", ["😵"]]), x: 480, y: 300, w: 46, h: 46, body: "kinematic", control: "fourWay", speed: 320, keepIn: true, tags: ["player"],
+      hp: 5, guard: 1, knock: 280,
+      actions: [
+        { name: "spray", key: "Click", hold: true, cooldown: 0.16, pose: 0 },
+        { name: "stars", key: "Space", hold: true, button: true, icon: "✨", cooldown: 0.5, pose: 0 },
+      ],
+    },
+    { id: "pollen", look: { kind: "circle", color: "accent" }, x: 0, y: 0, w: 12, h: 12, body: "kinematic", life: 1.2, template: true, tags: ["shot"] },
+    { id: "star", look: emoji("⭐"), x: 0, y: 0, w: 20, h: 20, body: "kinematic", life: 1.4, template: true, tags: ["shot"] },
+    { id: "bug", look: emoji("🐛"), x: 0, y: 0, w: 38, h: 38, body: "kinematic", behave: "chase", speed: 70, template: true, tags: ["bug"], hp: 2, knock: 160 },
+    { id: "beetle", look: emoji("🐞"), x: 0, y: 0, w: 36, h: 36, body: "kinematic", behave: "chase", speed: 115, template: true, tags: ["bug"], hp: 1 },
+    { id: "scorpion", look: emoji("🦂"), x: 0, y: 0, w: 56, h: 56, body: "kinematic", behave: "chase", speed: 50, template: true, tags: ["bug"], hp: 7, knock: 60 },
+  ],
+  waves: {
+    list: [
+      { delay: 1.5, parts: [{ what: "bug", count: 6, every: 1.2, at: "left" }] },
+      { delay: 3, parts: [{ what: "bug", count: 6, every: 1, at: "right" }, { what: "beetle", count: 4, every: 1.5, at: "top" }] },
+      { delay: 3, parts: [{ what: "beetle", count: 8, every: 0.8, at: "left" }, { what: "bug", count: 6, every: 1, at: "bottom" }] },
+      { delay: 3, parts: [{ what: "scorpion", count: 2, every: 4, at: "right" }, { what: "bug", count: 8, every: 0.7, at: "left" }, { what: "beetle", count: 6, every: 1, at: "top" }] },
+      { delay: 4, parts: [{ what: "scorpion", count: 4, every: 2.5, at: "left" }, { what: "beetle", count: 10, every: 0.6, at: "right" }, { what: "bug", count: 8, every: 0.8, at: "bottom" }] },
+    ],
+  },
+  rules: [
+    { when: { on: "action", who: "bee", name: "spray" }, do: [{ act: "shoot", what: "pollen", aim: "pointer", speed: 720 }] },
+    { when: { on: "action", who: "bee", name: "stars" }, do: [{ act: "shoot", what: "star", aim: "nearest", target: "#bug", speed: 620, count: 3, spread: 26 }, { act: "sound", kind: "laser" }] },
+    { when: { on: "hit", a: "#shot", b: "#bug" }, do: [{ act: "damage", who: "other", amount: 1 }, { act: "destroy", who: "self" }] },
+    { when: { on: "down", who: "#bug" }, do: [{ act: "score", add: 10 }, { act: "burst", who: "self" }, { act: "sound", kind: "pop" }] },
+    { when: { on: "hit", a: "#bug", b: "#player" }, do: [{ act: "damage", who: "other", amount: 1, knock: true }, { act: "shake" }] },
+    { when: { on: "wave", ev: "start", at: 0 }, do: [{ act: "sound", kind: "whoosh" }] },
+    { when: { on: "wave", ev: "clear", at: 0 }, do: [{ act: "sound", kind: "chime" }] },
+    { when: { on: "wave", ev: "done", at: 0 }, do: [{ act: "confetti" }, { act: "win" }] },
+  ],
+  words: words(w("حارسة الجنينة", "The garden guard", "שומרת הגן"), w("النحلة بتطير بالأسهم، والماوس (أو إصبعك) بيرشّ حبوب لقاح وين ما بتأشّري، ضلّك ماسكة لترشّي أكتر. المسافة بترمي تلات نجوم عأقرب حشرة. خمس موجات حشرات، وبعدها ربحتي.", "The bee flies on the arrows; the mouse (or your finger) sprays pollen where you point, held for more. Space throws three stars at the nearest bug. Five waves of bugs, then you've won.", "הדבורה עפה בחצים; העכבר (או האצבע) מרסס אבקה לאן שמצביעים, החזיקו לעוד. רווח זורק שלושה כוכבים על החרק הקרוב. חמישה גלים של חרקים, ואז ניצחתם.")),
+};
+
+/**
+ * The path keepers (M5a): bugs walk the winding path to the castle. Tap a ➕ to build an archers' tower for 50 gold:
+ * it shoots by itself at the nearest bug in reach, aiming where it will be. Each bug down is 10 gold, each wave
+ * cleared 20 more; Enter brings the next wave early. Six waves.
+ */
+const KEEP_PATH: Array<[number, number]> = [[320, 0], [320, 320], [670, 320], [670, 60], [1010, 60]];
+const road = (id: string, x: number, y: number, w: number, h: number) => ({ id, look: { kind: "box", color: "surface" }, x, y, w, h, body: "none" });
+const buildSpot = (i: number, x: number, y: number) => ({ id: `spot${i}`, look: emoji("➕"), x, y, w: 44, h: 44, body: "none", tags: ["spot"] });
+const walker = (id: string, e: string, speed: number, hp: number, size: number) => ({ id, look: emoji(e), x: -20, y: 100, w: size, h: size, body: "kinematic", behave: "path", path: { points: KEEP_PATH }, speed, template: true, tags: ["bug"], hp, knock: 0, bar: true });
+const KEEPERS: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "open", gravity: 0, lives: 9, seed: 1207,
+  vars: [{ name: "gold", kind: "number", start: 120, show: true, icon: "💰" }],
+  things: [
+    road("road1", 150, 100, 360, 56), road("road2", 300, 260, 56, 376), road("road3", 475, 420, 406, 56), road("road4", 650, 290, 56, 316), road("road5", 800, 160, 316, 56),
+    { id: "castle", look: emoji("🏰"), x: 920, y: 160, w: 76, h: 76, body: "none", tags: ["base"] },
+    buildSpot(1, 180, 200), buildSpot(2, 400, 330), buildSpot(3, 520, 330), buildSpot(4, 760, 260), buildSpot(5, 540, 160), buildSpot(6, 200, 470), buildSpot(7, 760, 470),
+    { id: "tower", look: emoji("🏹"), x: 0, y: 0, w: 48, h: 48, body: "none", template: true, tags: ["tower"], turret: { what: "arrow", at: "#bug", every: 0.7, speed: 560, range: 210, lead: true } },
+    { id: "arrow", look: { kind: "circle", color: "text" }, x: 0, y: 0, w: 10, h: 10, body: "kinematic", life: 0.9, template: true, tags: ["arrow"] },
+    walker("snail", "🐌", 42, 3, 40), walker("beetle", "🐞", 78, 2, 36), walker("hedgehog", "🦔", 30, 9, 50),
+  ],
+  waves: {
+    list: [
+      { delay: 5, parts: [{ what: "snail", count: 6, every: 1.6, at: "own" }] },
+      { delay: 5, parts: [{ what: "snail", count: 8, every: 1.2, at: "own" }, { what: "beetle", count: 4, every: 2, at: "own" }] },
+      { delay: 5, parts: [{ what: "beetle", count: 10, every: 0.9, at: "own" }] },
+      { delay: 6, parts: [{ what: "snail", count: 10, every: 1, at: "own" }, { what: "beetle", count: 6, every: 1.4, at: "own" }, { what: "hedgehog", count: 2, every: 5, at: "own" }] },
+      { delay: 6, parts: [{ what: "hedgehog", count: 5, every: 3, at: "own" }, { what: "beetle", count: 12, every: 0.8, at: "own" }] },
+      { delay: 6, parts: [{ what: "snail", count: 14, every: 0.7, at: "own" }, { what: "beetle", count: 12, every: 0.7, at: "own" }, { what: "hedgehog", count: 6, every: 2.5, at: "own" }] },
+    ],
+  },
+  rules: [
+    {
+      when: { on: "tap", who: "#spot" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 50 }],
+      do: [{ act: "add", of: "game", name: "gold", by: -50 }, { act: "spawn", what: "tower", at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }],
+      else: [{ act: "sound", kind: "blip" }],
+    },
+    { when: { on: "hit", a: "#arrow", b: "#bug" }, do: [{ act: "damage", who: "other", amount: 1, knock: false }, { act: "destroy", who: "self" }] },
+    { when: { on: "down", who: "#bug" }, do: [{ act: "add", of: "game", name: "gold", by: 10 }, { act: "score", add: 10 }, { act: "burst", who: "self" }] },
+    { when: { on: "hit", a: "#bug", b: "#base" }, do: [{ act: "lives", add: -1 }, { act: "destroy", who: "self" }, { act: "shake" }] },
+    { when: { on: "key", key: "Enter" }, do: [{ act: "wave" }] },
+    { when: { on: "wave", ev: "clear", at: 0 }, do: [{ act: "add", of: "game", name: "gold", by: 20 }, { act: "sound", kind: "chime" }] },
+    { when: { on: "wave", ev: "done", at: 0 }, do: [{ act: "confetti" }, { act: "win" }] },
+  ],
+  words: words(w("حرّاس الدرب", "The path keepers", "שומרי השביל"), w("الحشرات بتمشي عالدرب لقلعتك 🏰. كبسي ➕ لتبني برج نبّال 🏹 بـ 50 💰، وهو بيرمي لحاله عأقرب حشرة. كل حشرة بتقع بـ 10، وكل موجة بتخلص بـ 20. Enter بيجيب الموجة الجاية بكّير. ست موجات.", "The bugs walk the path to your castle 🏰. Tap a ➕ to build an archers' tower 🏹 for 50 💰; it shoots the nearest bug by itself. Each bug down is 10, each wave cleared 20. Enter brings the next wave early. Six waves.", "החרקים הולכים בשביל אל הטירה שלכם 🏰. הקישו על ➕ כדי לבנות מגדל קשתים 🏹 ב־50 💰; הוא יורה בעצמו בחרק הקרוב. כל חרק שנופל שווה 10, כל גל שנגמר 20. Enter מביא את הגל הבא מוקדם. שישה גלים.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -854,5 +945,7 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "vault", name: w("الخزنة", "The vault", "הכספת"), line: w("مفاتيح وبواب، صحّة وشنطة", "Keys and doors, health and a bag", "מפתחות ודלתות, בריאות ותיק"), icon: "🗝️", game: VAULT },
   { key: "trail", name: w("الدرب", "The trail", "השביל"), line: w("خريطة مراحل ونجوم ونقاط حفظ", "A map of levels, stars and checkpoints", "מפת שלבים, כוכבים ונקודות שמירה"), icon: "🗺️", game: TRAIL },
   { key: "hills", name: w("التلال", "The hills", "הגבעות"), line: w("أرض بشكلها الحقيقي: مطالع ونزلات", "Ground in its real shape: up and down the slopes", "קרקע בצורתה האמיתית: עליות וירידות"), icon: "⛰️", game: HILLS },
+  { key: "garden", name: w("حارسة الجنينة", "The garden guard", "שומרת הגן"), line: w("رشّ عالحشرات وين ما بتأشّري، خمس موجات", "Spray the bugs where you point, five waves", "רססו את החרקים לאן שמצביעים, חמישה גלים"), icon: "🐝", game: GARDEN },
+  { key: "keepers", name: w("حرّاس الدرب", "The path keepers", "שומרי השביל"), line: w("ابني أبراج بترمي لحالها، ست موجات", "Build towers that shoot by themselves, six waves", "בנו מגדלים שיורים בעצמם, שישה גלים"), icon: "🏹", game: KEEPERS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;
