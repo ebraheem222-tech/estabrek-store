@@ -93,6 +93,40 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
   });
 
+  test("a whole part's words at once: every piece in one call, marks kept, fitted to its element; off until switched on", async () => {
+    const section = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/section").send(body);
+    const nodes = [
+      { id: "h1", type: "heading", props: { text: { ar: "الصيف وصل" }, level: 2 } },
+      { id: "t1", type: "text", props: { text: { ar: "كتان [b]خفيف[/b] للأيام الحارة" }, rich: true } },
+      { id: "b1", type: "button", props: { label: { ar: "تسوّقي" }, href: "/shop" } },
+    ];
+    const pieces = [{ node: "h1", path: ["text"] }, { node: "t1", path: ["text"] }, { node: "b1", path: ["label"] }];
+    expect((await section({ action: "translate", lang: "ar", to: "en", nodes, pieces }).expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+
+    // Into English: the heading's full stop off, the bold put back round the word it held, the button's label cut to what a button takes.
+    answer = () => ({ texts: { p1: "Summer is here.", p2: "Light {t1}linen{t2} for hot days", p3: "Shop the whole summer collection now while it lasts ".repeat(4) } });
+    const r = await section({ action: "translate", lang: "ar", to: "en", nodes, pieces }).expect(200);
+    expect(r.body.words.slice(0, 2)).toEqual([{ node: "h1", path: ["text"], text: "Summer is here" }, { node: "t1", path: ["text"], text: "Light [b]linen[/b] for hot days" }]);
+    expect(r.body.words[2]).toMatchObject({ node: "b1", path: ["label"] });
+    expect(r.body.words[2].text.length).toBeLessThanOrEqual(120);
+    expect(r.body.left).toEqual([]);
+    expect(seen.at(-1)!.system).toContain("warm English");
+    expect(seen.at(-1)!.user).toContain("{t1}خفيف{t2}");
+
+    // New words need a subject; nothing usable back is said, never empty words; wrong calls are refused before any call.
+    expect((await section({ action: "write", lang: "ar", nodes, pieces }).expect(400)).body.error).toBe("NOTHING_TO_WRITE");
+    answer = () => ({ texts: {} });
+    expect((await section({ action: "improve", lang: "ar", nodes, pieces }).expect(502)).body.error).toBe("AI_EMPTY");
+    const calls = seen.length;
+    await section({ action: "sing", lang: "ar", nodes, pieces }).expect(400);
+    await section({ action: "improve", lang: "ar", nodes, pieces: Array.from({ length: 41 }, () => pieces[0]) }).expect(400);
+    expect((await section({ action: "improve", lang: "ar", nodes, pieces: [{ node: "b1", path: ["href"] }] }).expect(400)).body.error).toBe("NOTHING_TO_WRITE");
+    expect(seen.length).toBe(calls);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(2);
+  });
+
   test("off without the key: can't be switched on; everything says FEATURE_OFF", async () => {
     expect((await setAi({ smartSearch: true }).expect(400)).body.error).toBe("AI_KEY_MISSING");
     expect((await request(app).get("/v1/admin/ai").expect(200)).body).toMatchObject({ keyReady: false, settings: { smartSearch: false } });

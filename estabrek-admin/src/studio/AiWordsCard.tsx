@@ -16,7 +16,17 @@ export type AiWordsAsk = (action: AiWordsAction, more: { about?: string; to?: La
 
 const btn = "rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10 disabled:opacity-40";
 const input = "w-full min-w-0 rounded-md border border-white/10 bg-surface-925 px-1.5 py-1 text-xs text-white";
-const LANG_WORD: Record<Lang, string> = { ar: "العربي|Arabic|ערבית", en: "الإنجليزي|English|אנגלית", he: "العبري|Hebrew|עברית" };
+export const LANG_WORD: Record<Lang, string> = { ar: "العربي|Arabic|ערבית", en: "الإنجليزي|English|אנגלית", he: "العبري|Hebrew|עברית" };
+
+/** Where the store's switch is, when it is off (this card's and the whole part's, AiSectionCard.tsx). */
+export function AiOffNote() {
+  return (
+    <p className="text-[11px] leading-5 text-amber-200/90" data-testid="studio-ai-off">
+      {say("هالميزة مطفية. بتشتغل من «الذكاء الاصطناعي» بلوحة التحكم ← «كاتب الصفحات» (بدها مفتاح OpenAI على السيرفر، وكل كبسة إلها كلفة صغيرة على حسابك هناك).|This is switched off. It is turned on under «AI» in the admin → «Page writer» (it needs the OpenAI key on the server, and each press has a small cost on your account there).|התכונה כבויה. מפעילים אותה תחת «AI» בניהול ← «כותב הדפים».")}{" "}
+      <a className="underline" href="/admin/ai" data-testid="studio-ai-settings">{say("افتح صفحة الذكاء|Open the AI page|פתח את דף ה-AI")}</a>
+    </p>
+  );
+}
 
 /** Plain words of what an element holds (its formatting's tags taken off), for the model. */
 export const plainWords = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
@@ -55,10 +65,7 @@ export function AiWordsCard({ kind, lang, others, text, status, busy, ask, onPic
         <button type="button" className="px-1 text-white/50 hover:text-white" aria-label={say("سكّر|Close|סגור")} onClick={onClose} data-testid="studio-ai-close">×</button>
       </div>
       {status === "off" ? (
-        <p className="text-[11px] leading-5 text-amber-200/90" data-testid="studio-ai-off">
-          {say("هالميزة مطفية. بتشتغل من «الذكاء الاصطناعي» بلوحة التحكم ← «كاتب الصفحات» (بدها مفتاح OpenAI على السيرفر، وكل كبسة إلها كلفة صغيرة على حسابك هناك).|This is switched off. It is turned on under «AI» in the admin → «Page writer» (it needs the OpenAI key on the server, and each press has a small cost on your account there).|התכונה כבויה. מפעילים אותה תחת «AI» בניהול ← «כותב הדפים».")}{" "}
-          <a className="underline" href="/admin/ai" data-testid="studio-ai-settings">{say("افتح صفحة الذكاء|Open the AI page|פתח את דף ה-AI")}</a>
-        </p>
+        <AiOffNote />
       ) : status === "wait" ? (
         <p className="text-[11px] text-white/45">{say("لحظة…|A moment…|רגע…")}</p>
       ) : kind === "picture" ? (

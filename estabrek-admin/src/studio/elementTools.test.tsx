@@ -53,6 +53,22 @@ test("a picture, a video, a 3D model and words say where their own editors are",
   expect(small.map((t) => t.go)).toEqual([{ kind: "group", group: "motion" }, { kind: "group", group: "behaviour", card: "studio-triggers" }, { kind: "variables" }]);
 });
 
+test("all of a part's words at once: offered where two pieces of words or more are, wherever they sit", () => {
+  setLangForTests("en");
+  const words = (en: string) => ({ en });
+  const part = node("section", {}, [node("heading", { text: words("Summer") }), node("button", { label: words("Shop") })]);
+  const tools = elementTools(part);
+  expect(tools.find((t) => t.id === "ai-section")).toMatchObject({ label: "All its words with AI", go: { kind: "aiSection" } });
+  expect(tools.find((t) => t.id === "ai-section")!.hint).toContain("before and after");
+  // A list of questions holds two pieces or more by itself; one heading, or a part with no words, doesn't.
+  expect(ids(elementTools(node("accordion", { items: [{ q: words("Do you ship?"), a: words("Yes") }] })))).toContain("ai-section");
+  expect(ids(elementTools(node("heading", { text: words("One") })))).not.toContain("ai-section");
+  expect(ids(elementTools(node("section", {}, [node("image", { src: "/a.jpg" })])))).not.toContain("ai-section");
+  // A game's own words belong to its rules.
+  expect(ids(elementTools(node("game", { game: { things: [{ look: { text: words("A") } }, { look: { text: words("B") } }] } })))).not.toContain("ai-section");
+  expect(TOOL_GUIDE.some(([icon, what]) => icon === "🤖" && what.includes("the whole page's"))).toBe(true);
+});
+
 test("physics is offered on what holds others and on what they hold", () => {
   setLangForTests("en");
   const part = node("section");

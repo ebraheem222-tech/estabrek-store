@@ -96,6 +96,23 @@ export async function pagesAiStatus() {
 export async function pageWords(body: { action: "write" | "improve" | "shorter" | "longer" | "translate"; kind: "heading" | "text" | "button"; lang: ShopLang; to?: ShopLang; text?: string; about?: string }) {
   return (await api.post("/admin/ai-pages/words", body, { timeout: 60_000 })).data as { options: string[] };
 }
+export type SectionWordsBody = {
+  action: "write" | "improve" | "shorter" | "translate";
+  lang: ShopLang;
+  to?: ShopLang;
+  about?: string;
+  /** The elements the pieces are in (their props are checked against the new words). */
+  nodes: Array<{ id: string; type: string; props: Record<string, unknown> }>;
+  pieces: Array<{ node: string; path: Array<string | number> }>;
+};
+export type SectionWordsAnswer = {
+  words: Array<{ node: string; path: Array<string | number>; text: string }>;
+  left: Array<{ node: string; path: Array<string | number>; why: "picture" | "empty" | "same" | "format" | "refused" }>;
+};
+/** A whole part's words at once, at most shared/wordPieces.ts SECTION_BATCH a call (the card makes the calls). */
+export async function sectionWords(body: SectionWordsBody) {
+  return (await api.post("/admin/ai-pages/section", body, { timeout: 120_000 })).data as SectionWordsAnswer;
+}
 /** A picture's description, from the picture (an https address). */
 export async function pictureAlt(body: { imageUrl: string; lang: ShopLang }) {
   return (await api.post("/admin/ai-pages/alt", body, { timeout: 60_000 })).data as { alt: string };
