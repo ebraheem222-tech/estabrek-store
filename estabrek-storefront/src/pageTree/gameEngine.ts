@@ -45,6 +45,9 @@
  *    from; levels made of pieces of the drawn maps, joined where their edges match.
  *  - M2: a thing's real shape (its outline, gameShape.ts): two things meet on it, and a solid one with an outline (a
  *    hill, a rock) is stood on and stopped by it (a slope climbed, a steep side a wall).
+ *  - M5a: shots (toward the pointer, the nearest target, the way it faces, the player; fanned), things that shoot by
+ *    themselves at the nearest in range (leading it), waves of things one after another, an action done again while
+ *    its key is held (the pointer pressed on the stage is the key "Click").
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
 import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
@@ -115,6 +118,9 @@ export type Body = {
   knockUntil: number;
   /** M2: the thing with an outline it stood on last step (it follows that slope down, not falling off it each step). */
   slope: number;
+  /** M5a: the wave that made it (0: none), and when a turret shoots next. */
+  wave: number;
+  fireAt: number;
   vars: Record<string, GameValue>;
 };
 export type GameInput = {
@@ -132,10 +138,14 @@ export type GameInput = {
   p2?: { left: boolean; right: boolean; up: boolean; down: boolean };
   /** M4: kinds of thing tapped in the bag since the last step (each used once). */
   uses?: string[];
+  /** M5a: the keys held now (an action that's done again while its key is held), "Click" while the pointer is down. */
+  held?: string[];
 };
 export const NO_INPUT: GameInput = { left: false, right: false, up: false, down: false, pressed: [], pointer: null, pointerDown: false, taps: [] };
 /** A key held or let go (its name, gameSpec.ts keyName): the arrows and Space for the first player, W A S D for a second (M1). */
 export function holdKey(i: GameInput, k: string, on: boolean, two = false) {
+  const held = i.held ?? [];
+  i.held = on ? (held.includes(k) ? held : [...held, k]) : held.filter((x) => x !== k);
   if (k === "ArrowLeft") i.left = on;
   else if (k === "ArrowRight") i.right = on;
   else if (k === "ArrowUp") { i.up = on; i.jumpHeld = on; }
@@ -212,6 +222,18 @@ export type GameState = {
   bag: Record<string, number>;
   later: Array<{ at: number; list: GameAct[]; from: number; ctx: Ctx }>;
   varOn: boolean[];
+  /** M5a: where the pointer last was (in the world), and the waves: which is on (-1: none yet), which round of them
+   *  (over again), when it began, how many of each part made, whether it's under way, when the next begins, whether
+   *  the last is cleared, and a number for each wave begun (its things carry it). */
+  pointer: { x: number; y: number } | null;
+  wave: number;
+  waveRound: number;
+  waveAt: number;
+  waveMade: number[];
+  waveOn: boolean;
+  waveNext: number;
+  wavesDone: boolean;
+  waveSerial: number;
 };
 
 /** Mulberry32: small, quick, and the same everywhere. */
@@ -228,7 +250,7 @@ function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, v
     n, of: thing.id, thing, x, y, w: thing.w, h: thing.h, vx, vy, rot: 0, born, grounded: false, dir: 1, turnAt: 0, dead: false, anim: "idle", face: 1, air: 0, jumpAt: -9, cut: false,
     mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
     pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
-    hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, slope: 0, vars: varStarts(thing.vars),
+    hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, slope: 0, wave: 0, fireAt: born + 0.2, vars: varStarts(thing.vars),
   };
 }
 /** Variables as they begin. */
@@ -331,6 +353,123 @@ function setLevel(s: GameState, i: number) {
   if (s.rapier3) s.phys3 = physWorld3d(s.rapier3, s);
   else if (s.rapier && needsPhysics(spec)) s.phys = physWorld(s.rapier, s);
   camera(s, 1);
+  // M5a: each level's waves from the first.
+  s.wave = -1; s.waveRound = 0; s.waveOn = false; s.wavesDone = false; s.waveMade = [];
+  s.waveNext = spec.waves?.auto ? s.t + spec.waves.list[0].delay : Infinity;
+}
+
+/* ---- M5a: shots, turrets, waves */
+
+/** The nearest live thing of `who` to a thing (not itself), within `range`. */
+function nearest(s: GameState, from: Body, who: string, range = Infinity): Body | undefined {
+  let best: Body | undefined, far = range;
+  for (const b of s.bodies) {
+    if (b === from || b.dead || !isWho(who, { id: b.of, tags: b.thing.tags })) continue;
+    const d = Math.hypot(b.x - from.x, b.y - from.y);
+    if (d <= far) { far = d; best = b; }
+  }
+  return best;
+}
+/** Where to aim at a moving thing so a shot at `speed` meets it (its place now when it can't be caught). */
+function leadOf(from: Body, to: Body, speed: number): [number, number] {
+  const tx = to.x - from.x, ty = to.y - from.y;
+  const a = to.vx * to.vx + to.vy * to.vy - speed * speed, b = 2 * (tx * to.vx + ty * to.vy), c = tx * tx + ty * ty;
+  let t = -1;
+  if (Math.abs(a) < 1e-6) t = b < 0 ? -c / b : -1;
+  else {
+    const d = b * b - 4 * a * c;
+    if (d >= 0) {
+      const r1 = (-b - Math.sqrt(d)) / (2 * a), r2 = (-b + Math.sqrt(d)) / (2 * a);
+      t = Math.min(...[r1, r2].filter((r) => r > 0), Infinity);
+      if (!Number.isFinite(t)) t = -1;
+    }
+  }
+  return t > 0 && t < 5 ? [tx + to.vx * t, ty + to.vy * t] : [tx, ty];
+}
+/** Copies of `what` shot from a thing along (dx, dy): `count` of them fanned over `spread` degrees, just outside it. */
+function shootCopies(s: GameState, from: Body, what: string, dx: number, dy: number, speed: number, count = 1, spread = 0) {
+  const thing = s.spec.things.find((t) => t.id === what);
+  if (!thing || (!dx && !dy)) return;
+  const base = Math.atan2(dy, dx);
+  for (let i = 0; i < count; i++) {
+    const ang = count > 1 ? base + (i / (count - 1) - 0.5) * ((spread * Math.PI) / 180) : base;
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    // From its edge the way it goes (not inside it: no meeting with its own shooter as it's made).
+    const off = Math.abs(ux) * (from.w + thing.w) / 2 + Math.abs(uy) * (from.h + thing.h) / 2 + 2;
+    const b = make(s, thing, from.x + ux * off, from.y + uy * off, ux * speed, uy * speed);
+    if (!b) return;
+    b.rot = ang; b.dx = ux; b.dy = uy; b.face = ux < 0 ? -1 : 1;
+  }
+}
+/** The way a thing shoots: toward the pointer, the nearest of `target`, the way it faces, or the player. */
+function aimOf(s: GameState, from: Body, aim: string, target: string): [number, number] {
+  const to = aim === "pointer" ? s.pointer : aim === "nearest" && target ? nearest(s, from, target) : aim === "player" ? player(s, from) : null;
+  if (to && (to.x !== from.x || to.y !== from.y)) return [to.x - from.x, to.y - from.y];
+  return facing(s, from);
+}
+/** A turret's turn: the nearest of its targets in range, shot at (leading it), once its wait is over. */
+function turretStep(s: GameState, b: Body) {
+  const t = b.thing.turret!;
+  if (s.t < b.fireAt) return;
+  const to = nearest(s, b, t.at, t.range);
+  if (!to) return;
+  const [dx, dy] = t.lead ? leadOf(b, to, t.speed * s.speed) : [to.x - b.x, to.y - b.y];
+  b.fireAt = s.t + t.every;
+  b.dx = dx / (Math.hypot(dx, dy) || 1); b.dy = dy / (Math.hypot(dx, dy) || 1);
+  if (t.turn && !isRigid(b)) b.rot = Math.atan2(dy, dx);
+  shootCopies(s, b, t.what, dx, dy, t.speed * s.speed);
+}
+/** The next wave begun (the first after the last, a round harder, when they go round again). */
+function beginWave(s: GameState) {
+  const list = s.spec.waves!.list;
+  const next = s.wave + 1 >= list.length ? 0 : s.wave + 1;
+  if (next === 0 && s.wave >= 0) s.waveRound++;
+  s.wave = next; s.waveSerial++; s.waveAt = s.t; s.waveMade = list[next].parts.map(() => 0); s.waveOn = true;
+  run(s, (w) => w.on === "wave" && w.ev === "start" && (w.at === 0 || w.at === next + 1), {});
+}
+/** The waves' step: the next begun when its time comes, its parts made one by one, and cleared once all are made and gone. */
+function waveStep(s: GameState) {
+  const W = s.spec.waves;
+  if (!W || s.wavesDone) return;
+  if (!s.waveOn && s.t >= s.waveNext) beginWave(s);
+  if (!s.waveOn) return;
+  const more = 1 + W.harder * s.waveRound;
+  let all = true;
+  W.list[s.wave].parts.forEach((p, i) => {
+    const count = Math.round(p.count * more);
+    const thing = s.spec.things.find((t) => t.id === p.what);
+    if (!thing) { s.waveMade[i] = count; return; }
+    while (s.waveMade[i] < count && s.t >= s.waveAt + s.waveMade[i] * p.every) {
+      const [x, y] = p.at === "own" ? [thing.x, thing.y] : spot(s, p.at, thing.w, thing.h, {});
+      const b = make(s, thing, x, y, thing.vx * s.speed, thing.vy * s.speed);
+      if (b) b.wave = s.waveSerial;
+      s.waveMade[i]++;
+    }
+    if (s.waveMade[i] < count) all = false;
+  });
+  if (!all || s.bodies.some((b) => !b.dead && b.wave === s.waveSerial)) return;
+  s.waveOn = false;
+  const was = s.wave;
+  run(s, (w) => w.on === "wave" && w.ev === "clear" && (w.at === 0 || w.at === was + 1), {});
+  const last = was >= W.list.length - 1;
+  if (last && !W.loop) { s.wavesDone = true; run(s, (w) => w.on === "wave" && w.ev === "done", {}); return; }
+  s.waveNext = W.auto ? s.t + W.list[last ? 0 : was + 1].delay : Infinity;
+}
+/** M5a: does a game use the pointer pressed as a key ("Click": an action's, a rule's), worked out once for each game. */
+const clicks = new WeakMap<GameSpec, boolean>();
+export function usesClick(spec: GameSpec): boolean {
+  let v = clicks.get(spec);
+  if (v === undefined) {
+    v = spec.rules.some((r) => (r.when.on === "key" || r.when.on === "press") && r.when.key === "Click") || spec.things.some((t) => t.actions.some((a) => a.key === "Click"));
+    clicks.set(spec, v);
+  }
+  return v;
+}
+/** M5a: the wave now and how many there are (0: they go round), for the bar. */
+export function waveOf(s: GameState): [number, number] | null {
+  const W = s.spec.waves;
+  if (!W) return null;
+  return [Math.max(0, s.wave) + 1 + s.waveRound * W.list.length, W.loop ? 0 : W.list.length];
 }
 
 /**
@@ -348,6 +487,7 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
     rapier: !use3 && rapier && needsPhysics(spec) ? rapier : null, phys: null, aim: null, noteIx: 0, beatAt: spec.rules.map(() => -1),
     rapier3: use3 ? rapier3 : null, phys3: null,
     vars: varStarts(spec.vars), bag: {}, later: [], varOn: spec.rules.map(() => false),
+    pointer: null, wave: -1, waveRound: 0, waveAt: 0, waveMade: [], waveOn: false, waveNext: Infinity, wavesDone: false, waveSerial: 0,
   };
   setLevel(s, 0);
   // A "var" rule fires when its condition comes to hold, not for how things begin.
@@ -552,7 +692,7 @@ function useItem(s: GameState, name: string) {
 }
 /** What the stage shows over the game (M4): the game's variables shown (icon and value), what's in the bag, the
  *  player's health. */
-export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null } {
+export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null; wave: [number, number] | null } {
   const vars = s.spec.vars.filter((v) => v.show).map((v) => {
     const x = s.vars[v.name];
     const text = typeof x === "boolean" ? (x ? "✓" : "✗") : typeof x === "number" ? `${Math.round(x * 100) / 100}${v.max ? `/${v.max}` : ""}` : String(x ?? "");
@@ -560,7 +700,7 @@ export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string;
   });
   const bag = s.spec.items.filter((it) => (s.bag[it.name] ?? 0) > 0).map((it) => ({ name: it.name, icon: it.icon, n: s.bag[it.name], use: usable(s.spec, it.name) }));
   const p = player(s);
-  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null };
+  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null, wave: waveOf(s) };
 }
 
 /** Where a spawned thing starts: at an edge of the view (the camera's), anywhere in it, on the world's floor, at a thing. */
@@ -820,6 +960,19 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
     case "damage": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) hurt(s, b, a.amount, a.who === "other" ? ctx.self : ctx.other, a.knock); return; }
     case "heal": { const b = a.who === "other" ? ctx.other : ctx.self; if (b && !b.dead && b.thing.hp) b.hp = Math.min(b.thing.hp, b.hp + a.amount); return; }
     case "wait": return;
+    case "shoot": {
+      // The thing in the rule shoots (else the player).
+      const from = ctx.self && !ctx.self.dead ? ctx.self : player(s);
+      if (!from) return;
+      const [dx, dy] = aimOf(s, from, a.aim, a.target);
+      shootCopies(s, from, a.what, dx, dy, a.speed * s.speed, a.count, a.spread);
+      return;
+    }
+    case "wave": {
+      // The next wave now, between waves.
+      if (s.spec.waves && !s.waveOn && !s.wavesDone) s.waveNext = s.t;
+      return;
+    }
     case "checkpoint": {
       // The player in the rule starts again from where it is now; the other (the checkpoint) lights up.
       const p = [ctx.self, ctx.other].find((b) => b && !b.dead && b.thing.control !== "none");
@@ -920,6 +1073,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   const W = spec.ww, H = spec.wh;
   s.t += dt;
   s.steps++;
+  if (input.pointer) s.pointer = input.pointer;
   s.shake = Math.max(0, s.shake - dt);
   // The rules' waits that are over: the rest of their lists.
   if (s.later.length && s.later.some((l) => s.t >= l.at)) {
@@ -936,11 +1090,14 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     } else if (r.when.on === "time" && !s.fired.has(i) && s.t >= r.when.at) { s.fired.add(i); fire(s, r, {}); }
   });
   for (const key of input.pressed) run(s, (w) => w.on === "key" && w.key === key, {});
-  // Each thing's actions: its key pressed (or its button tapped), its wait over.
-  if (input.pressed.length) for (const b of [...s.bodies]) {
+  // Each thing's actions: its key pressed (or its button tapped), or held when it's done again while held (M5a), its wait over.
+  const held = input.held ?? [];
+  if (input.pressed.length || held.length) for (const b of [...s.bodies]) {
     if (b.dead || !b.thing.actions.length) continue;
-    for (const a of b.thing.actions) if (input.pressed.includes(a.key) && s.t >= (b.cool[a.name] ?? -9)) doAction(s, b, a);
+    for (const a of b.thing.actions) if ((input.pressed.includes(a.key) || (a.hold && held.includes(a.key))) && s.t >= (b.cool[a.name] ?? -9)) doAction(s, b, a);
   }
+  // M5a: the waves.
+  waveStep(s);
   // The bag: each kind tapped in it, or its key pressed.
   for (const name of [...(input.uses ?? []), ...spec.items.filter((it) => it.key && input.pressed.includes(it.key)).map((it) => it.name)]) useItem(s, name);
   // On the beat of the game's tempo: each rule its beats, from its offset in.
@@ -969,8 +1126,11 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
 
   /* ---- controls and behaviours: the first player's keys (and the pointer), the second's W A S D (M1) */
   const p2 = input.p2;
+  // M5a: a game that uses the pointer pressed as a key (to shoot where it points): the pointer neither steers the player
+  // nor makes it jump (the arrows, or the stick on a phone, do).
+  const free = !usesClick(spec);
   const pads = [
-    { left: input.left, right: input.right, up: input.up, down: input.down, jump: input.pressed.some((k) => k === "Space" || k === "ArrowUp") || input.taps.length > 0, held: input.up || input.jumpHeld === true || input.pointerDown, hop: input.pressed.includes("Space"), pointer: true },
+    { left: input.left, right: input.right, up: input.up, down: input.down, jump: input.pressed.some((k) => k === "Space" || k === "ArrowUp") || (free && input.taps.length > 0), held: input.up || input.jumpHeld === true || (free && input.pointerDown), hop: input.pressed.includes("Space"), pointer: free },
     { left: p2?.left === true, right: p2?.right === true, up: p2?.up === true, down: p2?.down === true, jump: input.pressed.includes("W"), held: p2?.up === true, hop: input.pressed.includes("Q"), pointer: false },
   ];
   for (const b of s.bodies) {
@@ -1124,6 +1284,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         break;
       }
     }
+    // M5a: a thing that shoots by itself.
+    if (t.turret && !b.dead) turretStep(s, b);
   }
   if (!input.pointerDown) s.dragging = null;
 

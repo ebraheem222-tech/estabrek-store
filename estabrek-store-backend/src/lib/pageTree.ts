@@ -876,7 +876,8 @@ const GAME_WHO = z.string().regex(/^([a-z][a-z0-9-]{0,23}|#[a-z][a-z0-9-]{0,15})
 const gnum = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const gint = (lo: number, hi: number) => z.number().int().min(lo).max(hi);
 /** The keys a game can use: the arrows, Space, Enter; M1: Shift, the letters and the digits. */
-const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")] as [string, ...string[]]);
+// M5a: "Click", the pointer pressed on the stage.
+const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), "Click"] as [string, ...string[]]);
 /** A frame (M1): a picture's address, or an emoji. */
 const GamePic = src.or(z.string().min(1).max(8).regex(/^[^<>"'`\\/]+$/));
 /** A sprite sheet (G1): cols × rows frames, each state a run of them ([first, how many]), at fps. */
@@ -916,6 +917,16 @@ const GameCond = z.discriminatedUnion("test", [
 const GameAction = z.object({
   name: GAME_TAG, key: GAME_KEY.optional(), button: z.boolean().optional(), icon: z.string().min(1).max(4).regex(/^[^<>"'`]+$/).optional(),
   cooldown: gnum(0, 30).optional(), pose: gnum(0, 5).optional(), move: z.enum(["", "jump", "dash"]).optional(), power: gnum(0, 3000).optional(),
+  // M5a: done again while its key is held.
+  hold: z.boolean().optional(),
+}).strict();
+/** M5a: a thing that shoots by itself: a template at the nearest of `at` in range, every so often, at a speed. */
+const GameTurret = z.object({ what: GAME_ID, at: GAME_WHO, every: gnum(0.05, 30).optional(), speed: gnum(50, 3000).optional(), range: gnum(20, 4000).optional(), lead: z.boolean().optional(), turn: z.boolean().optional() }).strict();
+const GAME_SPOT = z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]);
+/** M5a: waves of things: each a few parts (a template, how many, one every so many seconds, where), after a delay. */
+const GameWaves = z.object({
+  list: z.array(z.object({ parts: z.array(z.object({ what: GAME_ID, count: gint(1, 50).optional(), every: gnum(0.1, 30).optional(), at: GAME_SPOT.optional() }).strict()).min(1).max(4), delay: gnum(0, 120).optional() }).strict()).min(1).max(20),
+  auto: z.boolean().optional(), loop: z.boolean().optional(), harder: gnum(0, 2).optional(),
 }).strict();
 /** The tile map (G1): its kinds by letter (solid, one-way, tags, or a thing put in its cells), and its rows; G1b: the
  *  levels after the first (maps of the same size), and "maze" (each level's walls made from the seed). */
@@ -977,6 +988,7 @@ const GameThing = z.object({
   knock: gnum(0, 2000).optional(),
   bar: z.boolean().optional(),
   hpOut: z.enum(["auto", "destroy", "life", "lose", "none"]).optional(),
+  turret: GameTurret.optional(),
 }).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "An outline needs three points or more", path: ["points"] });
 const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("start") }).strict(),
@@ -1001,6 +1013,8 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("use"), item: GAME_TAG }).strict(),
   z.object({ on: z.literal("hurt"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("down"), who: GAME_WHO }).strict(),
+  // M5a: a wave begins (0: each), is cleared, or the last is cleared.
+  z.object({ on: z.literal("wave"), ev: z.enum(["start", "clear", "done"]).optional(), at: gint(0, 20).optional() }).strict(),
 ]);
 const GAME_SELF = z.enum(["self", "other"]);
 const GAME_VAR_OF = z.enum(["game", "self", "other"]);
@@ -1037,6 +1051,9 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
   // M3: the player in the rule starts again from here.
   z.object({ act: z.literal("checkpoint") }).strict(),
+  // M5a: a shot (toward the pointer, the nearest target, the way it faces, the player), and the next wave now.
+  z.object({ act: z.literal("shoot"), what: GAME_ID, aim: z.enum(["pointer", "nearest", "facing", "player"]).optional(), target: GAME_WHO.or(z.literal("")).optional(), speed: gnum(50, 3000).optional(), count: gint(1, 9).optional(), spread: gnum(0, 180).optional() }).strict(),
+  z.object({ act: z.literal("wave") }).strict(),
 ]);
 /** M3: a level's own settings (each left out: the game's): its name, clock, ground, music's mood, weather, its stars. */
 const GameLevel = z.object({
@@ -1085,6 +1102,7 @@ const GameSpecSchema = z.object({
   // M3: each level's own settings, and a map of the levels to pick from.
   levels: z.array(GameLevel).max(50).optional(),
   select: z.boolean().optional(),
+  waves: GameWaves.optional(),
   lives: gint(0, 9).optional(),
   time: gint(0, 600).optional(),
   timeWins: z.boolean().optional(),
@@ -1117,6 +1135,13 @@ const GameSpecSchema = z.object({
   }
   if (!g.things.some((t) => !t.template) && !g.tiles?.map.some((r) => /[^.]/.test(r))) ctx.addIssue({ code: "custom", message: "Nothing is in the world at the start", path: ["things"] });
   const known = (who: string) => (who.startsWith("#") ? tags.has(who.slice(1)) : ids.has(who));
+  // M5a: a turret shoots a template at things the game has; a wave makes templates.
+  g.things.forEach((t, i) => {
+    if (!t.turret) return;
+    if (!templates.has(t.turret.what)) ctx.addIssue({ code: "custom", message: `“${t.turret.what}” isn't a template`, path: ["things", i, "turret", "what"] });
+    if (!known(t.turret.at)) ctx.addIssue({ code: "custom", message: `No thing or tag “${t.turret.at}”`, path: ["things", i, "turret", "at"] });
+  });
+  (g.waves?.list ?? []).forEach((w, i) => w.parts.forEach((p, j) => { if (!templates.has(p.what)) ctx.addIssue({ code: "custom", message: `“${p.what}” isn't a template`, path: ["waves", "list", i, "parts", j] }); }));
   // A joint holds things in the world (not templates), two different ones; a motor turns a pin or pushes a slider.
   const inWorld = new Set(g.things.filter((t) => !t.template).map((t) => t.id));
   (g.joints ?? []).forEach((j, i) => {
@@ -1129,8 +1154,11 @@ const GameSpecSchema = z.object({
     const w = r.when as { a?: string; b?: string; who?: string };
     if (r.when.on === "level" && r.when.at > (g.tiles?.gen === "mix" ? g.tiles.count ?? 1 + (g.tiles.levels?.length ?? 0) : 1 + (g.tiles?.levels?.length ?? 0))) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
     for (const who of [w.a, w.b, w.who]) if (who !== undefined && !known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
-    r.do.forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
-    (r.else ?? []).forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    // What it makes (M5a: or shoots) is one of the templates; a shot at the nearest names who.
+    r.do.forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
+    (r.else ?? []).forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    [...r.do, ...(r.else ?? [])].forEach((a) => { if (a.act === "shoot" && a.target && !known(a.target)) ctx.addIssue({ code: "custom", message: `No thing or tag “${a.target}”`, path: ["rules", i] }); });
+    if (r.when.on === "wave" && (r.when.at ?? 0) > (g.waves?.list.length ?? 0)) ctx.addIssue({ code: "custom", message: `There's no wave ${r.when.at}`, path: ["rules", i, "when"] });
     // M4: an "else" goes with conditions; the bag's kinds a rule names are the game's.
     if (r.else?.length && !r.if?.length) ctx.addIssue({ code: "custom", message: "“Else” needs a condition", path: ["rules", i, "else"] });
     const bagNames = [
