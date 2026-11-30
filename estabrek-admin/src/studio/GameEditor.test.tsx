@@ -8,6 +8,11 @@ import type { Obj } from "./gameEdit";
 
 vi.mock("../components/media/MediaLibraryModal", () => ({ MediaLibraryModal: () => null }));
 vi.mock("../components/ui/Modal", () => ({ Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) => (open ? <div>{children}</div> : null) }));
+// M2: pictures read and saved by hand here (no canvas in the test's page); the cut editor isn't opened.
+vi.mock("../components/media/CutoutEditor", () => ({ CutoutEditor: () => null }));
+vi.mock("./gamePictureIO", () => ({ readPixels: vi.fn(), savePictures: vi.fn() }));
+import { readPixels, savePictures } from "./gamePictureIO";
+import type { Pixels } from "./gamePicture";
 
 // G0b: the game editor: the world dragged into place, things added and taken out, rules built from menus, and the
 // game tried right there.
@@ -652,5 +657,260 @@ describe("the game editor", () => {
     const trying = screen.getByTestId("game-ed-trying");
     expect(trying.getAttribute("data-phase")).toBe("playing");
     expect(Number(trying.getAttribute("data-score"))).toBeGreaterThan(0);
+  });
+
+  test("M2: things from a picture: its pieces found, each given a role, saved as their own pictures and added with their outlines and rules", async () => {
+    type RGBA = [number, number, number, number];
+    const pic = (w: number, h: number, at: (x: number, y: number) => RGBA | null): Pixels => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(at(x, y) ?? [0, 0, 0, 0], (y * w + x) * 4);
+      return { width: w, height: h, data };
+    };
+    const inBox = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    const scene = pic(200, 120, (x, y) => (y >= 100 ? [30, 200, 80, 255] : inBox(x, y, 20, 40, 39, 89) || inBox(x, y, 20, 70, 69, 89) ? [220, 30, 40, 255] : (x - 150) ** 2 + (y - 60) ** 2 <= 225 ? [30, 60, 220, 255] : null));
+    vi.mocked(readPixels).mockResolvedValue(scene);
+    vi.mocked(savePictures).mockImplementation(async (list) => list.map((_, i) => `https://pics.test/piece-${i + 1}.png`));
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 2000, edges: "sides", things: [{ id: "hero", look: { kind: "emoji", emoji: "🦊" }, x: 100, y: 100, w: 40, h: 40 }] }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("game-ed-from-picture"));
+    fireEvent.change(screen.getByTestId("game-pic-address"), { target: { value: "https://pics.test/scene.png" } });
+    fireEvent.click(screen.getByTestId("game-pic-use"));
+    await waitFor(() => expect(screen.getAllByTestId("game-pic-piece")).toHaveLength(3));
+    expect(readPixels).toHaveBeenCalledWith("https://pics.test/scene.png");
+    // Its background is already clear: nothing to cut, nothing kept behind.
+    expect(screen.queryByTestId("game-pic-cut")).toBeNull();
+    expect(screen.queryByTestId("game-pic-back")).toBeNull();
+    const roles = screen.getAllByTestId("game-pic-role") as HTMLSelectElement[];
+    // The wide one along the bottom is guessed to be the ground.
+    expect(roles.map((r) => r.value)).toEqual(["ground", "decor", "decor"]);
+    fireEvent.change(roles[1], { target: { value: "hazard" } });
+    fireEvent.change(roles[2], { target: { value: "coin" } });
+    fireEvent.click(screen.getByTestId("game-pic-make"));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    // Each piece saved as its own picture, its box's size.
+    expect(vi.mocked(savePictures).mock.calls[0][0].map((x) => [x.pixels.width, x.pixels.height])).toEqual([[200, 20], [50, 50], [31, 31]]);
+    const next = onChange.mock.calls.at(-1)![1] as Obj;
+    const things = next.things as Obj[];
+    expect(things.map((t) => t.id)).toEqual(["hero", "ground", "hazard", "coin"]);
+    // Laid in the world as the picture fits it (4.5 times: its height), its bottom on the world's.
+    expect(things[1]).toMatchObject({ body: "static", solid: true, shape: "poly", look: { kind: "image", src: "https://pics.test/piece-1.png" }, w: 900, h: 90, y: 495 });
+    expect((things[2].points as unknown[]).length).toBeGreaterThanOrEqual(6);
+    const whens = (next.rules as Obj[]).map((r) => obj(r.when));
+    expect(whens).toEqual(expect.arrayContaining([expect.objectContaining({ b: "#hazard" }), expect.objectContaining({ b: "#coin" })]));
+  });
+
+  test("M2: a picture with a background offers to take it away first; a thing's role with one click", async () => {
+    vi.mocked(readPixels).mockResolvedValue({ width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) });
+    const { onChange, things } = mount("catch");
+    fireEvent.click(screen.getByTestId("game-ed-from-picture"));
+    fireEvent.change(screen.getByTestId("game-pic-address"), { target: { value: "https://pics.test/photo.jpg" } });
+    fireEvent.click(screen.getByTestId("game-pic-use"));
+    await waitFor(() => expect(screen.getByTestId("game-pic-cut")).toBeTruthy());
+    expect(screen.getByTestId("game-pic-cut-bg")).toBeTruthy();
+    expect(screen.getByTestId("game-pic-cut-pick")).toBeTruthy();
+    expect(screen.queryByTestId("game-pic-make")).toBeNull();
+    // A role for the picked thing.
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "bag")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-role-pick").find((b) => b.getAttribute("data-role") === "hazard")!);
+    expect(onChange).toHaveBeenCalled();
+    expect(things().find((t) => t.id === "bag")!.tags).toContain("hazard");
+    expect(screen.getAllByTestId("game-ed-role-pick").find((b) => b.getAttribute("data-role") === "hazard")!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("M2: tiles from a sheet: its cells counted, cells picked as solid, a platform, or a 3×3 set, added to the map", async () => {
+    type RGBA = [number, number, number, number];
+    const colours: Array<RGBA | null> = [[30, 200, 80, 255], [120, 80, 40, 255], null, [30, 200, 80, 255], [220, 30, 40, 255], [30, 60, 220, 255], [250, 200, 0, 255], [10, 10, 10, 255]];
+    const data = new Uint8ClampedArray(64 * 32 * 4);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) data.set(colours[Math.floor(y / 16) * 4 + Math.floor(x / 16)] ?? [0, 0, 0, 0], (y * 64 + x) * 4);
+    vi.mocked(readPixels).mockResolvedValue({ width: 64, height: 32, data });
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] }} onChange={onChange} />);
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "tiles")!);
+    fireEvent.click(screen.getByTestId("game-ed-sheet"));
+    fireEvent.change(screen.getByTestId("game-sheet-address"), { target: { value: "https://pics.test/sheet.png" } });
+    fireEvent.click(screen.getByTestId("game-sheet-use"));
+    await waitFor(() => expect(screen.getByTestId("game-sheet-count").textContent).toMatch(/4×2.*6/));
+    expect((screen.getByTestId("game-sheet-size") as HTMLInputElement).value).toBe("16");
+    const view = screen.getByTestId("game-sheet-view");
+    const cell = (c: number, r: number) => fireEvent.click(view, { clientX: ((c + 0.5) / 4) * 960, clientY: ((r + 0.5) / 2) * 540 });
+    cell(0, 0);
+    fireEvent.click(screen.getAllByTestId("game-sheet-use").find((b) => b.getAttribute("data-use") === "oneWay")!);
+    cell(1, 0);
+    // Empty, and a repeat: not picked.
+    cell(2, 0);
+    cell(3, 0);
+    expect(screen.getByTestId("game-sheet-picked").textContent).toMatch(/2/);
+    fireEvent.click(screen.getByTestId("game-sheet-make"));
+    const next = onChange.mock.calls.at(-1)![1] as Obj;
+    const kinds = obj(obj(next.tiles).kinds);
+    expect(Object.keys(kinds)).toEqual(["#", "=", "^"]);
+    expect(kinds["="]).toMatchObject({ solid: true, look: { kind: "image", src: "https://pics.test/sheet.png", crop: [0, 0, 0.25, 0.5] } });
+    expect(kinds["^"]).toMatchObject({ oneWay: true, look: { crop: [0.25, 0, 0.25, 0.5] } });
+    // The new kind is the brush, and its swatch shows only its part of the sheet.
+    expect(screen.getAllByTestId("game-ed-brush").find((b) => b.getAttribute("aria-pressed") === "true")!.getAttribute("data-char")).toBe("=");
+    expect(screen.getAllByTestId("game-ed-crop").length).toBeGreaterThanOrEqual(2);
+
+    // A 3 × 3 set from a sheet of three by three.
+    vi.mocked(readPixels).mockResolvedValue({ width: 48, height: 48, data: new Uint8ClampedArray(48 * 48 * 4).map((_, i) => (i % 4 === 3 ? 255 : (i * 7) % 251)) });
+    fireEvent.click(screen.getByTestId("game-ed-sheet"));
+    fireEvent.change(screen.getByTestId("game-sheet-address"), { target: { value: "https://pics.test/ground.png" } });
+    fireEvent.click(screen.getByTestId("game-sheet-use"));
+    await waitFor(() => expect(screen.getByTestId("game-sheet-count")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("game-sheet-size"), { target: { value: "16" } });
+    fireEvent.click(screen.getAllByTestId("game-sheet-use").find((b) => b.getAttribute("data-use") === "auto")!);
+    fireEvent.click(screen.getByTestId("game-sheet-view"), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByTestId("game-sheet-make"));
+    const set = obj(obj(obj(onChange.mock.calls.at(-1)![1] as Obj).tiles).kinds)["*"] as Obj;
+    expect(set).toMatchObject({ solid: true, look: { src: "https://pics.test/ground.png" } });
+    expect((set.auto as unknown[]).length).toBe(9);
+    expect(screen.getByTestId("game-ed-kind-auto")).toBeTruthy();
+  });
+
+  test("M5a: waves made in their tab (parts, counts), ready rules for them; a thing that shoots by itself; a held action; a shot in a rule", () => {
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 0, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40, control: "fourWay", tags: ["player"], actions: [{ name: "fire", key: "Click" }] }, { id: "bug", look: { kind: "box" }, x: 0, y: 100, w: 30, h: 30, template: true, tags: ["bug"] }, { id: "arrow", look: { kind: "circle" }, x: 0, y: 0, w: 8, h: 8, template: true }] }} onChange={onChange} />);
+    const last = () => onChange.mock.calls.at(-1)![1] as Obj;
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "waves")!);
+    fireEvent.click(screen.getByTestId("game-ed-wave-add"));
+    fireEvent.click(screen.getByTestId("game-ed-wave-add"));
+    expect(screen.getAllByTestId("game-ed-wave")).toHaveLength(2);
+    expect((obj(last().waves).list as Obj[]).map((w) => (w.parts as Obj[])[0].count)).toEqual([5, 7]);
+    fireEvent.click(screen.getAllByTestId("game-ed-wave-part-add")[1]);
+    fireEvent.change(screen.getAllByTestId("game-ed-wave-at")[2], { target: { value: "left" } });
+    expect(((obj(last().waves).list as Obj[])[1].parts as Obj[])[1]).toEqual({ what: "bug", count: 3, every: 1, at: "left" });
+    fireEvent.click(screen.getByTestId("game-ed-waves-auto"));
+    expect(obj(last().waves).auto).toBe(false);
+    fireEvent.click(screen.getByTestId("game-ed-waves-win"));
+    fireEvent.click(screen.getByTestId("game-ed-waves-enter"));
+    expect((last().rules as Obj[]).map((r) => obj(r.when).on)).toEqual(["wave", "key"]);
+    expect(screen.queryByTestId("game-ed-waves-win")).toBeNull();
+    // A tower: the arrow template shoots by itself at the bugs; then the build rule is offered for it.
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "things")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "bug")!);
+    fireEvent.click(screen.getByTestId("game-ed-turret"));
+    expect((last().things as Obj[]).find((t) => t.id === "bug")!.turret).toEqual({ what: "arrow", at: "#player", every: 0.8, speed: 500, range: 240, lead: true });
+    fireEvent.change(screen.getByTestId("game-ed-turret-at"), { target: { value: "hero" } });
+    expect(obj((last().things as Obj[]).find((t) => t.id === "bug")!.turret).at).toBe("hero");
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "waves")!);
+    fireEvent.click(screen.getByTestId("game-ed-waves-build"));
+    expect(obj((last().vars as Obj[])[0]).name).toBe("gold");
+    // The hero: its action again while held; shooting toward the pointer, ready.
+    fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === "things")!);
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "hero")!);
+    fireEvent.click(screen.getByTestId("game-ed-action-hold"));
+    expect(((last().things as Obj[])[0].actions as Obj[])[0]).toMatchObject({ key: "Click", hold: true });
+    fireEvent.click(screen.getByTestId("game-ed-pointer-shooting"));
+    const rule = (last().rules as Obj[]).find((r) => obj(r.when).on === "action")!;
+    expect(rule.do).toEqual([{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }]);
+    // A shot in a rule: three at the nearest bug, fanned.
+    const builder = screen.getAllByTestId("game-ed-rule").at(-1)!;
+    fireEvent.click(builder);
+    fireEvent.change(screen.getByTestId("game-ed-shoot-aim"), { target: { value: "nearest" } });
+    fireEvent.change(screen.getByTestId("game-ed-shoot-target"), { target: { value: "#bug" } });
+    const count = screen.getByTestId("game-ed-shoot-count");
+    fireEvent.change(count, { target: { value: "3" } });
+    fireEvent.blur(count);
+    expect((last().rules as Obj[]).find((r) => obj(r.when).on === "action")!.do).toEqual([{ act: "shoot", what: "shot", aim: "nearest", speed: 700, target: "#bug", count: 3 }]);
+    expect(screen.getByTestId("game-ed-shoot-spread")).toBeTruthy();
+  });
+
+  test("M5a: the path keepers tried here: the wave in the bar, a tap on a spot builds a tower for gold", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    mount("keepers");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await act(async () => { for (let i = 0; i < 30; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    expect(screen.getByTestId("game-ed-try-wave").textContent).toMatch(/1\/6/);
+    // The first spot (180, 200) on the 960 × 540 stage.
+    const stage = screen.getByTestId("game-ed-trying").querySelector("canvas")!;
+    fireEvent.pointerDown(stage, { clientX: 180, clientY: 200, pointerId: 1 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    await act(async () => { for (let i = 0; i < 10; i++) { now += 1000 / 60; frames.shift()?.(now); } });
+    expect(screen.getAllByTestId("game-ed-try-var").find((v) => v.getAttribute("data-var") === "gold")!.textContent).toMatch(/70/);
+  });
+
+  test("M5b: a board made in its tab (kind, cells, pieces, ready rules, taken away); cell by cell: a pushed box, its ready rules; the new rules", () => {
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 0, things: [{ id: "bear", look: { kind: "box" }, x: 90, y: 90, w: 40, h: 40, control: "grid", tags: ["player"] }] }} onChange={onChange} />);
+    const last = () => onChange.mock.calls.at(-1)![1] as Obj;
+    const tab = (k: string) => fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === k)!);
+    tab("board");
+    fireEvent.click(screen.getAllByTestId("game-ed-board-new").find((b) => b.getAttribute("data-mode") === "match")!);
+    expect(obj(last().board)).toMatchObject({ mode: "match", cols: 7, pieces: ["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"] });
+    // Its area on the stage.
+    tab("things");
+    expect(screen.getByTestId("game-ed-board-area")).toBeTruthy();
+    tab("board");
+    const cols = screen.getByTestId("game-ed-board-cols");
+    fireEvent.change(cols, { target: { value: "8" } });
+    fireEvent.blur(cols);
+    expect(obj(last().board).cols).toBe(8);
+    fireEvent.click(screen.getAllByTestId("game-ed-board-piece").find((b) => b.getAttribute("data-piece") === "gem-purple")!);
+    expect(obj(last().board).pieces).toEqual(["gem-red", "gem-yellow", "gem-green", "gem-blue"]);
+    fireEvent.click(screen.getByTestId("game-ed-board-four"));
+    fireEvent.click(screen.getByTestId("game-ed-board-out"));
+    expect((last().rules as Obj[]).map((r) => obj(r.when).ev)).toEqual(["match", "out"]);
+    // To a slide puzzle: no pieces asked for, a picture offered, a win when solved.
+    fireEvent.change(screen.getByTestId("game-ed-board-mode"), { target: { value: "slide" } });
+    expect(obj(last().board).mode).toBe("slide");
+    expect(screen.getByTestId("game-ed-board-picture")).toBeTruthy();
+    expect(screen.queryAllByTestId("game-ed-board-piece")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("game-ed-board-solved"));
+    expect((last().rules as Obj[]).at(-1)).toEqual({ when: { on: "board", ev: "solved" }, do: [{ act: "confetti" }, { act: "win" }] });
+    // Cell by cell: a box that's pushed, every box on its mark, a step back, the level again.
+    fireEvent.click(screen.getByTestId("game-ed-push-box"));
+    expect((last().things as Obj[]).find((t) => t.push === true)).toMatchObject({ id: "box", tags: ["box"] });
+    fireEvent.click(screen.getByTestId("game-ed-grid-placed"));
+    fireEvent.click(screen.getByTestId("game-ed-grid-undo"));
+    fireEvent.click(screen.getByTestId("game-ed-grid-retry"));
+    expect((last().rules as Obj[]).slice(-3).map((r) => r.when)).toEqual([{ on: "placed", what: "#box", at: "#gem" }, { on: "key", key: "Z" }, { on: "key", key: "R" }]);
+    expect(screen.queryByTestId("game-ed-grid-undo")).toBeNull();
+    // The board taken away, with its rules.
+    fireEvent.click(screen.getByTestId("game-ed-board-remove"));
+    expect(last().board).toBeUndefined();
+    expect((last().rules as Obj[]).some((r) => obj(r.when).on === "board")).toBe(false);
+    // A rule turned into one when all of them are placed (a board's isn't offered without a board).
+    tab("things");
+    fireEvent.click(screen.getAllByTestId("game-ed-rule").at(-1)!);
+    const when = screen.getByTestId("game-ed-when") as HTMLSelectElement;
+    expect([...when.options].map((o) => o.value)).not.toContain("board");
+    expect([...when.options].map((o) => o.value)).toContain("step");
+    fireEvent.change(when, { target: { value: "placed" } });
+    fireEvent.change(screen.getByTestId("game-ed-placed-at"), { target: { value: "#player" } });
+    expect(obj((last().rules as Obj[]).at(-1)!.when)).toEqual({ on: "placed", what: "#box", at: "#player" });
+    // A thing marked as pushed in its settings.
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "bear")!);
+    fireEvent.click(screen.getByTestId("game-ed-push"));
+    expect((last().things as Obj[]).find((t) => t.id === "bear")!.push).toBe(true);
+  });
+
+  test("M5b: the storeroom tried here: a step on the arrow, the moves in the bar; the sweets' board dealt", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = async (n: number) => { await act(async () => { for (let i = 0; i < n; i++) { now += 1000 / 60; frames.shift()?.(now); } }); };
+    mount("storeroom");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await run(5);
+    expect(screen.getByTestId("game-ed-try-moves").textContent).toMatch(/0/);
+    fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+    fireEvent.keyUp(window, { key: "ArrowRight", code: "ArrowRight" });
+    await run(20);
+    expect(screen.getByTestId("game-ed-try-moves").textContent).toMatch(/1/);
+    cleanup();
+    frames.length = 0;
+    mount("sweets");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await run(5);
+    // Twenty moves left.
+    expect(screen.getByTestId("game-ed-try-moves").textContent).toMatch(/20/);
   });
 });

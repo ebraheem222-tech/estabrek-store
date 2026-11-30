@@ -767,6 +767,262 @@ const TRAIL: Raw = {
   words: words(w("الدرب", "The trail", "השביל"), w("ستّ مراحل عالخريطة، كل وحدة معمولة من قطع. لمّ البلّوط، ونطّ فوق القنافذ والنحل، والعلم الأحمر 🚩 بيحفظلك مكانك. 🏁 بيخلّص المرحلة وبيفتح اللي بعدها، والنجوم عالبلّوط (وبالشتي عالسرعة).", "Six levels on the map, each made of pieces. Gather the acorns, land on the hedgehogs and bees, and a red flag 🚩 keeps your place. 🏁 ends a level and opens the next; the stars are for the acorns (in the rain, for being quick).", "שישה שלבים במפה, כל אחד בנוי מחלקים. אספו בלוטים, נחתו על הקיפודים והדבורים, ודגל אדום 🚩 שומר לכם את המקום. 🏁 מסיים שלב ופותח את הבא; הכוכבים על הבלוטים (בגשם, על המהירות).")),
 };
 
+/**
+ * The hills (M2): ground drawn as its real shape (hills and a valley going in and out: cut into convex pieces for the
+ * physics), a goat that walks up the slopes and is stopped by a steep side it has to jump, rocks that fall and roll
+ * down the slopes for real, clovers along them, and cactuses met only on their own outlines (not their boxes).
+ */
+const HILLS_W = 2400, HILLS_H = 540;
+/** Points of the world (pixels) as a thing's outline: in the box from (x0, y0), w by h, each -0.5…0.5. */
+const outline = (pts: Array<[number, number]>, x0: number, y0: number, w: number, h: number): Array<[number, number]> =>
+  pts.map(([x, y]) => [Math.round(((x - x0) / w - 0.5) * 1000) / 1000, Math.round(((y - y0) / h - 0.5) * 1000) / 1000]);
+// Its top, left to right: flat, up a hill, down to a valley, a step to jump, a plateau, down, a second hill, flat.
+const HILL_TOP: Array<[number, number]> = [[0, 440], [300, 440], [450, 385], [600, 330], [700, 318], [820, 340], [960, 420], [1100, 432], [1128, 322], [1300, 300], [1420, 326], [1560, 408], [1700, 420], [1810, 368], [1900, 350], [2000, 366], [2150, 420], [HILLS_W, 420]];
+const hillAt = (x: number) => {
+  for (let i = 1; i < HILL_TOP.length; i++) {
+    const [x0, y0] = HILL_TOP[i - 1], [x1, y1] = HILL_TOP[i];
+    if (x <= x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return 420;
+};
+/** A stretch of a top line from x0 to x1, down to `bottom`: a thing's place and its outline (a thing is 2000 wide at most). */
+function strip(id: string, top: Array<[number, number]>, x0: number, x1: number, bottom: number, more: Record<string, unknown>) {
+  const at = (x: number) => {
+    for (let i = 1; i < top.length; i++) if (x <= top[i][0]) return top[i - 1][1] + ((x - top[i - 1][0]) / (top[i][0] - top[i - 1][0])) * (top[i][1] - top[i - 1][1]);
+    return top[top.length - 1][1];
+  };
+  const pts: Array<[number, number]> = [[x0, at(x0)], ...top.filter(([x]) => x > x0 && x < x1), [x1, at(x1)], [x1, bottom], [x0, bottom]];
+  const y0 = Math.min(...pts.map(([, y]) => y));
+  return { id, x: (x0 + x1) / 2, y: (y0 + bottom) / 2, w: x1 - x0, h: bottom - y0, shape: "poly", points: outline(pts, x0, y0, x1 - x0, bottom - y0), ...more };
+}
+const HILL_BACK_TOP: Array<[number, number]> = [[0, 360], [380, 250], [640, 290], [980, 200], [1350, 270], [1700, 190], [2050, 260], [HILLS_W, 230]];
+// A cactus's outline in its box: the trunk and two arms (between them, nothing hurts).
+const CACTUS: Array<[number, number]> = [[-0.12, -0.5], [0.12, -0.5], [0.12, -0.1], [0.3, -0.1], [0.3, -0.36], [0.45, -0.36], [0.45, 0.06], [0.12, 0.06], [0.12, 0.5], [-0.12, 0.5], [-0.12, 0.16], [-0.45, 0.16], [-0.45, -0.26], [-0.3, -0.26], [-0.3, 0], [-0.12, 0]];
+const clover = (i: number, x: number) => ({ id: `clover${i}`, look: emoji("🍀"), x, y: Math.round(hillAt(x) - 46), w: 30, h: 30, body: "none", tags: ["clover"] });
+const cactus = (i: number, x: number) => ({ id: `cactus${i}`, look: emoji("🌵"), x, y: Math.round(hillAt(x) - 27), w: 46, h: 56, body: "none", shape: "poly", points: CACTUS, tags: ["thorn"] });
+const HILLS: Raw = {
+  w: 960, h: 540, ww: HILLS_W, wh: HILLS_H, bg: "accent-soft", edges: "sides", gravity: 2500, lives: 3, time: 150, seed: 2402, transition: "circle",
+  camera: { follow: "#player", lerp: 0.14 },
+  layers: [{ kind: "gradient", color: "surface", color2: "accent-soft", factor: 0, y: 0, h: 1 }],
+  things: [
+    strip("back", HILL_BACK_TOP, 0, 1200, 470, { look: { kind: "box", color: "surface" }, body: "none" }),
+    strip("back2", HILL_BACK_TOP, 1200, HILLS_W, 470, { look: { kind: "box", color: "surface" }, body: "none" }),
+    strip("ground", HILL_TOP, 0, 1200, HILLS_H, { look: { kind: "box", color: "accent" }, body: "static", solid: true, friction: 0.9, tags: ["ground"] }),
+    strip("ground2", HILL_TOP, 1200, HILLS_W, HILLS_H, { look: { kind: "box", color: "accent" }, body: "static", solid: true, friction: 0.9, tags: ["ground"] }),
+    {
+      id: "goat", look: faces("accent", ["idle", ["🐐"]], ["hurt", ["😵"]]), x: 120, y: 390, w: 44, h: 44, body: "dynamic", control: "platform", speed: 290, jump: 900, tags: ["player"],
+      hp: 3, guard: 1.2, knock: 300,
+    },
+    ...[260, 520, 700, 880, 1210, 1380, 1640, 1860, 1960, 2240].map((x, i) => clover(i, x)),
+    ...[400, 1000, 1500, 2080].map((x, i) => cactus(i, x)),
+    { id: "rock", look: { kind: "circle", color: "text" }, x: 0, y: 0, w: 38, h: 38, body: "rigid", shape: "circle", density: 2, friction: 0.8, bounce: 0.15, life: 9, template: true, tags: ["rock"] },
+    { id: "flag", look: emoji("🏁"), x: 2320, y: Math.round(hillAt(2320) - 30), w: 44, h: 44, body: "none", tags: ["goal"] },
+  ],
+  rules: [
+    { when: { on: "every", seconds: 3 }, do: [{ act: "spawn", what: "rock", at: "top" }] },
+    { when: { on: "hit", a: "#player", b: "#clover" }, do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] },
+    { when: { on: "hit", a: "#player", b: "#thorn" }, do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "sound", kind: "hit" }] },
+    { when: { on: "hit", a: "#player", b: "#rock" }, do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] },
+    { when: { on: "hit", a: "#player", b: "#goal" }, do: [{ act: "confetti" }, { act: "win" }] },
+    { when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "home", who: "self" }, { act: "sound", kind: "hit" }] },
+  ],
+  words: words(w("التلال", "The hills", "הגבעות"), w("الأرض بشكلها الحقيقي: اطلع عالتلال ونزال، ونطّ عالدرجة العالية. لمّ البرسيم 🍀 وانتبه من الصبّار 🌵 (بس الصبّار نفسه بيجرح، مش اللي حواليه) ومن الصخر اللي بيتدحرج. 🏁 بآخر الطريق.", "The ground in its real shape: up the hills and down, and jump the high step. Gather the clovers 🍀 and mind the cactuses 🌵 (only the cactus itself hurts, not the air round it) and the rolling rocks. 🏁 is at the end of the way.", "הקרקע בצורתה האמיתית: עלו על הגבעות וירדו, וקפצו על המדרגה הגבוהה. אספו תלתנים 🍀 והיזהרו מהקקטוסים 🌵 (רק הקקטוס עצמו פוצע, לא האוויר סביבו) ומהסלעים המתגלגלים. 🏁 בסוף הדרך.")),
+};
+
+/**
+ * The garden guard (M5a): a bee flies on the arrows (or the stick), sprays pollen where the pointer is (held: again and
+ * again), and Space throws three stars at the nearest bug. Five waves of bugs come from the edges after it.
+ */
+const GARDEN: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "walls", gravity: 0, lives: 3, seed: 911,
+  layers: [{ kind: "gradient", color: "accent-soft", color2: "surface", factor: 0, y: 0, h: 1 }],
+  vars: [],
+  things: [
+    {
+      id: "bee", look: faces("accent", ["idle", ["🐝"]], ["hurt", ["😵"]]), x: 480, y: 300, w: 46, h: 46, body: "kinematic", control: "fourWay", speed: 320, keepIn: true, tags: ["player"],
+      hp: 5, guard: 1, knock: 280,
+      actions: [
+        { name: "spray", key: "Click", hold: true, cooldown: 0.16, pose: 0 },
+        { name: "stars", key: "Space", hold: true, button: true, icon: "✨", cooldown: 0.5, pose: 0 },
+      ],
+    },
+    { id: "pollen", look: { kind: "circle", color: "accent" }, x: 0, y: 0, w: 12, h: 12, body: "kinematic", life: 1.2, template: true, tags: ["shot"] },
+    { id: "star", look: emoji("⭐"), x: 0, y: 0, w: 20, h: 20, body: "kinematic", life: 1.4, template: true, tags: ["shot"] },
+    { id: "bug", look: emoji("🐛"), x: 0, y: 0, w: 38, h: 38, body: "kinematic", behave: "chase", speed: 70, template: true, tags: ["bug"], hp: 2, knock: 160 },
+    { id: "beetle", look: emoji("🐞"), x: 0, y: 0, w: 36, h: 36, body: "kinematic", behave: "chase", speed: 115, template: true, tags: ["bug"], hp: 1 },
+    { id: "scorpion", look: emoji("🦂"), x: 0, y: 0, w: 56, h: 56, body: "kinematic", behave: "chase", speed: 50, template: true, tags: ["bug"], hp: 7, knock: 60 },
+  ],
+  waves: {
+    list: [
+      { delay: 1.5, parts: [{ what: "bug", count: 6, every: 1.2, at: "left" }] },
+      { delay: 3, parts: [{ what: "bug", count: 6, every: 1, at: "right" }, { what: "beetle", count: 4, every: 1.5, at: "top" }] },
+      { delay: 3, parts: [{ what: "beetle", count: 8, every: 0.8, at: "left" }, { what: "bug", count: 6, every: 1, at: "bottom" }] },
+      { delay: 3, parts: [{ what: "scorpion", count: 2, every: 4, at: "right" }, { what: "bug", count: 8, every: 0.7, at: "left" }, { what: "beetle", count: 6, every: 1, at: "top" }] },
+      { delay: 4, parts: [{ what: "scorpion", count: 4, every: 2.5, at: "left" }, { what: "beetle", count: 10, every: 0.6, at: "right" }, { what: "bug", count: 8, every: 0.8, at: "bottom" }] },
+    ],
+  },
+  rules: [
+    { when: { on: "action", who: "bee", name: "spray" }, do: [{ act: "shoot", what: "pollen", aim: "pointer", speed: 720 }] },
+    { when: { on: "action", who: "bee", name: "stars" }, do: [{ act: "shoot", what: "star", aim: "nearest", target: "#bug", speed: 620, count: 3, spread: 26 }, { act: "sound", kind: "laser" }] },
+    { when: { on: "hit", a: "#shot", b: "#bug" }, do: [{ act: "damage", who: "other", amount: 1 }, { act: "destroy", who: "self" }] },
+    { when: { on: "down", who: "#bug" }, do: [{ act: "score", add: 10 }, { act: "burst", who: "self" }, { act: "sound", kind: "pop" }] },
+    { when: { on: "hit", a: "#bug", b: "#player" }, do: [{ act: "damage", who: "other", amount: 1, knock: true }, { act: "shake" }] },
+    { when: { on: "wave", ev: "start", at: 0 }, do: [{ act: "sound", kind: "whoosh" }] },
+    { when: { on: "wave", ev: "clear", at: 0 }, do: [{ act: "sound", kind: "chime" }] },
+    { when: { on: "wave", ev: "done", at: 0 }, do: [{ act: "confetti" }, { act: "win" }] },
+  ],
+  words: words(w("حارسة الجنينة", "The garden guard", "שומרת הגן"), w("النحلة بتطير بالأسهم، والماوس (أو إصبعك) بيرشّ حبوب لقاح وين ما بتأشّري، ضلّك ماسكة لترشّي أكتر. المسافة بترمي تلات نجوم عأقرب حشرة. خمس موجات حشرات، وبعدها ربحتي.", "The bee flies on the arrows; the mouse (or your finger) sprays pollen where you point, held for more. Space throws three stars at the nearest bug. Five waves of bugs, then you've won.", "הדבורה עפה בחצים; העכבר (או האצבע) מרסס אבקה לאן שמצביעים, החזיקו לעוד. רווח זורק שלושה כוכבים על החרק הקרוב. חמישה גלים של חרקים, ואז ניצחתם.")),
+};
+
+/**
+ * The path keepers (M5a): bugs walk the winding path to the castle. Tap a ➕ to build an archers' tower for 50 gold:
+ * it shoots by itself at the nearest bug in reach, aiming where it will be. Each bug down is 10 gold, each wave
+ * cleared 20 more; Enter brings the next wave early. Six waves.
+ */
+const KEEP_PATH: Array<[number, number]> = [[320, 0], [320, 320], [670, 320], [670, 60], [1010, 60]];
+const road = (id: string, x: number, y: number, w: number, h: number) => ({ id, look: { kind: "box", color: "surface" }, x, y, w, h, body: "none" });
+const buildSpot = (i: number, x: number, y: number) => ({ id: `spot${i}`, look: emoji("➕"), x, y, w: 44, h: 44, body: "none", tags: ["spot"] });
+const walker = (id: string, e: string, speed: number, hp: number, size: number) => ({ id, look: emoji(e), x: -20, y: 100, w: size, h: size, body: "kinematic", behave: "path", path: { points: KEEP_PATH }, speed, template: true, tags: ["bug"], hp, knock: 0, bar: true });
+const KEEPERS: Raw = {
+  w: 960, h: 540, bg: "accent-soft", edges: "open", gravity: 0, lives: 9, seed: 1207,
+  vars: [{ name: "gold", kind: "number", start: 120, show: true, icon: "💰" }],
+  things: [
+    road("road1", 150, 100, 360, 56), road("road2", 300, 260, 56, 376), road("road3", 475, 420, 406, 56), road("road4", 650, 290, 56, 316), road("road5", 800, 160, 316, 56),
+    { id: "castle", look: emoji("🏰"), x: 920, y: 160, w: 76, h: 76, body: "none", tags: ["base"] },
+    buildSpot(1, 180, 200), buildSpot(2, 400, 330), buildSpot(3, 520, 330), buildSpot(4, 760, 260), buildSpot(5, 540, 160), buildSpot(6, 200, 470), buildSpot(7, 760, 470),
+    { id: "tower", look: emoji("🏹"), x: 0, y: 0, w: 48, h: 48, body: "none", template: true, tags: ["tower"], turret: { what: "arrow", at: "#bug", every: 0.7, speed: 560, range: 210, lead: true } },
+    { id: "arrow", look: { kind: "circle", color: "text" }, x: 0, y: 0, w: 10, h: 10, body: "kinematic", life: 0.9, template: true, tags: ["arrow"] },
+    walker("snail", "🐌", 42, 3, 40), walker("beetle", "🐞", 78, 2, 36), walker("hedgehog", "🦔", 30, 9, 50),
+  ],
+  waves: {
+    list: [
+      { delay: 5, parts: [{ what: "snail", count: 6, every: 1.6, at: "own" }] },
+      { delay: 5, parts: [{ what: "snail", count: 8, every: 1.2, at: "own" }, { what: "beetle", count: 4, every: 2, at: "own" }] },
+      { delay: 5, parts: [{ what: "beetle", count: 10, every: 0.9, at: "own" }] },
+      { delay: 6, parts: [{ what: "snail", count: 10, every: 1, at: "own" }, { what: "beetle", count: 6, every: 1.4, at: "own" }, { what: "hedgehog", count: 2, every: 5, at: "own" }] },
+      { delay: 6, parts: [{ what: "hedgehog", count: 5, every: 3, at: "own" }, { what: "beetle", count: 12, every: 0.8, at: "own" }] },
+      { delay: 6, parts: [{ what: "snail", count: 14, every: 0.7, at: "own" }, { what: "beetle", count: 12, every: 0.7, at: "own" }, { what: "hedgehog", count: 6, every: 2.5, at: "own" }] },
+    ],
+  },
+  rules: [
+    {
+      when: { on: "tap", who: "#spot" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 50 }],
+      do: [{ act: "add", of: "game", name: "gold", by: -50 }, { act: "spawn", what: "tower", at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }],
+      else: [{ act: "sound", kind: "blip" }],
+    },
+    { when: { on: "hit", a: "#arrow", b: "#bug" }, do: [{ act: "damage", who: "other", amount: 1, knock: false }, { act: "destroy", who: "self" }] },
+    { when: { on: "down", who: "#bug" }, do: [{ act: "add", of: "game", name: "gold", by: 10 }, { act: "score", add: 10 }, { act: "burst", who: "self" }] },
+    { when: { on: "hit", a: "#bug", b: "#base" }, do: [{ act: "lives", add: -1 }, { act: "destroy", who: "self" }, { act: "shake" }] },
+    { when: { on: "key", key: "Enter" }, do: [{ act: "wave" }] },
+    { when: { on: "wave", ev: "clear", at: 0 }, do: [{ act: "add", of: "game", name: "gold", by: 20 }, { act: "sound", kind: "chime" }] },
+    { when: { on: "wave", ev: "done", at: 0 }, do: [{ act: "confetti" }, { act: "win" }] },
+  ],
+  words: words(w("حرّاس الدرب", "The path keepers", "שומרי השביל"), w("الحشرات بتمشي عالدرب لقلعتك 🏰. كبسي ➕ لتبني برج نبّال 🏹 بـ 50 💰، وهو بيرمي لحاله عأقرب حشرة. كل حشرة بتقع بـ 10، وكل موجة بتخلص بـ 20. Enter بيجيب الموجة الجاية بكّير. ست موجات.", "The bugs walk the path to your castle 🏰. Tap a ➕ to build an archers' tower 🏹 for 50 💰; it shoots the nearest bug by itself. Each bug down is 10, each wave cleared 20. Enter brings the next wave early. Six waves.", "החרקים הולכים בשביל אל הטירה שלכם 🏰. הקישו על ➕ כדי לבנות מגדל קשתים 🏹 ב־50 💰; הוא יורה בעצמו בחרק הקרוב. כל חרק שנופל שווה 10, כל גל שנגמר 20. Enter מביא את הגל הבא מוקדם. שישה גלים.")),
+};
+
+/**
+ * The storeroom (M5b): a bear steps cell by cell (a press a step) and pushes the boxes, one at a time, onto the marks;
+ * three levels picked from a map, each with three stars for doing it in as few steps as it can be done; Z takes a step
+ * back, R begins the level again (both buttons on a phone, the stick to step).
+ */
+const STORE_MAPS = [
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~~~~~~~~~~~~~~",
+    "~~~~#######~~~~~",
+    "~~~~#.....#~~~~~",
+    "~~~~#.@b.o#~~~~~",
+    "~~~~#..b.o#~~~~~",
+    "~~~~#.....#~~~~~",
+    "~~~~#######~~~~~",
+    "~~~~~~~~~~~~~~~~",
+  ],
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~~########~~~~",
+    "~~~~#o.....#~~~~",
+    "~~~~#.#b##.#~~~~",
+    "~~~~#.b@..o#~~~~",
+    "~~~~#..#b..#~~~~",
+    "~~~~#o.....#~~~~",
+    "~~~~########~~~~",
+    "~~~~~~~~~~~~~~~~",
+  ],
+  [
+    "~~~~~~~~~~~~~~~~",
+    "~~~#########~~~~",
+    "~~~#...#...#~~~~",
+    "~~~#.b.b.b.#~~~~",
+    "~~~#.#o#o#.#~~~~",
+    "~~~#...o..@#~~~~",
+    "~~~##.b..###~~~~",
+    "~~~~#..o.#~~~~~~",
+    "~~~~######~~~~~~",
+  ],
+];
+/** The fewest steps each level can be done in (worked out by trying every way): its three stars. */
+const STORE_BEST = [7, 28, 44];
+const STOREROOM: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 503, transition: "circle", select: true,
+  music: { mood: "calm", tempo: 92, volume: 0.4 },
+  tiles: {
+    size: 60, cols: 16, rows: 9, map: STORE_MAPS[0], levels: STORE_MAPS.slice(1),
+    kinds: {
+      "~": { look: { kind: "box", color: "accent-soft" }, solid: true },
+      "#": { look: emoji("🧱"), solid: true, tags: ["wall"] },
+      "o": { look: emoji("⭕"), tags: ["mark"] },
+      "b": { look: emoji("📦"), thing: "box" },
+      "@": { look: emoji("🐻"), thing: "bear" },
+    },
+  },
+  things: [
+    {
+      id: "bear", look: emoji("🐻"), x: 0, y: 0, w: 50, h: 50, body: "kinematic", control: "grid", speed: 420, tags: ["player"],
+      actions: [{ name: "back", key: "Z", button: true, icon: "↩️", cooldown: 0.12, pose: 0 }, { name: "again", key: "R", button: true, icon: "🔄", cooldown: 0.6, pose: 0 }],
+    },
+    { id: "box", look: emoji("📦"), x: 0, y: 0, w: 54, h: 54, body: "static", push: true, template: true, tags: ["box"] },
+  ],
+  rules: [
+    { when: { on: "placed", what: "#box", at: "#mark" }, do: [{ act: "confetti" }, { act: "next" }] },
+    { when: { on: "hit", a: "#box", b: "#mark" }, do: [{ act: "flash", who: "self" }, { act: "sound", kind: "chime" }] },
+    { when: { on: "action", who: "bear", name: "back" }, do: [{ act: "undo" }] },
+    { when: { on: "action", who: "bear", name: "again" }, do: [{ act: "retry" }] },
+  ],
+  levels: [
+    { name: w("أول رفّ", "The first shelf", "המדף הראשון"), stars: { by: "moves", two: STORE_BEST[0] + 4, three: STORE_BEST[0] } },
+    { name: w("زاوية ضيّقة", "A tight corner", "פינה צרה"), stars: { by: "moves", two: STORE_BEST[1] + 12, three: STORE_BEST[1] } },
+    { name: w("المخزن الكبير", "The big store", "המחסן הגדול"), stars: { by: "moves", two: STORE_BEST[2] + 16, three: STORE_BEST[2] } },
+  ],
+  words: words(w("ترتيب المخزن", "The storeroom", "סידור המחסן"), w("ادفش كل الصناديق 📦 عالعلامات ⭕. الأسهم بتمشّي الدبدوب خطوة خطوة (أو كبسة جنبه، أو العصا عالموبايل). بيدفش صندوق واحد بس كل مرّة. Z بترجّع خطوة لورا، وR بتعيد المرحلة.", "Push every box 📦 onto a mark ⭕. The arrows step the bear a cell at a time (or a tap beside it, or the stick on a phone). It pushes one box at a time. Z takes a step back, R begins the level again.", "דחפו כל ארגז 📦 אל סימן ⭕. החצים מזיזים את הדובי משבצת אחר משבצת (או הקשה לידו, או המקל בטלפון). הוא דוחף ארגז אחד בכל פעם. Z מחזיר צעד אחורה, R מתחיל את השלב מחדש.")),
+};
+
+/**
+ * The sweets stall (M5b): three or more of a kind in a line, across or down, go, those above fall and new ones come in;
+ * twenty moves to make 2,000 points; a line of four or five is worth more.
+ */
+const sweet = (id: string, e: string) => ({ id, look: emoji(e), x: 0, y: 0, w: 56, h: 56, body: "static", template: true, tags: ["sweet"] });
+const SWEETS: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 607, winScore: 2000,
+  music: { mood: "lively", tempo: 118, volume: 0.4 },
+  board: { mode: "match", cols: 8, rows: 7, cell: 64, pieces: ["candy", "donut", "cupcake", "cookie", "lolly"], min: 3, moves: 20, points: 10, color: "accent-soft" },
+  things: [sweet("candy", "🍬"), sweet("donut", "🍩"), sweet("cupcake", "🧁"), sweet("cookie", "🍪"), sweet("lolly", "🍭")],
+  rules: [
+    { when: { on: "board", ev: "match", what: "", count: 4 }, do: [{ act: "score", add: 40 }, { act: "sound", kind: "power" }] },
+    { when: { on: "board", ev: "match", what: "", count: 5 }, do: [{ act: "score", add: 100 }, { act: "confetti" }, { act: "shake" }] },
+  ],
+  words: words(w("بسطة الحلو", "The sweets stall", "דוכן הממתקים"), w("بدّل حبّتين جنب بعض (اسحب وحدة صوب التانية، أو اكبس عليهن) لتصفّ تلاتة من نفس النوع. عشرين حركة لتوصل لـ 2000 نقطة، وأربعة أو خمسة بصف بيجيبوا أكتر.", "Swap two side by side (pull one toward the other, or tap both) to line up three of a kind. Twenty moves to reach 2,000 points; four or five in a line are worth more.", "החליפו שניים זה לצד זה (משכו אחד אל השני, או הקישו על שניהם) כדי לסדר שלושה מאותו סוג. עשרים מהלכים כדי להגיע ל־2,000 נקודות; ארבעה או חמישה בשורה שווים יותר.")),
+};
+
+/** Slide the numbers (M5b): eight numbered pieces and an empty cell; a tap on one in line with it slides them along. */
+const NUMBERS: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 709,
+  board: { mode: "slide", cols: 3, rows: 3, cell: 140, color: "accent-soft" },
+  things: [],
+  rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "sound", kind: "success" }, { act: "win" }] }],
+  levels: [{ stars: { by: "moves", two: 120, three: 60 } }],
+  words: words(w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), w("رتّب الأرقام من 1 لـ 8. اكبس على رقم جنب الخانة الفاضية (أو بنفس صفّها أو عامودها) ليتزحلق لعندها، أو استعمل الأسهم.", "Put the numbers in order from 1 to 8. Tap a number beside the empty cell (or in its row or column) to slide it there, or use the arrows.", "סדרו את המספרים מ־1 עד 8. הקישו על מספר ליד המשבצת הריקה (או בשורה או בעמודה שלה) כדי להחליק אותו לשם, או השתמשו בחצים.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -791,5 +1047,11 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "friends", name: w("صحاب", "Two friends", "שני חברים"), line: w("لاعبين اتنين عنفس الكيبورد", "Two players on one keyboard", "שני שחקנים על מקלדת אחת"), icon: "🐱", game: FRIENDS },
   { key: "vault", name: w("الخزنة", "The vault", "הכספת"), line: w("مفاتيح وبواب، صحّة وشنطة", "Keys and doors, health and a bag", "מפתחות ודלתות, בריאות ותיק"), icon: "🗝️", game: VAULT },
   { key: "trail", name: w("الدرب", "The trail", "השביל"), line: w("خريطة مراحل ونجوم ونقاط حفظ", "A map of levels, stars and checkpoints", "מפת שלבים, כוכבים ונקודות שמירה"), icon: "🗺️", game: TRAIL },
+  { key: "hills", name: w("التلال", "The hills", "הגבעות"), line: w("أرض بشكلها الحقيقي: مطالع ونزلات", "Ground in its real shape: up and down the slopes", "קרקע בצורתה האמיתית: עליות וירידות"), icon: "⛰️", game: HILLS },
+  { key: "garden", name: w("حارسة الجنينة", "The garden guard", "שומרת הגן"), line: w("رشّ عالحشرات وين ما بتأشّري، خمس موجات", "Spray the bugs where you point, five waves", "רססו את החרקים לאן שמצביעים, חמישה גלים"), icon: "🐝", game: GARDEN },
+  { key: "keepers", name: w("حرّاس الدرب", "The path keepers", "שומרי השביל"), line: w("ابني أبراج بترمي لحالها، ست موجات", "Build towers that shoot by themselves, six waves", "בנו מגדלים שיורים בעצמם, שישה גלים"), icon: "🏹", game: KEEPERS },
+  { key: "storeroom", name: w("ترتيب المخزن", "The storeroom", "סידור המחסן"), line: w("ادفش الصناديق عالعلامات خطوة خطوة", "Push the boxes onto the marks, step by step", "דחפו את הארגזים אל הסימנים, צעד אחר צעד"), icon: "📦", game: STOREROOM },
+  { key: "sweets", name: w("بسطة الحلو", "The sweets stall", "דוכן הממתקים"), line: w("صفّ تلاتة من نفس النوع بعشرين حركة", "Line up three of a kind in twenty moves", "סדרו שלושה מאותו סוג בעשרים מהלכים"), icon: "🍬", game: SWEETS },
+  { key: "numbers", name: w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), line: w("زحلق الأرقام لترتّبها", "Slide the numbers into order", "החליקו את המספרים לסדר"), icon: "🔢", game: NUMBERS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

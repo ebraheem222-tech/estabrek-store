@@ -5,7 +5,8 @@
  *    it over, since this file is shared and the admin's live build has no shop packages. What's used of it is
  *    described by the small types below.
  *  - Rapier works in metres: PX pixels are one metre. Its y goes down as the page's does.
- *  - In its world: each rigid thing (a box, a circle, or a convex shape of up to eight points, with its density,
+ *  - In its world: each rigid thing (a box, a circle, or its outline: M2, up to 32 points going in and out, cut into
+ *    convex pieces by gameShape.ts, one collider for each on the same body; with its density,
  *    friction, bounce, drag, a share of the gravity, turning or not, and continuous collision for fast ones), the
  *    things that are solid but not rigid (fixed, or moved where the game puts them), the tile map's solid tiles (a
  *    run of a row as one box), and the world's closed edges.
@@ -21,6 +22,7 @@
 import type { Body, GameState } from "./gameEngine";
 import type { GameInput } from "./gameEngine";
 import type { GameJoint, GameSpec, GameThing } from "./gameSpec";
+import { partsOf, soundPiece } from "./gameShape";
 
 /* ---- what of Rapier is used */
 type V = { x: number; y: number };
@@ -90,8 +92,10 @@ export type Phys = {
   bodies: Map<number, RBody>;
   /** Whose each collider is (the map's and the edges': -1). */
   owner: Map<number, number>;
-  /** Pairs of the game's bodies touching now ("a:b", the smaller number first). */
+  /** Pairs of the game's bodies touching now ("a:b", the smaller number first), and how many of their pieces touch (a
+   *  thing of many pieces still touches while one does). */
   touching: Set<string>;
+  pieces: Map<string, number>;
   /** The map's solid tiles, made again when a rule takes a tile away. */
   map: RBody | null;
   mapV: number;
@@ -113,15 +117,18 @@ export type Broken = { a: number; b: number };
 export const needsPhysics = (spec: GameSpec) => spec.things.some((t) => t.body === "rigid");
 export const isRigid = (b: Body) => b.thing.body === "rigid";
 
-/** The thing's shape for the world, in metres, about its centre. */
-function shapeOf(R: Rapier, t: GameThing, w: number, h: number): RColliderDesc {
-  if (t.shape === "circle") return R.ColliderDesc.ball(Math.min(w, h) / 2 / PX);
+/** The thing's shape for the world, in metres, about its centre: one piece, or its outline's convex pieces. */
+function shapeOf(R: Rapier, t: GameThing, w: number, h: number): RColliderDesc[] {
+  if (t.shape === "circle") return [R.ColliderDesc.ball(Math.min(w, h) / 2 / PX)];
   if (t.shape === "poly" && t.points.length >= 3) {
-    const pts = new Float32Array(t.points.flatMap(([x, y]) => [(x * w) / PX, (y * h) / PX]));
-    const hull = R.ColliderDesc.convexHull(pts);
-    if (hull) return hull;
+    // Each piece Rapier can take (a thin sliver it would refuse is left out).
+    const pieces = partsOf(t.points, w, h).filter((part) => soundPiece(part, w, h)).flatMap((part) => {
+      const hull = R.ColliderDesc.convexHull(new Float32Array(part.flatMap(([x, y]) => [(x * w) / PX, (y * h) / PX])));
+      return hull ? [hull] : [];
+    });
+    if (pieces.length) return pieces;
   }
-  return R.ColliderDesc.cuboid(w / 2 / PX, h / 2 / PX);
+  return [R.ColliderDesc.cuboid(w / 2 / PX, h / 2 / PX)];
 }
 
 /** A body of the game into the world: a rigid thing, or a solid one (fixed, or moved by the game). */
@@ -143,10 +150,14 @@ export function physAdd(p: Phys, b: Body, jointed = false) {
   if (bare) return;
   // A thing a breakable joint holds: its contact forces told, above the weakest such joint's strength.
   const tough = p.tough.get(t.id);
-  const col = shapeOf(R, t, b.w, b.h).setDensity(t.density).setFriction(t.friction).setRestitution(t.bounce)
-    .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | (tough ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0));
-  if (tough) col.setContactForceEventThreshold(tough);
-  p.owner.set(p.world.createCollider(col, rb).handle, b.n);
+  // Its pieces share its density: a thing of many pieces weighs what its whole shape does.
+  for (const piece of shapeOf(R, t, b.w, b.h)) {
+    const col = piece.setDensity(t.density).setFriction(t.friction).setRestitution(t.bounce)
+      .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | (tough ? R.ActiveEvents.CONTACT_FORCE_EVENTS : 0));
+    if (tough) col.setContactForceEventThreshold(tough);
+    // Rapier may still refuse a piece it can't make a shape of: the rest stand.
+    try { p.owner.set(p.world.createCollider(col, rb).handle, b.n); } catch { /* a piece it can't make */ }
+  }
 }
 
 /** The map's solid tiles as fixed boxes, each run of a row one box. */
@@ -177,7 +188,7 @@ export function physWorld(R: Rapier, s: GameState): Phys {
   const { spec } = s;
   const world = new R.World({ x: 0, y: spec.gravity / PX });
   world.timestep = 1 / 60;
-  const p: Phys = { R, world, queue: new R.EventQueue(true), bodies: new Map(), owner: new Map(), touching: new Set(), map: null, mapV: -1, ground: null, joints: [], tough: new Map(), load: new Map() };
+  const p: Phys = { R, world, queue: new R.EventQueue(true), bodies: new Map(), owner: new Map(), touching: new Set(), pieces: new Map(), map: null, mapV: -1, ground: null, joints: [], tough: new Map(), load: new Map() };
   // The edges: a thick wall just outside each closed side.
   const W = spec.ww / PX, H = spec.wh / PX, T = 2;
   const sides = spec.edges === "walls" || spec.edges === "sides", bottom = spec.edges === "walls" || spec.edges === "floor", top = spec.edges === "walls" || spec.edges === "sides";
@@ -306,7 +317,8 @@ export function physStep(p: Phys, s: GameState, dt: number, input?: GameInput): 
     const a = p.owner.get(h1), b = p.owner.get(h2);
     if (a === undefined || b === undefined || a < 0 || b < 0 || a === b) return;
     const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-    if (started) p.touching.add(key); else p.touching.delete(key);
+    const n = Math.max(0, (p.pieces.get(key) ?? 0) + (started ? 1 : -1));
+    if (n) { p.pieces.set(key, n); p.touching.add(key); } else { p.pieces.delete(key); p.touching.delete(key); }
   });
   for (const b of s.bodies) {
     const rb = isRigid(b) ? p.bodies.get(b.n) : undefined;

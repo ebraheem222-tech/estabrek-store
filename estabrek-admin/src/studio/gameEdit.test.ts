@@ -4,6 +4,10 @@ import { READY_GAMES } from "../../../estabrek-storefront/src/pageTree/gameReady
 import { KEY_NAMES, actionHasRule, actionNames, framesFrom, gameStates, statesOf, withActionAt, withActionName, withNewAction, withPic, withShotRule, withStateOpt, withoutAction } from "./gameEdit";
 import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, withItemName, withNewItem, withPickupRule, withVarName, withoutItem } from "./gameEdit";
 import { levelInfos, withCheckpointRule, withLevelInfo, withLevelRule } from "./gameEdit";
+import { ROLES, ROLE_NAMES, roleOf, withPictureThings, withRole, withSheetKinds } from "./gameEdit";
+import { AIM_NAMES, WAVE_EV_NAMES, newTurret, newWave, wavesOf, withBuildRule, withPointerShooting, withWaveList } from "./gameEdit";
+import { BOARD_EV_NAMES, BOARD_MODE_NAMES, CONTROL_NAMES, STAR_NAMES, boardOf, markWho, pushedWho, whenPossible, withBoardSet, withNewBoard, withPushBox } from "./gameEdit";
+import { templatesOf } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -247,8 +251,8 @@ describe("editing a game", () => {
     g = { ...g, rules: [{ when: newWhen("action", g), do: [newAct("pose", g)] }] };
     expect(ruleText(rulesOf(g)[0])).toMatch(/bag.*shoot/);
     expect(ruleText({ when: { on: "start" }, do: [{ act: "spawn", what: "gift", at: "front" }] })).toMatch(/gift/);
-    expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space"]));
-    expect(Object.keys(KEY_NAMES)).toHaveLength(43);
+    expect(Object.keys(KEY_NAMES)).toEqual(expect.arrayContaining(["X", "Z", "0", "9", "Shift", "Space", "Click"]));
+    expect(Object.keys(KEY_NAMES)).toHaveLength(44);
   });
 
   test("M4: variables: new ones with names of their own; renamed with the rules that name them (the game's, and a thing's by its first or second); read whole by the shop", () => {
@@ -365,5 +369,193 @@ describe("editing a game", () => {
     expect(text).toMatch(/key.*≥ 1.*30.*gold \+5/);
     expect(text).toContain(say("؛ وإلا ← |; else → |; אחרת ← "));
     expect(ruleText({ when: { on: "var", name: "lives", op: "<", value: 2 }, do: [{ act: "set", of: "self", name: "hp", value: 3 }] })).toMatch(/< 2.*= 3/);
+  });
+
+  test("M2: a thing's role with one click: its settings, its tag in place of another role's, its ready rules once", () => {
+    const side = { w: 960, h: 540, gravity: 2000, things: [{ id: "a", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40, tags: ["shiny", "coin"] }, { id: "b", look: { kind: "box" }, x: 300, y: 100, w: 40, h: 40 }] } as Obj;
+    for (const r of ROLES) expect(say(ROLE_NAMES[r]).length).toBeGreaterThan(2);
+    expect(roleOf(thingsOf(side)[0])).toBe("coin");
+    let g = withRole(side, "a", "player");
+    const a = thingsOf(g)[0];
+    expect(a).toMatchObject({ body: "dynamic", control: "platform", keepIn: true, tags: ["shiny", "player"] });
+    expect(roleOf(a)).toBe("player");
+    // Seen from the side, a player falling out loses a life.
+    expect(rulesOf(g).map((r) => obj(r.when).on)).toEqual(["out"]);
+    g = withRole(g, "b", "enemy");
+    expect(thingsOf(g)[1]).toMatchObject({ body: "dynamic", behave: "patrol", tags: ["enemy"] });
+    // Landed on from above, else it hurts.
+    expect(rulesOf(g)[1]).toMatchObject({ when: { on: "hit", a: "#player", b: "#enemy" }, if: [{ test: "above" }] });
+    // Again: no second rule.
+    expect(rulesOf(withRole(g, "b", "enemy"))).toHaveLength(2);
+    for (const r of ["coin", "ground", "hazard", "goal", "decor"] as const) {
+      const one = withRole(g, "b", r);
+      expect(roleOf(thingsOf(one)[1])).toBe(r);
+      expect(read(one).things).toHaveLength(2);
+    }
+    expect(thingsOf(withRole(g, "b", "ground"))[1]).toMatchObject({ body: "static", solid: true, control: "none" });
+    // The goal: the win in a game of one level, the next level in a game of many.
+    expect(rulesOf(withRole(g, "b", "goal")).at(-1)!.do).toEqual([{ act: "confetti" }, { act: "win" }]);
+    expect(rulesOf(withRole({ ...g, tiles: { size: 40, cols: 2, rows: 1, map: [".."], levels: [[".."]], kinds: {} } }, "b", "goal")).at(-1)!.do).toEqual([{ act: "next" }]);
+    // From above (no gravity): a player on four ways; an enemy that hurts (nothing to land on).
+    const top = withRole(withRole({ ...side, gravity: 0 }, "a", "player"), "b", "enemy");
+    expect(thingsOf(top)[0].control).toBe("fourWay");
+    expect(rulesOf(top).map((r) => obj(r.when).on)).toEqual(["hit"]);
+    expect(rulesOf(top)[0].if).toBeUndefined();
+    // A wider world: the camera follows the new player.
+    expect(obj(withRole({ ...side, ww: 3000 }, "a", "player").camera).follow).toBe("#player");
+    // The shop reads every role's game.
+    expect(read(g).rules).toHaveLength(2);
+  });
+
+  test("M2: things from a picture's pieces (their pictures, places, outlines and roles), what was behind them first", () => {
+    const g = { w: 960, h: 540, gravity: 2000, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] } as Obj;
+    const L: Array<[number, number]> = [[-0.5, -0.5], [0, -0.5], [0, 0], [0.5, 0], [0.5, 0.5], [-0.5, 0.5]];
+    const made = withPictureThings(g, [
+      { src: "https://pics.test/1.png", x: 480, y: 500, w: 960, h: 80, points: L, role: "ground", outline: true },
+      { src: "https://pics.test/2.png", x: 200, y: 300, w: 60, h: 60, points: L, role: "coin", outline: false },
+      { src: "https://pics.test/3.png", x: 9000, y: 300, w: 3000, h: 60, points: [], role: "decor", outline: true },
+    ], { src: "https://pics.test/back.jpg", x: 480, y: 270, w: 960, h: 540 }, 2400);
+    expect(made.ids).toEqual(["ground", "coin", "piece"]);
+    const things = thingsOf(made.game);
+    expect(things.map((t) => t.id)).toEqual(["backdrop", "hero", "ground", "coin", "piece"]);
+    expect(things[0]).toMatchObject({ look: { kind: "image", src: "https://pics.test/back.jpg" }, body: "none", tags: ["decor"] });
+    expect(things[2]).toMatchObject({ shape: "poly", points: L, body: "static", solid: true, look: { src: "https://pics.test/1.png" } });
+    expect(things[3].shape).toBeUndefined();
+    // Kept in the game's bounds (a place, a size).
+    expect(things[4]).toMatchObject({ x: 4000, w: 2000 });
+    expect(made.game.ww).toBe(2400);
+    // The coin's rule, and the shop reads it all (the outline as the ground's shape).
+    expect(rulesOf(made.game).some((r) => obj(r.when).b === "#coin")).toBe(true);
+    const spec = read(made.game);
+    expect(spec.things.find((t) => t.id === "ground")!.points).toHaveLength(6);
+    expect(spec.ww).toBe(2400);
+    // A full game takes no more.
+    const full = { ...g, things: Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, look: { kind: "box" }, x: 0, y: 0, w: 10, h: 10 })) };
+    expect(withPictureThings(full, [{ src: "https://pics.test/1.png", x: 0, y: 0, w: 10, h: 10, points: [], role: "coin", outline: false }], null).ids).toEqual([]);
+  });
+
+  test("M2: kinds of tile cut from a sheet: a map made first, each kind its part, a 3×3 set as one kind", () => {
+    const g = { w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 100, y: 100, w: 40, h: 40 }] } as Obj;
+    const nine = Array.from({ length: 9 }, (_, i): [number, number, number, number] => [(i % 3) / 4, Math.floor(i / 3) / 4, 0.25, 0.25]);
+    const made = withSheetKinds(g, "https://pics.test/sheet.png", [
+      { crop: [0.75, 0, 0.25, 0.25], auto: null, use: "solid" },
+      { crop: [0.75, 0.25, 0.25, 0.25], auto: null, use: "oneWay" },
+      { crop: [0.75, 0.5, 0.25, 0.25], auto: null, use: "decor" },
+      { crop: nine[0], auto: nine, use: "auto" },
+    ]);
+    expect(made.chars).toEqual(["=", "^", "*", "+"]);
+    const kinds = obj(obj(made.game.tiles).kinds);
+    expect(kinds["="]).toEqual({ look: { kind: "image", src: "https://pics.test/sheet.png", color: "text", crop: [0.75, 0, 0.25, 0.25] }, solid: true });
+    expect(kinds["^"]).toMatchObject({ oneWay: true });
+    expect(obj(kinds["*"]).solid).toBeUndefined();
+    expect(kinds["+"]).toMatchObject({ solid: true, auto: nine, look: { crop: nine[1] } });
+    const spec = read(made.game);
+    expect(spec.tiles!.kinds["+"].auto).toHaveLength(9);
+    expect(spec.tiles!.kinds["="].look.crop).toEqual([0.75, 0, 0.25, 0.25]);
+    // As many kinds as a map may have.
+    const many = withSheetKinds(made.game, "https://pics.test/sheet.png", Array.from({ length: 40 }, () => ({ crop: [0, 0, 0.25, 0.25] as [number, number, number, number], auto: null, use: "solid" as const })));
+    expect(Object.keys(obj(obj(many.game.tiles).kinds)).length).toBe(24);
+  });
+
+  test("M5a: shots and waves in the rules: their first values, whether they can be, their sentences", () => {
+    const g = { things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, tags: ["player"] }, { id: "bug", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true, tags: ["bug"] }] } as Obj;
+    expect(newWhen("wave", g)).toEqual({ on: "wave", ev: "clear", at: 0 });
+    expect(newAct("shoot", g)).toEqual({ act: "shoot", what: "bug", aim: "pointer", speed: 600, count: 1, spread: 0 });
+    expect(actPossible("shoot", g)).toBe(true);
+    expect(actPossible("shoot", { things: [thingsOf(g)[0]] } as Obj)).toBe(false);
+    expect(actPossible("wave", g)).toBe(false);
+    expect(actPossible("wave", { ...g, waves: { list: [{ parts: [{ what: "bug" }] }] } })).toBe(true);
+    for (const names of [AIM_NAMES, WAVE_EV_NAMES]) for (const v of Object.values(names)) expect(say(v).length).toBeGreaterThan(2);
+    expect(ruleText({ when: { on: "wave", ev: "start", at: 2 }, do: [{ act: "shoot", what: "bug", aim: "nearest", target: "#bug", count: 3 }] })).toMatch(/2.*bug ×3.*#bug/);
+    expect(ruleText({ when: { on: "wave", ev: "done" }, do: [{ act: "wave" }] })).toContain(say("لما تخلص آخر موجة|When the last wave is cleared|כשהגל האחרון נגמר"));
+    // The shop reads them.
+    expect(read({ ...g, rules: [{ when: newWhen("wave", g), do: [newAct("shoot", g), { act: "wave" }] }] }).rules[0].do).toHaveLength(2);
+  });
+
+  test("M5a: the waves' list, a new wave, a turret's first values; ready rules to shoot at the pointer and to build for gold", () => {
+    const g = { gravity: 0, things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, control: "fourWay", tags: ["player"] }, { id: "bug", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true, tags: ["bug"] }, { id: "tower", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9, template: true }] } as Obj;
+    const first = newWave(g)!;
+    expect(first).toEqual({ delay: 2, parts: [{ what: "bug", count: 5, every: 1, at: "own" }] });
+    const one = withWaveList(g, [first]);
+    expect(wavesOf(one)).toHaveLength(1);
+    // The next: the last again, two more of each.
+    expect(newWave(one)).toEqual({ delay: 2, parts: [{ what: "bug", count: 7, every: 1, at: "own" }] });
+    expect(withWaveList(one, []).waves).toBeUndefined();
+    expect(read(withWaveList(one, [first, newWave(one)!])).waves!.list).toHaveLength(2);
+    expect(newWave({ things: [thingsOf(g)[0]] } as Obj)).toBeNull();
+    // A turret: a template that isn't itself, at the first tag that isn't the player's.
+    expect(newTurret(g, "tower")).toEqual({ what: "bug", at: "#bug", every: 0.8, speed: 500, range: 240, lead: true });
+    expect(newTurret({ things: [thingsOf(g)[0]] } as Obj, "hero")).toBeNull();
+    // Shooting at the pointer: a shot template, the action on Click held, its rule; once.
+    const shooting = withPointerShooting(g, "hero");
+    expect(thingsOf(shooting).find((t) => t.id === "shot")).toMatchObject({ template: true, tags: ["shot"] });
+    expect(thingsOf(shooting)[0].actions).toEqual([{ name: "fire", key: "Click", hold: true, cooldown: 0.18, pose: 0 }]);
+    expect(rulesOf(shooting)).toEqual([{ when: { on: "action", who: "hero", name: "fire" }, do: [{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }] }]);
+    expect(withPointerShooting(shooting, "hero")).toEqual(shooting);
+    expect(read(shooting).things[0].actions[0]).toMatchObject({ key: "Click", hold: true });
+    // Building for gold: the gold made (shown), and the tap rule.
+    const build = withBuildRule(g, "tower", 40);
+    expect(build.vars).toEqual([{ name: "gold", kind: "number", start: 100, show: true, icon: "💰" }]);
+    expect(rulesOf(build)[0]).toMatchObject({ when: { on: "tap", who: "#spot" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 40 }], else: [{ act: "sound", kind: "blip" }] });
+    expect(rulesOf(build)[0].do).toEqual([{ act: "add", of: "game", name: "gold", by: -40 }, { act: "spawn", what: "tower", at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }]);
+  });
+
+  test("M5b: cell by cell and a board in the rules: first values, whether they can be, their sentences; the stars for moves", () => {
+    const g = {
+      tiles: { size: 60, cols: 4, rows: 2, map: ["#o..", "...."], kinds: { "#": { look: { kind: "box" }, solid: true }, o: { look: { kind: "box" }, tags: ["mark"] } } },
+      things: [{ id: "bear", look: { kind: "box" }, x: 90, y: 90, w: 50, h: 50, control: "grid", tags: ["player"] }, { id: "crate", look: { kind: "box" }, x: 150, y: 90, w: 50, h: 50, push: true, tags: ["box"] }],
+    } as Obj;
+    expect(say(CONTROL_NAMES.grid)).toBe(say("خانة خانة (كبسة = خطوة)|Cell by cell (a press a step)|משבצת אחר משבצת (לחיצה = צעד)"));
+    expect(say(STAR_NAMES.moves).length).toBeGreaterThan(2);
+    for (const names of [BOARD_MODE_NAMES, BOARD_EV_NAMES]) for (const v of Object.values(names)) expect(say(v).length).toBeGreaterThan(2);
+    expect(pushedWho(g)).toBe("#box");
+    expect(markWho(g)).toBe("#mark");
+    expect(newWhen("step", g)).toEqual({ on: "step", who: "bear" });
+    expect(newWhen("placed", g)).toEqual({ on: "placed", what: "#box", at: "#mark" });
+    // A board's rules and the mix need a board; a step back, a thing going cell by cell.
+    expect(whenPossible("board", g)).toBe(false);
+    expect(whenPossible("step", g)).toBe(true);
+    expect(actPossible("undo", g)).toBe(true);
+    expect(actPossible("shuffle", g)).toBe(false);
+    expect(actPossible("undo", { things: [thingsOf(g)[1]] } as Obj)).toBe(false);
+    const placed = ruleText({ when: { on: "placed", what: "#box", at: "#mark" }, do: [{ act: "undo" }] });
+    expect(placed).toMatch(/#box.*#mark/);
+    expect(placed).toContain(say(ACT_NAMES.undo));
+    const four = ruleText({ when: { on: "board", ev: "match", what: "#gem", count: 4 }, do: [{ act: "shuffle" }] });
+    expect(four).toMatch(/4.*\(#gem\)/);
+    expect(four).toContain(say(ACT_NAMES.shuffle));
+    expect(ruleText({ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] })).toContain(say("لما تنحلّ اللوحة|When the board is solved|כשהלוח נפתר"));
+    expect(ruleText({ when: { on: "board", ev: "out" }, do: [{ act: "lose" }] })).toContain(say("لما تخلص الحركات|When the moves run out|כשנגמרים המהלכים"));
+    // The shop reads them.
+    const ruled = { ...g, rules: [{ when: newWhen("placed", g), do: [{ act: "next" }] }, { when: newWhen("step", g), do: [{ act: "undo" }] }], levels: [{ stars: { by: "moves", two: 9, three: 7 } }] };
+    expect(read(ruled).rules.map((r) => r.when.on)).toEqual(["placed", "step"]);
+    expect(read(ruled).levels[0].stars.by).toBe("moves");
+  });
+
+  test("M5b: a board made of each kind (five gems for one that matches), its settings, taken away with its rules; a box that's pushed", () => {
+    const g = { w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9 }] } as Obj;
+    const match = withNewBoard(g, "match");
+    expect(templatesOf(match).map((t) => t.id)).toEqual(["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"]);
+    expect(boardOf(match)).toEqual({ mode: "match", cols: 7, rows: 7, cell: 60, pieces: ["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"], moves: 20, points: 10 });
+    // Made again: the gems it has are kept, not made twice.
+    expect(templatesOf(withNewBoard(match, "match"))).toHaveLength(5);
+    expect(read(match).board).toMatchObject({ mode: "match", pieces: ["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"], moves: 20 });
+    expect(newWhen("board", match)).toEqual({ on: "board", ev: "match", what: "", count: 3 });
+    expect(whenPossible("board", match)).toBe(true);
+    expect(actPossible("shuffle", match)).toBe(true);
+    const slide = withNewBoard(g, "slide");
+    expect(boardOf(slide)).toEqual({ mode: "slide", cols: 3, rows: 3, cell: 120 });
+    expect(newWhen("board", slide)).toMatchObject({ ev: "solved" });
+    expect(read(slide).board).toMatchObject({ mode: "slide", cols: 3, rows: 3, picture: "" });
+    // Changed, then taken away: the rules on it go too (the server refuses them without one).
+    const ruled = { ...withBoardSet(slide, { picture: "https://pics.test/p.png", moves: 40 }), rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] }, { when: { on: "start" }, do: [{ act: "confetti" }] }] };
+    expect(boardOf(ruled)).toMatchObject({ mode: "slide", picture: "https://pics.test/p.png", moves: 40 });
+    const gone = withBoardSet(ruled, null);
+    expect(gone.board).toBeUndefined();
+    expect(rulesOf(gone).map((r) => obj(r.when).on)).toEqual(["start"]);
+    // A box that's pushed: in the world, a cell's size, its tag.
+    const boxed = withPushBox({ ...g, tiles: { size: 60, cols: 2, rows: 2, map: ["..", ".."], kinds: {} } })!;
+    expect(thingsOf(boxed.game).find((t) => t.id === boxed.id)).toMatchObject({ push: true, w: 54, h: 54, body: "static", tags: ["box"] });
+    expect(read(boxed.game).things.find((t) => t.id === boxed.id)!.push).toBe(true);
   });
 });

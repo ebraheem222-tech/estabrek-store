@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { READY_GAMES } from "../src/pageTree/gameReady";
+import { newGame, startGame, type GameState } from "../src/pageTree/gameEngine";
+import { gameOf } from "../src/pageTree/gameSpec";
+import { besideOf, moveOf } from "../src/pageTree/gameGrid";
 
 // G0 of the games stage (docs/game-engine-plan.ar.md): a game on a shop page, drawn by three.js and played with
 // the keyboard and a finger. The game here is small and certain: Enter drops a gift from the middle onto the bag.
@@ -612,6 +615,208 @@ test("M3: the trail on a shop page: six levels on its map, the first played (its
   await stage(p).locator("[data-pt-game-start]").tap();
   await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
   await phone.close();
+});
+
+test("M2: the hills on a shop page: the goat walks up the first hill on the ground's real shape, a clover gathered, rocks fall for real; no error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "hills")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(1600);
+  await page.keyboard.up("ArrowRight");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThan(0);
+  // Still all its lives: it never fell through the hill.
+  await expect(s).toHaveAttribute("data-pt-game-lives", "3");
+  await page.waitForTimeout(2600);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "hills.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M2: tiles cut from a sheet on a shop page: each its part of the picture, a 3×3 kind's edges joined, drawn flat and in 3D without an error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // A sheet of 4 × 3 cells of 16 px: a 3 × 3 set (a different colour in each part, a stripe on its top row) and a crate.
+  await page.setContent("<!doctype html><title>sheet</title>");
+  const png = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 48;
+    const x = c.getContext("2d")!;
+    const parts = ["#2f9e44", "#37b24d", "#2b8a3e", "#8d5a2b", "#a0522d", "#7a4a22", "#6b3f1d", "#5c3317", "#4d2a12"];
+    parts.forEach((col, i) => { x.fillStyle = col; x.fillRect((i % 3) * 16, Math.floor(i / 3) * 16, 16, 16); if (i < 3) { x.fillStyle = "#b2f2bb"; x.fillRect((i % 3) * 16, 0, 16, 4); } });
+    x.fillStyle = "#e8590c"; x.fillRect(48, 0, 16, 16); x.strokeStyle = "#862e09"; x.lineWidth = 2; x.strokeRect(49, 1, 14, 14);
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await page.route("https://pics.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(png, "base64") }));
+  const crop = (c: number, r: number) => [c / 4, r / 3, 0.25, 1 / 3];
+  const sheetGame = (more: Record<string, unknown> = {}) => ({
+    w: 640, h: 360, bg: "surface", gravity: 2000, edges: "walls", seed: 3,
+    tiles: {
+      size: 40, cols: 16, rows: 9,
+      map: ["................", "................", "................", "...........C....", "......####......", "......####......", "................", "######....######", "######....######"],
+      kinds: {
+        "#": { look: { kind: "image", src: "https://pics.test/sheet.png", crop: crop(1, 0), color: "text" }, solid: true, auto: Array.from({ length: 9 }, (_, i) => crop(i % 3, Math.floor(i / 3))) },
+        "C": { look: { kind: "image", src: "https://pics.test/sheet.png", crop: crop(3, 0), color: "text" }, solid: true },
+      },
+    },
+    things: [{ id: "hero", look: { kind: "emoji", emoji: "🦊", color: "accent" }, x: 80, y: 200, w: 36, h: 36, body: "dynamic", control: "platform", speed: 220, jump: 700, tags: ["player"] }],
+    words: { title: en("Tiles"), help: en("Cut from a sheet"), start: en("Play") },
+    ...more,
+  });
+  await publish(page, sheetGame());
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.waitForTimeout(700);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "tiles-sheet.png") });
+  // The same map standing up in 3D.
+  await publish(page, sheetGame({ view3d: { mode: "wall", camera: "fixed" } }));
+  await page.goto(PATH);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await page.waitForTimeout(700);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "tiles-sheet-3d.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M5a: the garden guard on a shop page: the mouse held sprays where it points, the wave in the bar; a phone gets the stick and the stars", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "garden")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="wave"]')).toContainText("1/5");
+  const box = (await s.locator("canvas").boundingBox())!;
+  // Bugs come from the left: point there and hold (the bee stays: the pointer aims, the arrows fly it); Space held
+  // throws stars at the nearest bug.
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.keyboard.down("Space");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score")), { timeout: 15000 }).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "garden.png") });
+  await page.keyboard.up("Space");
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
+  // The stick flies it; one button: the stars (the spray is a tap on the stage).
+  await expect(p.locator("[data-pt-game-stick]")).toBeVisible();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["✨"]);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await phone.close();
+});
+
+test("M5a: the path keepers on a shop page: a tap on ➕ builds a tower for gold, and it shoots the bugs by itself", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "keepers")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-var="gold"]')).toContainText("120");
+  const box = (await s.locator("canvas").boundingBox())!;
+  const at = (x: number, y: number) => ({ x: box.x + (x / 960) * box.width, y: box.y + (y / 540) * box.height });
+  for (const [x, y] of [[180, 200], [400, 330]]) { const p = at(x, y); await page.mouse.click(p.x, p.y); }
+  await expect(s.locator('[data-pt-game-var="gold"]')).toContainText("20");
+  // The first wave walks in and the towers down some of it.
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score")), { timeout: 25000 }).toBeGreaterThan(0);
+  if (OUT) await s.screenshot({ path: path.join(OUT, "keepers.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M5b: the storeroom on a shop page: the bear steps on the arrows and pushes the boxes onto the marks, the level cleared in its fewest steps (three stars); a phone gets the stick, the step back and the level again", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "storeroom")!.game);
+  await page.goto(PATH);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("pt_game_progress_")) localStorage.removeItem(k); });
+  await page.reload();
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("0");
+  const keys: Record<string, string> = { L: "ArrowLeft", R: "ArrowRight", U: "ArrowUp", D: "ArrowDown" };
+  // A step back on Z: the first step taken and taken back.
+  await page.keyboard.press("ArrowRight");
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  await page.waitForTimeout(250);
+  await page.keyboard.press("z");
+  await expect(s).toHaveAttribute("data-pt-game-moves", "0");
+  for (const k of "RRLLDRR") {
+    await page.keyboard.press(keys[k]);
+    await page.waitForTimeout(220);
+  }
+  await expect(s).toHaveAttribute("data-pt-game-phase", "done");
+  await expect(s.locator("[data-pt-game-stars]")).toHaveAttribute("data-pt-game-stars", "3");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "storeroom.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(stage(p)).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(p.locator("[data-pt-game-stick]")).toBeVisible();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["↩️", "🔄"]);
+  // A tap to the right of the bear: a step that way.
+  const box = (await stage(p).locator("canvas").boundingBox())!;
+  await stage(p).locator("canvas").tap({ position: { x: (510 / 960) * box.width, y: (270 / 540) * box.height } });
+  await expect(stage(p)).toHaveAttribute("data-pt-game-moves", "1");
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await phone.close();
+});
+
+test("M5b: the sweets' board and the numbers on a shop page: a swap that makes a line clears it (a move used), a number slid into the empty cell", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const say = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, string>).en ?? "" : typeof v === "string" ? v : "");
+  // The same board as the page deals (the same seed): a move found on it here.
+  const dealt = (key: string): GameState => { const g = newGame(gameOf(READY_GAMES.find((x) => x.key === key)!.game, say)!); startGame(g); return g; };
+  const at = async (st: GameState, i: number) => {
+    const bd = st.spec.board!, box = (await stage(page).locator("canvas").boundingBox())!;
+    return { x: box.x + ((bd.x + ((i % bd.cols) + 0.5) * bd.cell) / 960) * box.width, y: box.y + ((bd.y + (Math.floor(i / bd.cols) + 0.5) * bd.cell) / 540) * box.height };
+  };
+  await publish(page, READY_GAMES.find((g) => g.key === "sweets")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("20");
+  const sweets = dealt("sweets");
+  const kinds = sweets.board!.cells.map((n) => sweets.bodies.find((b) => b.n === n)?.of ?? "");
+  const [a, b] = moveOf(kinds, 8, 7, 3)!;
+  // Pulled from one onto its neighbour.
+  const from = await at(sweets, a), to = await at(sweets, b);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x * 3) / 4, (from.y + to.y * 3) / 4, { steps: 4 });
+  await page.mouse.up();
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  await expect.poll(async () => Number(await s.getAttribute("data-pt-game-score"))).toBeGreaterThanOrEqual(30);
+  await expect(s.locator('[data-pt-game-hud="moves"]')).toContainText("19");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "sweets.png") });
+
+  await publish(page, READY_GAMES.find((g) => g.key === "numbers")!.game);
+  await page.goto(PATH);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  const numbers = dealt("numbers");
+  const e = numbers.board!.cells.indexOf(0);
+  const near = [besideOf(3, 3, e, 1, 0), besideOf(3, 3, e, -1, 0), besideOf(3, 3, e, 0, 1), besideOf(3, 3, e, 0, -1)].find((i) => i >= 0)!;
+  const tap = await at(numbers, near);
+  await page.mouse.click(tap.x, tap.y);
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "numbers.png") });
+  expect(errors).toEqual([]);
 });
 
 test("a game with nothing in its world isn't shown", async ({ page }) => {

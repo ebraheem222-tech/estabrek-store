@@ -56,9 +56,9 @@ test("actions, keys and the second player are read safely; the game's keys and t
   }, say)!;
   const [hero, pal, other] = spec.things;
   expect(hero.actions).toEqual([
-    { name: "zap", key: "X", button: true, icon: "⚡", cooldown: 30, pose: 5, move: "dash", power: 3000 },
-    { name: "kick", key: "Space", button: false, icon: "", cooldown: 0.3, pose: 0.3, move: "", power: 0 },
-    { name: "jump", key: "Space", button: true, icon: "", cooldown: 0.3, pose: 0.3, move: "", power: 0 },
+    { name: "zap", key: "X", button: true, icon: "⚡", cooldown: 30, pose: 5, move: "dash", power: 3000, hold: false },
+    { name: "kick", key: "Space", button: false, icon: "", cooldown: 0.3, pose: 0.3, move: "", power: 0, hold: false },
+    { name: "jump", key: "Space", button: true, icon: "", cooldown: 0.3, pose: 0.3, move: "", power: 0, hold: false },
   ]);
   expect([hero.player, pal.player, other.player]).toEqual([1, 2, 1]);
   expect(spec.rules.length).toBe(2);

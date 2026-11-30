@@ -51,14 +51,14 @@ import { needsPhysics, physJoints, type Rapier } from "./gamePhysics";
 import { needs3d, type Rapier3 } from "./gamePhysics3d";
 import { Music, playNote, playSound } from "./gameSound";
 import { alphaOf, burst, confetti, newParticles, placeOf, stepParticles } from "./gameParticles";
-import { GAME_FX, GAME_POST, actionButtons, frameLook, framePic, keyName, keysOf, levelOf } from "./gameSpec";
+import { GAME_FX, GAME_POST, actionButtons, frameLook, framePic, keyName, keysOf, levelOf, partLook, tileParts } from "./gameSpec";
 import { scene3d, type Scene3D } from "./gameScene3d";
 import type { GameSpec } from "./gameSpec";
 import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -241,7 +241,7 @@ export type GameViewProps = {
 };
 
 type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number } & ReturnType<typeof hudOf>;
-const NO_EXTRA = { vars: [], bag: [], hp: null } as ReturnType<typeof hudOf>;
+const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null, moves: null } as ReturnType<typeof hudOf>;
 /** An icon in the bar: an emoji, or a picture's address. */
 const Icon = ({ pic }: { pic: string }) => (/^(https:\/\/|\/)/.test(pic) ? <img src={pic} alt="" width={18} height={18} className="pt-gs-icon" draggable={false} /> : <>{pic}</>);
 
@@ -287,7 +287,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const view3d = useRef<Scene3D | null>(null);
   // A stick for a thing that goes four ways (unless the rules want the arrows' presses), a button for each action.
   const arrowKeys = (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const).some((k) => motorKeys.has(k));
-  const stick = (controls.has("fourWay") || controls.has("walk") || controls.has("car")) && !arrowKeys;
+  // M5b: one that goes cell by cell too (a push of the stick a step, held: on and on).
+  const stick = (controls.has("fourWay") || controls.has("walk") || controls.has("car") || controls.has("grid")) && !arrowKeys;
   const acts = useMemo(() => actionButtons(spec), [spec]);
   const needsJump = (controls.has("platform") || motorKeys.has("Space")) && !acts.some((a) => a.key === "Space");
   const keys = useMemo(() => keysOf(spec), [spec]);
@@ -422,10 +423,10 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         }
       };
 
-      /* ---- the tile map: an instanced mesh for each kind */
+      /* ---- the tile map: an instanced mesh for each kind (an autotile kind's, for each part of its set it shows) */
       let tilesV = -1;
       const tileMeshes: T.InstancedMesh[] = [];
-      const tileTextures: T.Texture[] = [];
+      const tileTextures = new Map<string, T.Texture>();
       const buildTiles = (st: GameState) => {
         for (const m of tileMeshes) { scene.remove(m); (m.material as T.Material).dispose(); m.dispose(); }
         tileMeshes.length = 0;
@@ -433,24 +434,25 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         if (!t || !st.tiles) return;
         for (const [ch, kind] of Object.entries(t.kinds)) {
           if (kind.thing) continue;
-          const cells: Array<[number, number]> = [];
-          st.tiles.forEach((row, r) => row.forEach((x, c) => { if (x === ch) cells.push([c, r]); }));
-          if (!cells.length) continue;
-          let tx = tileTextures[ch.charCodeAt(0)];
-          if (!tx) {
-            const fill = cssColour(probe, colours[kind.look.color] ?? kind.look.color);
-            const c = lookCanvas(kind.look, t.size, t.size, fill, font, rtl, () => { tx.needsUpdate = true; });
-            tx = new THREE.CanvasTexture(c);
-            tx.flipY = false;
-            tx.colorSpace = THREE.SRGBColorSpace;
-            tileTextures[ch.charCodeAt(0)] = tx;
+          for (const [part, cells] of tileParts(st.tiles, ch, kind)) {
+            const key = `${ch}:${part}`;
+            let tx = tileTextures.get(key);
+            if (!tx) {
+              const look = partLook(kind, part);
+              const fill = cssColour(probe, colours[look.color] ?? look.color);
+              const c = lookCanvas(look, t.size, t.size, fill, font, rtl, () => { const made = tileTextures.get(key); if (made) made.needsUpdate = true; });
+              tx = new THREE.CanvasTexture(c);
+              tx.flipY = false;
+              tx.colorSpace = THREE.SRGBColorSpace;
+              tileTextures.set(key, tx);
+            }
+            const im = new THREE.InstancedMesh(square, new THREE.MeshBasicMaterial({ map: tx, transparent: true, side: THREE.DoubleSide }), cells.length);
+            const at = new THREE.Matrix4();
+            cells.forEach(([c, r], i) => { at.makeScale(t.size, t.size, 1); at.setPosition(c * t.size + t.size / 2, r * t.size + t.size / 2, -1); im.setMatrixAt(i, at); });
+            im.instanceMatrix.needsUpdate = true;
+            scene.add(im);
+            tileMeshes.push(im);
           }
-          const im = new THREE.InstancedMesh(square, new THREE.MeshBasicMaterial({ map: tx, transparent: true, side: THREE.DoubleSide }), cells.length);
-          const at = new THREE.Matrix4();
-          cells.forEach(([c, r], i) => { at.makeScale(t.size, t.size, 1); at.setPosition(c * t.size + t.size / 2, r * t.size + t.size / 2, -1); im.setMatrixAt(i, at); });
-          im.instanceMatrix.needsUpdate = true;
-          scene.add(im);
-          tileMeshes.push(im);
         }
       };
       type Spark = { m: T.Mesh; vx: number; vy: number; life: number };
@@ -703,7 +705,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         barBack.dispose();
         for (const m of barFills) m.dispose();
         for (const t of sheets.values()) t.dispose();
-        for (const t of tileTextures) t?.dispose();
+        for (const t of tileTextures.values()) t.dispose();
         alertTx?.dispose();
         dotTx.dispose();
         pGeo.dispose();
@@ -740,7 +742,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     const up = (e: KeyboardEvent) => holdKey(input.current, keyName(e), false, two);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false, jumpHeld: false, p2: undefined }); };
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); Object.assign(input.current, { left: false, right: false, up: false, down: false, jumpHeld: false, p2: undefined, held: [] }); };
   }, [hud.phase, keys, two]);
 
   /* ---- the pointer on the stage, in the world's units */
@@ -758,10 +760,13 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
     input.current.pointer = p;
     input.current.pointerDown = true;
     input.current.taps.push(p);
+    // M5a: the pointer pressed is the key "Click" (pressed, and held while it's down).
+    input.current.pressed.push("Click");
+    holdKey(input.current, "Click", true);
     (e.target as Element).setPointerCapture?.(e.pointerId);
   };
   const onMove = (e: RPointerEvent) => { if (hud.phase === "playing") input.current.pointer = toWorld(e); };
-  const onUp = () => { input.current.pointerDown = false; };
+  const onUp = () => { input.current.pointerDown = false; holdKey(input.current, "Click", false); };
 
   const play = useCallback((level = 0) => {
     if (!physReady) return;
@@ -838,6 +843,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
       {...(spec.view3d.mode ? { "data-pt-game-3d": spec.view3d.mode } : {})}
       {...(hud.time !== null ? { "data-pt-game-time": hud.time } : {})}
       {...(levels > 1 ? { "data-pt-game-level": hud.level } : {})}
+      {...(hud.moves ? { "data-pt-game-moves": hud.moves[0] } : {})}
     >
       <canvas
         ref={canvas}
@@ -860,6 +866,9 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
               <span className="pt-gs-hp"><i style={{ width: `${(hud.hp[0] / hud.hp[1]) * 100}%` }} /></span>
             </span>
           ) : null}
+          {hud.wave ? <span data-pt-game-hud="wave" data-pt-game-wave={hud.wave[0]}>{words.wave} <b>{hud.wave[1] ? `${hud.wave[0]}/${hud.wave[1]}` : hud.wave[0]}</b></span> : null}
+          {/* M5b: the moves made, or those left when there's an end to them. */}
+          {hud.moves ? <span data-pt-game-hud="moves">{words.moves}: <b>{hud.moves[1] ? Math.max(0, hud.moves[1] - hud.moves[0]) : hud.moves[0]}</b></span> : null}
           {hud.vars.map((v) => <span key={v.name} data-pt-game-var={v.name}>{v.icon ? <Icon pic={v.icon} /> : `${v.name}:`} <b>{v.text}</b></span>)}
           {hud.bag.length ? (
             <span className="pt-gs-bag" data-pt-game-hud="bag" aria-label={words.bag}>

@@ -876,7 +876,8 @@ const GAME_WHO = z.string().regex(/^([a-z][a-z0-9-]{0,23}|#[a-z][a-z0-9-]{0,15})
 const gnum = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const gint = (lo: number, hi: number) => z.number().int().min(lo).max(hi);
 /** The keys a game can use: the arrows, Space, Enter; M1: Shift, the letters and the digits. */
-const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")] as [string, ...string[]]);
+// M5a: "Click", the pointer pressed on the stage.
+const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), "Click"] as [string, ...string[]]);
 /** A frame (M1): a picture's address, or an emoji. */
 const GamePic = src.or(z.string().min(1).max(8).regex(/^[^<>"'`\\/]+$/));
 /** A sprite sheet (G1): cols × rows frames, each state a run of them ([first, how many]), at fps. */
@@ -889,8 +890,11 @@ const GameFrames = z.object({
   states: z.record(GAME_TAG, z.object({ pics: z.array(GamePic).max(8), fps: gnum(1, 30).optional(), once: z.boolean().optional() }).strict()).refine((s) => Object.keys(s).length <= 12, "At most 12 states"),
   mirror: z.boolean().optional(),
 }).strict();
-const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional() }).strict()
-  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] });
+/** M2: a part of a picture (x, y, width, height, each 0…1 of it, inside it): a tile cut from a sheet of tiles. */
+const GameCrop = z.tuple([gnum(0, 1), gnum(0, 1), gnum(0.001, 1), gnum(0.001, 1)]).refine(([x, y, w, h]) => x + w <= 1.0001 && y + h <= 1.0001, "A part of the picture inside it");
+const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional(), crop: GameCrop.optional() }).strict()
+  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] })
+  .refine((l) => !l.crop || l.kind === "image", { message: "Only a picture has a part of it shown", path: ["crop"] });
 /** M4: a value a variable holds or a rule compares (a number, yes/no, short words), how it compares, and a variable (the
  *  game's or a thing's: a name the game doesn't keep for itself, its kind, start, most; the game's may show with an icon). */
 const GAME_VALUE = z.union([gnum(-99999, 99999), z.boolean(), z.string().max(40).regex(/^[^<>]*$/)]);
@@ -913,6 +917,27 @@ const GameCond = z.discriminatedUnion("test", [
 const GameAction = z.object({
   name: GAME_TAG, key: GAME_KEY.optional(), button: z.boolean().optional(), icon: z.string().min(1).max(4).regex(/^[^<>"'`]+$/).optional(),
   cooldown: gnum(0, 30).optional(), pose: gnum(0, 5).optional(), move: z.enum(["", "jump", "dash"]).optional(), power: gnum(0, 3000).optional(),
+  // M5a: done again while its key is held.
+  hold: z.boolean().optional(),
+}).strict();
+/** M5a: a thing that shoots by itself: a template at the nearest of `at` in range, every so often, at a speed. */
+const GameTurret = z.object({ what: GAME_ID, at: GAME_WHO, every: gnum(0.05, 30).optional(), speed: gnum(50, 3000).optional(), range: gnum(20, 4000).optional(), lead: z.boolean().optional(), turn: z.boolean().optional() }).strict();
+const GAME_SPOT = z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]);
+/** M5a: waves of things: each a few parts (a template, how many, one every so many seconds, where), after a delay. */
+const GameWaves = z.object({
+  list: z.array(z.object({ parts: z.array(z.object({ what: GAME_ID, count: gint(1, 50).optional(), every: gnum(0.1, 30).optional(), at: GAME_SPOT.optional() }).strict()).min(1).max(4), delay: gnum(0, 120).optional() }).strict()).min(1).max(20),
+  auto: z.boolean().optional(), loop: z.boolean().optional(), harder: gnum(0, 2).optional(),
+}).strict();
+/**
+ * M5b: a board of pieces: lines of a kind made by swapping neighbours ("match": its pieces templates), or a picture's
+ * pieces swapped or slid into place (else numbered ones); its cells, where it is, its moves and points.
+ */
+const GameBoard = z.object({
+  mode: z.enum(["match", "swap", "slide"]).optional(),
+  cols: gint(2, 10).optional(), rows: gint(2, 10).optional(), cell: gint(24, 160).optional(), x: gnum(-2000, 4000).optional(), y: gnum(-2000, 4000).optional(),
+  pieces: z.array(GAME_ID).max(8).optional(), picture: src.or(z.literal("")).optional(),
+  min: gint(3, 5).optional(), moves: gint(0, 999).optional(), points: gint(0, 999).optional(),
+  color: color.optional(),
 }).strict();
 /** The tile map (G1): its kinds by letter (solid, one-way, tags, or a thing put in its cells), and its rows; G1b: the
  *  levels after the first (maps of the same size), and "maze" (each level's walls made from the seed). */
@@ -925,7 +950,9 @@ const GameTiles = z.object({
   gen: z.enum(["maze", "mix"]).optional(),
   piece: gint(2, 40).optional(),
   count: gint(1, 50).optional(),
-  kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional() }).strict()).refine((k) => Object.keys(k).length <= 12, "At most 12 kinds of tile"),
+  // M2: up to 24 kinds; an autotile kind's nine parts of its picture (three by three, read across).
+  kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional(), auto: z.array(GameCrop).length(9).optional() }).strict()
+    .refine((k) => !k.auto || (k.look.kind === "image" && !k.thing), { message: "An autotile kind is a picture's nine parts", path: ["auto"] })).refine((k) => Object.keys(k).length <= 24, "At most 24 kinds of tile"),
 }).strict();
 const GameLayer = z.object({ kind: z.enum(["color", "gradient", "image"]), color: color.optional(), color2: color.optional(), src: src.optional(), factor: gnum(0, 1).optional(), y: gnum(0, 1).optional(), h: gnum(0.05, 1).optional() }).strict();
 const GameThing = z.object({
@@ -938,7 +965,7 @@ const GameThing = z.object({
   bounce: gnum(0, 1).optional(),
   solid: z.boolean().optional(),
   vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional(),
-  control: z.enum(["none", "leftRight", "fourWay", "platform", "pointer", "drag", "sling", "car", "walk"]).optional(),
+  control: z.enum(["none", "leftRight", "fourWay", "platform", "pointer", "drag", "sling", "car", "walk", "grid"]).optional(),
   speed: gnum(0, 2000).optional(),
   jump: gnum(0, 3000).optional(),
   behave: z.enum(["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"]).optional(),
@@ -948,9 +975,9 @@ const GameThing = z.object({
   // G1b: how far it sees; the way it goes round (points after its start, from it).
   sight: gnum(0, 3000).optional(),
   path: z.object({ points: z.array(z.tuple([gnum(-8000, 8000), gnum(-8000, 8000)])).min(1).max(12), loop: z.boolean().optional(), smooth: z.boolean().optional() }).strict().optional(),
-  // G2: a rigid thing's shape (a convex one's points in its box, -0.5…0.5) and material.
+  // G2: a thing's shape (M2: its outline's points in its box, -0.5…0.5, up to 32, going in and out) and material.
   shape: z.enum(["box", "circle", "poly"]).optional(),
-  points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(8).optional(),
+  points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(32).optional(),
   density: gnum(0.05, 50).optional(),
   friction: gnum(0, 2).optional(),
   drag: gnum(0, 20).optional(),
@@ -972,7 +999,10 @@ const GameThing = z.object({
   knock: gnum(0, 2000).optional(),
   bar: z.boolean().optional(),
   hpOut: z.enum(["auto", "destroy", "life", "lose", "none"]).optional(),
-}).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "A convex shape needs three points or more", path: ["points"] });
+  turret: GameTurret.optional(),
+  // M5b: pushed a cell along by a thing that goes cell by cell.
+  push: z.boolean().optional(),
+}).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "An outline needs three points or more", path: ["points"] });
 const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("start") }).strict(),
   z.object({ on: z.literal("every"), seconds: gnum(0.2, 60) }).strict(),
@@ -996,6 +1026,12 @@ const GameWhen = z.discriminatedUnion("on", [
   z.object({ on: z.literal("use"), item: GAME_TAG }).strict(),
   z.object({ on: z.literal("hurt"), who: GAME_WHO }).strict(),
   z.object({ on: z.literal("down"), who: GAME_WHO }).strict(),
+  // M5a: a wave begins (0: each), is cleared, or the last is cleared.
+  z.object({ on: z.literal("wave"), ev: z.enum(["start", "clear", "done"]).optional(), at: gint(0, 20).optional() }).strict(),
+  // M5b: a step taken, every one of a kind on its marks, a line on the board, the board solved, out of moves.
+  z.object({ on: z.literal("step"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("placed"), what: GAME_WHO, at: GAME_WHO }).strict(),
+  z.object({ on: z.literal("board"), ev: z.enum(["match", "solved", "out"]).optional(), what: GAME_WHO.or(z.literal("")).optional(), count: gint(3, 10).optional() }).strict(),
 ]);
 const GAME_SELF = z.enum(["self", "other"]);
 const GAME_VAR_OF = z.enum(["game", "self", "other"]);
@@ -1032,13 +1068,19 @@ const GameAct = z.discriminatedUnion("act", [
   z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
   // M3: the player in the rule starts again from here.
   z.object({ act: z.literal("checkpoint") }).strict(),
+  // M5a: a shot (toward the pointer, the nearest target, the way it faces, the player), and the next wave now.
+  z.object({ act: z.literal("shoot"), what: GAME_ID, aim: z.enum(["pointer", "nearest", "facing", "player"]).optional(), target: GAME_WHO.or(z.literal("")).optional(), speed: gnum(50, 3000).optional(), count: gint(1, 9).optional(), spread: gnum(0, 180).optional() }).strict(),
+  z.object({ act: z.literal("wave") }).strict(),
+  // M5b: the last step taken back; the board mixed again.
+  z.object({ act: z.literal("undo") }).strict(),
+  z.object({ act: z.literal("shuffle") }).strict(),
 ]);
 /** M3: a level's own settings (each left out: the game's): its name, clock, ground, music's mood, weather, its stars. */
 const GameLevel = z.object({
   name: local(40).optional(), time: gint(0, 600).optional(), bg: color.optional(),
   mood: z.enum(["", "lively", "calm", "spooky", "arcade"]).optional(),
   weather: z.enum(["", "snow", "rain", "stars", "leaves", "bubbles"]).optional(),
-  stars: z.object({ by: z.enum(["score", "time"]).optional(), two: gnum(0, 99999).optional(), three: gnum(0, 99999).optional() }).strict().optional(),
+  stars: z.object({ by: z.enum(["score", "time", "moves"]).optional(), two: gnum(0, 99999).optional(), three: gnum(0, 99999).optional() }).strict().optional(),
 }).strict();
 /** A joint (G2b): a and b (another thing in the world, or "" for the world), anchors, length, a spring's stiffness,
  *  limits (a pin's degrees, a slider's pixels), a slider's axis, a motor (always or on a key), the force that breaks it. */
@@ -1080,6 +1122,8 @@ const GameSpecSchema = z.object({
   // M3: each level's own settings, and a map of the levels to pick from.
   levels: z.array(GameLevel).max(50).optional(),
   select: z.boolean().optional(),
+  waves: GameWaves.optional(),
+  board: GameBoard.optional(),
   lives: gint(0, 9).optional(),
   time: gint(0, 600).optional(),
   timeWins: z.boolean().optional(),
@@ -1110,8 +1154,23 @@ const GameSpecSchema = z.object({
     for (const [c, k] of Object.entries(kinds)) if (k.thing && !ids.has(k.thing)) ctx.addIssue({ code: "custom", message: `Tile “${c}” puts “${k.thing}”, which the game hasn't`, path: ["tiles", "kinds", c] });
     if (t.gen === "maze" && !Object.values(kinds).some((k) => k.solid)) ctx.addIssue({ code: "custom", message: "A maze needs a solid kind of tile for its walls", path: ["tiles", "gen"] });
   }
-  if (!g.things.some((t) => !t.template) && !g.tiles?.map.some((r) => /[^.]/.test(r))) ctx.addIssue({ code: "custom", message: "Nothing is in the world at the start", path: ["things"] });
+  if (!g.things.some((t) => !t.template) && !g.tiles?.map.some((r) => /[^.]/.test(r)) && !g.board) ctx.addIssue({ code: "custom", message: "Nothing is in the world at the start", path: ["things"] });
   const known = (who: string) => (who.startsWith("#") ? tags.has(who.slice(1)) : ids.has(who));
+  // M5a: a turret shoots a template at things the game has; a wave makes templates.
+  g.things.forEach((t, i) => {
+    if (!t.turret) return;
+    if (!templates.has(t.turret.what)) ctx.addIssue({ code: "custom", message: `“${t.turret.what}” isn't a template`, path: ["things", i, "turret", "what"] });
+    if (!known(t.turret.at)) ctx.addIssue({ code: "custom", message: `No thing or tag “${t.turret.at}”`, path: ["things", i, "turret", "at"] });
+  });
+  (g.waves?.list ?? []).forEach((w, i) => w.parts.forEach((p, j) => { if (!templates.has(p.what)) ctx.addIssue({ code: "custom", message: `“${p.what}” isn't a template`, path: ["waves", "list", i, "parts", j] }); }));
+  // M5b: a board's pieces are templates, each once; one that matches needs two kinds at least, and three cells each way.
+  if (g.board) {
+    const b = g.board, pieces = b.pieces ?? [];
+    pieces.forEach((p, j) => { if (!templates.has(p)) ctx.addIssue({ code: "custom", message: `“${p}” isn't a template`, path: ["board", "pieces", j] }); });
+    if (new Set(pieces).size !== pieces.length) ctx.addIssue({ code: "custom", message: "Each kind of piece once", path: ["board", "pieces"] });
+    if ((b.mode ?? "match") === "match" && pieces.length < 2) ctx.addIssue({ code: "custom", message: "A board that matches needs two kinds of piece or more", path: ["board", "pieces"] });
+    if ((b.mode ?? "match") === "match" && ((b.cols ?? 7) < 3 || (b.rows ?? 7) < 3)) ctx.addIssue({ code: "custom", message: "A board that matches is three cells or more each way", path: ["board"] });
+  }
   // A joint holds things in the world (not templates), two different ones; a motor turns a pin or pushes a slider.
   const inWorld = new Set(g.things.filter((t) => !t.template).map((t) => t.id));
   (g.joints ?? []).forEach((j, i) => {
@@ -1124,8 +1183,15 @@ const GameSpecSchema = z.object({
     const w = r.when as { a?: string; b?: string; who?: string };
     if (r.when.on === "level" && r.when.at > (g.tiles?.gen === "mix" ? g.tiles.count ?? 1 + (g.tiles.levels?.length ?? 0) : 1 + (g.tiles?.levels?.length ?? 0))) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
     for (const who of [w.a, w.b, w.who]) if (who !== undefined && !known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
-    r.do.forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
-    (r.else ?? []).forEach((a, j) => { if (a.act === "spawn" && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    // What it makes (M5a: or shoots) is one of the templates; a shot at the nearest names who.
+    r.do.forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
+    (r.else ?? []).forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    [...r.do, ...(r.else ?? [])].forEach((a) => { if (a.act === "shoot" && a.target && !known(a.target)) ctx.addIssue({ code: "custom", message: `No thing or tag “${a.target}”`, path: ["rules", i] }); });
+    if (r.when.on === "wave" && (r.when.at ?? 0) > (g.waves?.list.length ?? 0)) ctx.addIssue({ code: "custom", message: `There's no wave ${r.when.at}`, path: ["rules", i, "when"] });
+    // M5b: what's placed and where; a board's rule needs a board (and what it names, the game's).
+    if (r.when.on === "placed") for (const who of [r.when.what, r.when.at]) if (!known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
+    if (r.when.on === "board" && !g.board) ctx.addIssue({ code: "custom", message: "The game has no board", path: ["rules", i, "when"] });
+    if (r.when.on === "board" && r.when.what && !known(r.when.what)) ctx.addIssue({ code: "custom", message: `No thing or tag “${r.when.what}”`, path: ["rules", i, "when"] });
     // M4: an "else" goes with conditions; the bag's kinds a rule names are the game's.
     if (r.else?.length && !r.if?.length) ctx.addIssue({ code: "custom", message: "“Else” needs a condition", path: ["rules", i, "else"] });
     const bagNames = [

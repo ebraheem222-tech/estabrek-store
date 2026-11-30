@@ -8,6 +8,14 @@
  * M4: the game's variables and a thing's (a new one, one renamed with the rules that name it), the bag's kinds, a
  * rule's conditions and its other list, the new rules' first values and sentences.
  * M3: each level's own settings (kept with its level, gone with it), a rule only for one level, a ready checkpoint rule.
+ * M2: a thing's role with one click (player, enemy, coin, ground, hazard, goal, decor: its settings and its ready
+ *  rules); things made from a picture's pieces (their own pictures and outlines, what was behind them); kinds of tile
+ *  cut from a sheet (a cell each, or three by three as one kind whose edges join by themselves).
+ * M5a: shots and waves in the rules (names, first values, sentences), a turret's first values, the waves' list, and
+ *  ready rules: a thing that shoots where the pointer is while it's held, towers built for gold on a tap.
+ * M5b: a thing that goes cell by cell, and one it pushes; a board of pieces (made with its first pieces: five gems for
+ *  one that matches), taken away with the rules on it; the new rules' names, first values and sentences; ready rules
+ *  (every one on its mark: the next level; a step back on Z, the level again on R; a line of four; solved: a win).
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -40,6 +48,10 @@ export const WHEN_NAMES = {
   use: "لما ينستعمل شي من الشنطة|When a thing in the bag is used|כשמשתמשים בדבר מהתיק",
   hurt: "لما شي ينصاب|When a thing is hurt|כשדבר נפגע",
   down: "لما تخلص صحّة شي|When a thing's health runs out|כשהבריאות של דבר נגמרת",
+  wave: "لما موجة تبلّش أو تخلص|When a wave begins or is cleared|כשגל מתחיל או נגמר",
+  step: "لما شي يمشي خطوة (خانة خانة)|When a thing takes a step (cell by cell)|כשדבר עושה צעד (משבצת אחר משבצת)",
+  placed: "لما كلّهم يكونوا على علاماتهم|When all of them are on their marks|כשכולם על הסימנים שלהם",
+  board: "باللوح: صفّ، انحلّ، أو خلصت الحركات|On the board: a line, solved, or out of moves|בלוח: שורה, נפתר, או נגמרו המהלכים",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -72,9 +84,13 @@ export const ACT_NAMES = {
   heal: "رجّع صحّة|Give health back|החזירו בריאות",
   wait: "استنّى شوي، بعدين كمّل|Wait a while, then go on|חכו רגע, ואז המשיכו",
   checkpoint: "نقطة حفظ: اللاعب بيرجع من هون|A checkpoint: the player starts again from here|נקודת שמירה: השחקן מתחיל שוב מכאן",
+  shoot: "اطلق (رصاص، حبّ، سهم…)|Shoot (bullets, seeds, arrows…)|ירו (כדורים, זרעים, חצים…)",
+  wave: "الموجة الجاية هلّق|The next wave now|הגל הבא עכשיו",
+  undo: "رجّع خطوة لورا|Take a step back|צעד אחורה",
+  shuffle: "اخلط اللوح من جديد|Mix the board again|ערבבו את הלוח מחדש",
 } as const;
 /** M3: what a level's stars are for. */
-export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)" } as const;
+export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)", moves: "الحركات (أقل أحسن)|Moves (fewer is better)|מהלכים (פחות עדיף)" } as const;
 /** M4: how a condition compares, a variable's kinds, where a value is, what a condition tests, a thing's end. */
 export const OP_NAMES = { "=": "=|=|=", "!=": "≠|≠|≠", ">": ">|>|>", "<": "<|<|<", ">=": "≥|≥|≥", "<=": "≤|≤|≤" } as const;
 export const VAR_KIND_NAMES = { number: "رقم|A number|מספר", text: "كلام|Words|מילים", flag: "نعم أو لا|Yes or no|כן או לא" } as const;
@@ -125,7 +141,7 @@ export const SPOT_NAMES = {
   front: "قدّام الأول وباتجاهه|In front of the first, going its way|לפני הראשון, בכיוון שלו",
 } as const;
 export const BODY_NAMES = { none: "بلا جسم|No body|בלי גוף", static: "ثابت|Fixed|קבוע", dynamic: "بيوقع ويندفع|Falls and is pushed|נופל ונדחף", kinematic: "بيمشي بسرعته|Moves by its speed|זז במהירותו", rigid: "جسم حقيقي: بيوقع وبيدور وبينكوّم|Rigid: falls, tumbles and stacks|קשיח: נופל, מתגלגל ונערם" } as const;
-/** A rigid thing's shapes: its box, a circle, and convex shapes made of points in the box (-0.5…0.5). */
+/** A thing's shapes: its box, a circle, and shapes made of points in the box (-0.5…0.5; M2: its outline, any). */
 export const SHAPE_PICKS: Array<[string, string, Array<[number, number]> | null]> = [
   ["box", "مربّع|Box|ריבוע", null],
   ["circle", "دائرة|Circle|עיגול", null],
@@ -140,7 +156,7 @@ export function shapePick(thing: Obj): string {
   const pts = JSON.stringify(thing.points);
   return SHAPE_PICKS.find(([, , p]) => p && JSON.stringify(p) === pts)?.[0] ?? "poly";
 }
-export const CONTROL_NAMES = { none: "ما حدا بيحرّكه|Nobody moves it|אף אחד לא מזיז", leftRight: "يمين وشمال|Left and right|ימינה ושמאלה", fourWay: "أربع اتجاهات|Four ways|ארבעה כיוונים", platform: "ركض ونط|Run and jump|ריצה וקפיצה", pointer: "بيلحق المؤشر|Follows the pointer|עוקב אחרי הסמן", drag: "بينسحب|Dragged|נגרר", sling: "مقلاع: اسحبه لورا وفلّته|A sling: pull it back and let go|קלע: משכו אחורה ושחררו", car: "سيارة: لفوق بتمشي، ويمين وشمال بتلف|A car: up drives, left and right turn|מכונית: למעלה נוסעת, ימינה ושמאלה פונה", walk: "بيمشي بالأسهم وبينطّ بالمسافة (فيزياء 3D)|Walks on the arrows, jumps on Space (3D physics)|הולך בחצים, קופץ ברווח (פיזיקה תלת־ממדית)" } as const;
+export const CONTROL_NAMES = { none: "ما حدا بيحرّكه|Nobody moves it|אף אחד לא מזיז", leftRight: "يمين وشمال|Left and right|ימינה ושמאלה", fourWay: "أربع اتجاهات|Four ways|ארבעה כיוונים", platform: "ركض ونط|Run and jump|ריצה וקפיצה", pointer: "بيلحق المؤشر|Follows the pointer|עוקב אחרי הסמן", drag: "بينسحب|Dragged|נגרר", sling: "مقلاع: اسحبه لورا وفلّته|A sling: pull it back and let go|קלע: משכו אחורה ושחררו", car: "سيارة: لفوق بتمشي، ويمين وشمال بتلف|A car: up drives, left and right turn|מכונית: למעלה נוסעת, ימינה ושמאלה פונה", walk: "بيمشي بالأسهم وبينطّ بالمسافة (فيزياء 3D)|Walks on the arrows, jumps on Space (3D physics)|הולך בחצים, קופץ ברווח (פיזיקה תלת־ממדית)", grid: "خانة خانة (كبسة = خطوة)|Cell by cell (a press a step)|משבצת אחר משבצת (לחיצה = צעד)" } as const;
 /* G4a: the 3D view. */
 export const VIEW3D_NAMES = { "": "مسطّح (2D)|Flat (2D)|שטוח (2D)", ground: "عالأرض بالـ 3D (من فوق ولقدّام)|On the ground in 3D (seen from above and ahead)|על הקרקע בתלת־ממד", wall: "واقف بالـ 3D (من جنب، بعمق)|Standing in 3D (from the side, with depth)|עומד בתלת־ממד (מהצד, עם עומק)" } as const;
 export const CAMERA3D_NAMES = { follow: "بتلحق اللاعب|Follows the player|עוקבת אחרי השחקן", top: "من فوق|From the top|מלמעלה", angle: "من زاوية|At an angle|בזווית", fixed: "ثابتة عالعالم كله|Still, over the whole world|קבועה על כל העולם" } as const;
@@ -160,7 +176,13 @@ export const SOUND_NAMES = {
   coin: "عملة|Coin|מטבע", jump: "نطّة|Jump|קפיצה", laser: "ليزر|Laser|לייזר", boom: "بوم|Boom|בום", power: "قوّة|Power-up|כוח", blip: "بيب|Blip|ביפ",
 } as const;
 /** Each key a game can use (M1: Shift, the letters and the digits too). */
-export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
+export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "المسافة|Space|רווח", ArrowUp: "⬆|⬆|⬆", ArrowDown: "⬇|⬇|⬇", ArrowLeft: "⬅|⬅|⬅", ArrowRight: "➡|➡|➡", Click: "🖱️ كبسة الماوس أو الإصبع|🖱️ A click or a tap|🖱️ לחיצה או הקשה" } as Record<string, string>)[k] ?? `${k}|${k}|${k}`])) as Record<GameKey, string>;
+/** M5a: where a shot goes, and a wave's moments. */
+export const AIM_NAMES = { pointer: "صوب الماوس أو الإصبع|Toward the pointer|לכיוון הסמן", nearest: "عأقرب واحد من…|At the nearest of…|על הקרוב מבין…", facing: "لقدّام (وين ما هو متّجه)|Ahead (the way it faces)|קדימה (לכיוון שלו)", player: "صوب اللاعب|At the player|לעבר השחקן" } as const;
+/** M5b: a board's kinds, and what happens on it. */
+export const BOARD_MODE_NAMES = { match: "صفّ تلاتة (بدّل جيران)|Three in a line (swap neighbours)|שלושה בשורה (החלפת שכנים)", swap: "صورة مقطّعة: بدّل قطعتين|A cut picture: swap two pieces|תמונה חתוכה: החליפו שני חלקים", slide: "زحلقة عالخانة الفاضية|Slide into the empty cell|החלקה למשבצת הריקה" } as const;
+export const BOARD_EV_NAMES = { match: "انصفّ صفّ|a line is made|נוצרה שורה", solved: "انحلّت (كل قطعة بمكانها)|solved (each piece in place)|נפתר (כל חלק במקומו)", out: "خلصت الحركات|out of moves|נגמרו המהלכים" } as const;
+export const WAVE_EV_NAMES = { start: "بتبلّش|begins|מתחיל", clear: "بتخلص (ما ضل منها حدا)|is cleared (none of it left)|נגמר (לא נשאר ממנו)", done: "آخر موجة خلصت|the last wave is cleared|הגל האחרון נגמר" } as const;
 export const SIZES: Array<[number, number, string]> = [
   [960, 540, "عريض 16:9|Wide 16:9|רחב 16:9"], [800, 600, "4:3|4:3|4:3"], [640, 640, "مربّع|Square|ריבוע"], [540, 960, "طولي للموبايل|Tall, for phones|גבוה, לטלפון"],
 ];
@@ -242,6 +264,10 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
     case "var": return { on, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 10 };
     case "use": return { on, item: String(itemsOf(game)[0]?.name ?? "item") };
     case "hurt": case "down": return { on, who: thingsOf(game).find((t) => Number(t.hp) > 0) ? String(thingsOf(game).find((t) => Number(t.hp) > 0)!.id) : who };
+    case "wave": return { on, ev: "clear", at: 0 };
+    case "step": return { on, who: String(thingsOf(game).find((t) => t.control === "grid")?.id ?? who) };
+    case "placed": return { on, what: pushedWho(game), at: markWho(game) };
+    case "board": return { on, ev: boardOf(game) && boardOf(game)!.mode !== undefined && boardOf(game)!.mode !== "match" ? "solved" : "match", what: "", count: 3 };
     default: return { on: "start" };
   }
 }
@@ -268,11 +294,14 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
     case "damage": return { act, who: "other", amount: 1, knock: true };
     case "heal": return { act, who: "self", amount: 1 };
     case "wait": return { act, seconds: 1 };
+    case "shoot": return { act, what: String(templatesOf(game)[0]?.id ?? ""), aim: "pointer", speed: 600, count: 1, spread: 0 };
     default: return { act };
   }
 }
 /** Can this action be in the game: a copy needs a template to copy, the bag a kind of thing to hold. */
-export const actPossible = (act: string, game: Obj) => (act === "spawn" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : true);
+export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : act === "undo" ? thingsOf(game).some((t) => t.control === "grid") : act === "shuffle" ? Boolean(boardOf(game)) : true);
+/** M5b: can a rule be on this: a board's needs a board, a step a thing that goes cell by cell. */
+export const whenPossible = (on: string, game: Obj) => (on === "board" ? Boolean(boardOf(game)) : on === "step" ? thingsOf(game).some((t) => t.control === "grid") : true);
 
 /** A value in words: yes/no, words in quotes, a number. */
 const valueWord = (v: unknown) => (v === true ? say("نعم|yes|כן") : v === false ? say("لا|no|לא") : typeof v === "string" ? `«${v}»` : String(v ?? ""));
@@ -317,6 +346,19 @@ export function ruleText(rule: Obj): string {
       case "hurt": return say(`لما ${n(w.who)} ينصاب|When ${n(w.who)} is hurt|כש־${n(w.who)} נפגע`);
       case "down": return say(`لما تخلص صحّة ${n(w.who)}|When ${n(w.who)}'s health runs out|כשהבריאות של ${n(w.who)} נגמרת`);
       case "level": return Number(w.at) ? say(`لما تبلّش المرحلة ${n(w.at)}|When level ${n(w.at)} begins|כששלב ${n(w.at)} מתחיל`) : say("لما تبلّش أي مرحلة|When any level begins|כשכל שלב מתחיל");
+      case "wave": {
+        if (w.ev === "done") return say("لما تخلص آخر موجة|When the last wave is cleared|כשהגל האחרון נגמר");
+        const which = Number(w.at) ? say(`الموجة ${n(w.at)}|wave ${n(w.at)}|גל ${n(w.at)}`) : say("أي موجة|any wave|כל גל");
+        return w.ev === "start" ? say(`لما تبلّش ${which}|When ${which} begins|כש${which} מתחיל`) : say(`لما تخلص ${which}|When ${which} is cleared|כש${which} נגמר`);
+      }
+      case "step": return say(`لما ${n(w.who)} يمشي خطوة|When ${n(w.who)} takes a step|כש־${n(w.who)} עושה צעד`);
+      case "placed": return say(`لما كل ${n(w.what)} يكونوا على ${n(w.at)}|When every ${n(w.what)} is on ${n(w.at)}|כשכל ${n(w.what)} על ${n(w.at)}`);
+      case "board": {
+        if (w.ev === "solved") return say("لما تنحلّ اللوحة|When the board is solved|כשהלוח נפתר");
+        if (w.ev === "out") return say("لما تخلص الحركات|When the moves run out|כשנגמרים המהלכים");
+        const c = Number(w.count ?? 3), of = w.what ? ` (${n(w.what)})` : "";
+        return say(`لما ينصفّ ${c} أو أكتر${of}|When ${c} or more line up${of}|כש־${c} או יותר בשורה${of}`);
+      }
       default: return say(WHEN_NAMES.start);
     }
   })();
@@ -338,6 +380,11 @@ export function ruleText(rule: Obj): string {
       case "damage": return say(`ضرر ${n(a.amount)} عـ${a.who === "self" ? "الأول" : "التاني"}|${n(a.amount)} damage to ${a.who === "self" ? "the first" : "the second"}|נזק ${n(a.amount)} ל${a.who === "self" ? "ראשון" : "שני"}`);
       case "heal": return say(`+${n(a.amount)} صحّة|+${n(a.amount)} health|+${n(a.amount)} בריאות`);
       case "wait": return say(`استنّى ${n(a.seconds)} ث|wait ${n(a.seconds)} s|חכו ${n(a.seconds)} שנ׳`);
+      case "shoot": {
+        const many = Number(a.count) > 1 ? ` ×${n(a.count)}` : "";
+        const to = a.aim === "pointer" ? say("صوب الماوس|toward the pointer|לכיוון הסמן") : a.aim === "nearest" ? say(`عأقرب ${n(a.target)}|at the nearest ${n(a.target)}|על ${n(a.target)} הקרוב`) : a.aim === "player" ? say("صوب اللاعب|at the player|לעבר השחקן") : say("لقدّام|ahead|קדימה");
+        return say(`اطلق ${n(a.what)}${many} ${to}|shoot ${n(a.what)}${many} ${to}|ירו ${n(a.what)}${many} ${to}`);
+      }
       default: return say(ACT_NAMES[a.act as keyof typeof ACT_NAMES] ?? n(a.act));
     }
   };
@@ -654,4 +701,261 @@ export function newCond(test: keyof typeof COND_NAMES, game: Obj): Obj {
   const item = itemsOf(game)[0];
   if (item) return { test, of: "bag", name: String(item.name), op: ">=", value: 1 };
   return { test, of: "game", name: String(gameVarsOf(game)[0]?.name ?? "score"), op: ">=", value: 1 };
+}
+
+/* ------------------------------------------------------------------ M2: roles, things from a picture, tiles from a sheet */
+
+export const ROLES = ["player", "enemy", "coin", "ground", "hazard", "goal", "decor"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_NAMES: Record<Role, string> = {
+  player: "🙂 لاعب|🙂 Player|🙂 שחקן",
+  enemy: "👾 عدو|👾 Enemy|👾 אויב",
+  coin: "💰 عملة بتنلقط|💰 A coin to pick up|💰 מטבע לאיסוף",
+  ground: "⛰️ أرض بيوقف عليها|⛰️ Ground to stand on|⛰️ קרקע לעמוד עליה",
+  hazard: "⚠️ خطر بيجرح|⚠️ A hazard that hurts|⚠️ סכנה שפוגעת",
+  goal: "🏁 هدف (آخر المرحلة)|🏁 A goal (the level's end)|🏁 יעד (סוף השלב)",
+  decor: "🖼️ زينة (بس صورة)|🖼️ Decor (only a picture)|🖼️ קישוט (רק תמונה)",
+};
+/** What each role does, told under its button. */
+export const ROLE_LINES: Record<Role, string> = {
+  player: "بيتحرّك بالأسهم (وبينطّ لما في جاذبية).|Moves on the arrows (and jumps when there's gravity).|זז בחצים (וקופץ כשיש כוח משיכה).",
+  enemy: "بيمشي رايح جاي، وبيجرح اللاعب (ولما في جاذبية بيندعس من فوق).|Walks to and fro and hurts the player (with gravity, it's landed on from above).|הולך הלוך ושוב ופוגע בשחקן (עם כוח משיכה, דורכים עליו מלמעלה).",
+  coin: "اللاعب بيلقّطها: نقطة.|The player picks it up: a point.|השחקן אוסף: נקודה.",
+  ground: "صلبة: بيوقفوا عليها وبيطلعوا عالمطالع بشكلها الحقيقي.|Solid: stood on, its slopes walked up on its real shape.|מוצקה: עומדים עליה ועולים במדרונות בצורתה האמיתית.",
+  hazard: "بيجرح اللاعب لما يلمسه.|Hurts the player who touches it.|פוגע בשחקן שנוגע בו.",
+  goal: "اللاعب بيوصله: المرحلة الجاية، أو الفوز.|The player reaches it: the next level, or the win.|השחקן מגיע אליו: השלב הבא, או הניצחון.",
+  decor: "بس شكل: ما بيوقف حدا وما بيعمل إشي.|Only a look: stops nobody, does nothing.|רק מראה: לא עוצר אף אחד ולא עושה כלום.",
+};
+const ROLE_TAGS: Record<Role, string> = { player: "player", enemy: "enemy", coin: "coin", ground: "ground", hazard: "hazard", goal: "goal", decor: "decor" };
+const tagsOf = (t: Obj) => (Array.isArray(t.tags) ? (t.tags as unknown[]).filter((x): x is string => typeof x === "string") : []);
+/** The role a thing has (by its tag), "" if none. */
+export function roleOf(thing: Obj): Role | "" {
+  const tags = tagsOf(thing);
+  return ROLES.find((r) => tags.includes(ROLE_TAGS[r])) ?? "";
+}
+/** Is the game seen from the side (a world with gravity: platforms), else from above. */
+const fromSide = (game: Obj) => (Number(game.gravity) || 0) > 0;
+/** Has the game more than one level (its next one is a level, not the win). */
+const manyLevels = (game: Obj) => { const t = obj(game.tiles); return list(t.levels).length > 0 || (t.gen === "mix" && (Number(t.count) || 1) > 1); };
+/** The ready rules of a role (each added once: one with the same "when" is kept). */
+function roleRules(game: Obj, role: Role): Obj[] {
+  const side = fromSide(game);
+  const hit = (b: string) => ({ on: "hit", a: "#player", b });
+  switch (role) {
+    case "coin": return [{ when: hit("#coin"), do: [{ act: "burst", who: "other" }, { act: "destroy", who: "other" }, { act: "score", add: 1 }, { act: "sound", kind: "coin" }] }];
+    case "enemy": return [side
+      ? { when: hit("#enemy"), if: [{ test: "above" }], do: [{ act: "damage", who: "other", amount: 1 }, { act: "speed", who: "self", vx: 0, vy: -600 }, { act: "sound", kind: "pop" }], else: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] }
+      : { when: hit("#enemy"), do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "shake" }] }];
+    case "hazard": return [{ when: hit("#hazard"), do: [{ act: "damage", who: "self", amount: 1, knock: true }, { act: "sound", kind: "hit" }] }];
+    case "goal": return [{ when: hit("#goal"), do: manyLevels(game) ? [{ act: "next" }] : [{ act: "confetti" }, { act: "win" }] }];
+    case "player": return side && game.edges !== "walls" ? [{ when: { on: "out", who: "#player" }, do: [{ act: "lives", add: -1 }, { act: "home", who: "self" }, { act: "sound", kind: "hit" }] }] : [];
+    default: return [];
+  }
+}
+/** A role's settings for a thing (its body, how it moves, whether it stops others). */
+function roleSettings(game: Obj, role: Role, thing: Obj): Obj {
+  const side = fromSide(game);
+  const still = { control: "none", behave: "none", solid: false };
+  switch (role) {
+    case "player": return { body: "dynamic", control: side ? "platform" : "fourWay", behave: "none", speed: Number(thing.speed) || 260, ...(side ? { jump: Number(thing.jump) || 820 } : {}), keepIn: true, solid: false, template: false };
+    case "enemy": return { body: side ? "dynamic" : "kinematic", control: "none", behave: "patrol", speed: 90, solid: false };
+    case "coin": return { ...still, body: "none" };
+    case "ground": return { ...still, body: "static", solid: true };
+    case "hazard": return { ...still, body: "static" };
+    case "goal": return { ...still, body: "none" };
+    default: return { ...still, body: "none" };
+  }
+}
+/**
+ * The game with a thing given a role: its settings, its role's tag (in place of another role's), and the role's ready
+ * rules (those the game hasn't already). A new player takes the camera when the world is bigger than the view.
+ */
+export function withRole(game: Obj, id: string, role: Role): Obj {
+  const things = thingsOf(game);
+  const t = things.find((x) => x.id === id);
+  if (!t) return game;
+  const roleTags = new Set(Object.values(ROLE_TAGS));
+  const tags = [...tagsOf(t).filter((x) => !roleTags.has(x)), ROLE_TAGS[role]].slice(-GAME_LIMITS.tags);
+  let next: Obj = { ...game, things: things.map((x) => (x.id === id ? { ...x, ...roleSettings(game, role, x), tags } : x)) };
+  const have = new Set(rulesOf(next).map((r) => JSON.stringify(r.when)));
+  const add = roleRules(next, role).filter((r) => !have.has(JSON.stringify(r.when)));
+  if (add.length) next = { ...next, rules: [...rulesOf(next), ...add].slice(0, GAME_LIMITS.rules) };
+  if (role === "player") {
+    const [ww, wh] = worldSize(next);
+    const w = Number(next.w) || 960, h = Number(next.h) || 540;
+    if ((ww > w || wh > h) && !obj(next.camera).follow) next = { ...next, camera: { ...obj(next.camera), follow: "#player", lerp: 0.14 } };
+  }
+  return next;
+}
+
+/** A thing made from a piece of a picture: its own picture's address, its place in the world, its outline, its role. */
+export type PictureThing = { src: string; x: number; y: number; w: number; h: number; points: Array<[number, number]>; role: Role; outline: boolean };
+/**
+ * The game with things made from a picture's pieces (as many as it may still hold), each its own picture, place and
+ * outline (its real shape), then its role; and `back` (what was behind them, the picture with their places filled) as
+ * the first thing, drawn behind the others. The world as wide as `worldW` when it's given (the camera follows then).
+ */
+export function withPictureThings(game: Obj, made: PictureThing[], back: { src: string; x: number; y: number; w: number; h: number } | null, worldW = 0): { game: Obj; ids: string[] } {
+  let next: Obj = worldW ? { ...game, ww: Math.round(worldW) } : { ...game };
+  const room = GAME_LIMITS.things - thingsOf(next).length;
+  if (room <= 0) return { game, ids: [] };
+  const fit = (v: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v)));
+  const ids: string[] = [];
+  if (back && room > made.length) {
+    const id = freshId(next, "backdrop");
+    next = { ...next, things: [{ id, look: { kind: "image", src: back.src, color: "surface" }, x: fit(back.x, -2000, 4000), y: fit(back.y, -2000, 4000), w: fit(back.w, 4, 2000), h: fit(back.h, 4, 2000), body: "none", tags: ["decor"] }, ...thingsOf(next)] };
+  }
+  for (const m of made.slice(0, GAME_LIMITS.things - thingsOf(next).length)) {
+    const id = freshId(next, m.role === "decor" ? "piece" : m.role);
+    const shaped = m.outline && m.points.length >= 3;
+    const thing: Obj = { id, look: { kind: "image", src: m.src, color: "accent" }, x: fit(m.x, -2000, 4000), y: fit(m.y, -2000, 4000), w: fit(m.w, 4, 2000), h: fit(m.h, 4, 2000), body: "none", ...(shaped ? { shape: "poly", points: m.points } : {}) };
+    next = withRole({ ...next, things: [...thingsOf(next), thing] }, id, m.role);
+    ids.push(id);
+  }
+  return { game: next, ids };
+}
+
+/** How a cell of a sheet becomes a kind of tile: solid, a platform stood on from above, only a look, or the corner of a 3×3 set. */
+export const SHEET_USES = ["solid", "oneWay", "decor", "auto"] as const;
+export type SheetUse = (typeof SHEET_USES)[number];
+export const SHEET_USE_NAMES: Record<SheetUse, string> = {
+  solid: "صلبة|Solid|מוצק",
+  oneWay: "منصّة من فوق|A platform from above|פלטפורמה מלמעלה",
+  decor: "زينة (بتنعدّى)|Decor (passed through)|קישוט (עוברים דרכו)",
+  auto: "3×3 حوافها بتركب لحالها|3×3 whose edges join by themselves|3×3 שהקצוות שלו מתחברים מעצמם",
+};
+type Crop = [number, number, number, number];
+/** A cell picked from a sheet: its part of the sheet (or a 3×3 set's nine parts, the top one shown as its look), and its use. */
+export type SheetPick = { crop: Crop; auto: Crop[] | null; use: SheetUse };
+/** The game with kinds of tile cut from a sheet (a tile map made first if it has none), each on its own free mark. */
+export function withSheetKinds(game: Obj, src: string, picks: SheetPick[]): { game: Obj; chars: string[] } {
+  let next = Object.keys(obj(game.tiles)).length ? game : withTiles(game);
+  const chars: string[] = [];
+  for (const p of picks) {
+    const tiles = obj(next.tiles), kinds = obj(tiles.kinds);
+    if (Object.keys(kinds).length >= GAME_LIMITS.tileKinds) break;
+    const ch = nextTileChar(next);
+    if (!ch) break;
+    const look = { kind: "image", src, color: "text", crop: p.auto ? p.auto[1] : p.crop };
+    const kind: Obj = { look, ...(p.use === "solid" || p.use === "auto" ? { solid: true } : p.use === "oneWay" ? { oneWay: true } : {}), ...(p.auto ? { auto: p.auto } : {}) };
+    next = { ...next, tiles: { ...tiles, kinds: { ...kinds, [ch]: kind } } };
+    chars.push(ch);
+  }
+  return { game: next, chars };
+}
+
+/* ------------------------------------------------------------------ M5a: waves, turrets, ready rules for shooting and building */
+
+/** The game's waves (each its parts and delay). */
+export const wavesOf = (game: Obj) => list(obj(game.waves).list);
+/** The game with its waves' list (none left: no waves). */
+export function withWaveList(game: Obj, next: Obj[]): Obj {
+  if (!next.length) { const g = { ...game }; delete g.waves; return g; }
+  return { ...game, waves: { ...obj(game.waves), list: next.slice(0, GAME_LIMITS.waves) } };
+}
+/** A new wave: a copy of the last (one more of each) or the first template, five, one a second, where it stands. */
+export function newWave(game: Obj): Obj | null {
+  const last = wavesOf(game).at(-1);
+  if (last) return { ...last, parts: list(last.parts).map((p) => ({ ...p, count: Math.min(50, Number(p.count ?? 5) + 2) })) };
+  const tpl = templatesOf(game)[0];
+  return tpl ? { delay: 2, parts: [{ what: String(tpl.id), count: 5, every: 1, at: "own" }] } : null;
+}
+/** A turret's first values: the first template it isn't, at the first tag of the others (not its own; the player's last). */
+export function newTurret(game: Obj, id: string): Obj | null {
+  const tpl = templatesOf(game).find((t) => t.id !== id);
+  if (!tpl) return null;
+  const own = new Set(list(thingsOf(game).find((t) => t.id === id)?.tags).map(String));
+  const tags = [...new Set(thingsOf(game).filter((t) => t.id !== id).flatMap((t) => list(t.tags).map(String)))].filter((t) => !own.has(t));
+  const tag = tags.find((t) => t !== "player") ?? tags[0];
+  return { what: String(tpl.id), at: tag ? `#${tag}` : whoOptions(game).find(([k]) => k !== id)?.[0] ?? "", every: 0.8, speed: 500, range: 240, lead: true };
+}
+/**
+ * The game with a thing that shoots where the pointer is while it's held: a small shot template (when it has none of
+ * that name), the thing's action on "Click" done again while held, and its rule.
+ */
+export function withPointerShooting(game: Obj, id: string): Obj {
+  let next = game;
+  if (!thingsOf(next).some((t) => t.id === "shot")) {
+    if (thingsOf(next).length >= GAME_LIMITS.things) return game;
+    next = { ...next, things: [...thingsOf(next), { id: "shot", look: { kind: "circle", color: "accent" }, x: 0, y: 0, w: 12, h: 12, body: "kinematic", life: 1.2, template: true, tags: ["shot"] }] };
+  }
+  const thing = thingsOf(next).find((t) => t.id === id);
+  if (!thing) return game;
+  const actions = list(thing.actions);
+  const name = "fire";
+  if (!actions.some((a) => a.name === name)) {
+    if (actions.length >= GAME_LIMITS.actions) return game;
+    next = { ...next, things: thingsOf(next).map((t) => (t.id === id ? { ...t, actions: [...actions, { name, key: "Click", hold: true, cooldown: 0.18, pose: 0 }] } : t)) };
+  }
+  const rule = { when: { on: "action", who: id, name }, do: [{ act: "shoot", what: "shot", aim: "pointer", speed: 700 }] };
+  if (!rulesOf(next).some((r) => JSON.stringify(r.when) === JSON.stringify(rule.when)) && rulesOf(next).length < GAME_LIMITS.rules) next = { ...next, rules: [...rulesOf(next), rule] };
+  return next;
+}
+/**
+ * The game with towers built for gold: a tap on a thing tagged `spot`, with `cost` gold or more, takes the gold, puts
+ * a copy of `tower` there and takes the spot away (else a blip). The game's "gold" (shown, 💰) is made when missing.
+ */
+export function withBuildRule(game: Obj, tower: string, cost = 50, spot = "#spot"): Obj {
+  let next = game;
+  if (!gameVarsOf(next).some((v) => v.name === "gold")) next = { ...next, vars: [...gameVarsOf(next), { name: "gold", kind: "number", start: 100, show: true, icon: "💰" }].slice(0, GAME_LIMITS.vars) };
+  const rule = {
+    when: { on: "tap", who: spot }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: cost }],
+    do: [{ act: "add", of: "game", name: "gold", by: -cost }, { act: "spawn", what: tower, at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }],
+    else: [{ act: "sound", kind: "blip" }],
+  };
+  return rulesOf(next).length < GAME_LIMITS.rules ? { ...next, rules: [...rulesOf(next), rule] } : next;
+}
+
+/* ------------------------------------------------------------------ M5b: cell by cell, pushed things, a board */
+
+/** What a "placed" rule is about first: the first thing that's pushed (its first tag, else its name). */
+export function pushedWho(game: Obj): string {
+  const t = thingsOf(game).find((x) => x.push === true);
+  const tag = list(t?.tags).map(String)[0];
+  return t ? (tag ? `#${tag}` : String(t.id)) : whoOptions(game)[0]?.[0] ?? "";
+}
+/** Where they go first: the tag of a kind of tile that isn't solid (a mark), else a thing's "mark" or "goal", else a
+ *  tag that isn't the pushed things' nor the player's, else the second name there is. */
+export function markWho(game: Obj): string {
+  for (const k of Object.values(obj(obj(game.tiles).kinds)).map(obj)) if (!k.solid && !k.thing && list(k.tags).length) return `#${String(list(k.tags)[0])}`;
+  const tags = [...new Set(thingsOf(game).flatMap((t) => list(t.tags).map(String)))];
+  const pushed = new Set(thingsOf(game).filter((t) => t.push === true).flatMap((t) => list(t.tags).map(String)));
+  const tag = tags.find((t) => t === "mark" || t === "goal") ?? tags.find((t) => !pushed.has(t) && t !== "player");
+  return tag ? `#${tag}` : whoOptions(game)[1]?.[0] ?? whoOptions(game)[0]?.[0] ?? "";
+}
+/** The game's board (null: none). */
+export const boardOf = (game: Obj): Obj | null => (game.board && typeof game.board === "object" && !Array.isArray(game.board) ? (game.board as Obj) : null);
+/** The board's settings changed (null: no board, and the rules on it gone too: the server refuses them without one). */
+export function withBoardSet(game: Obj, c: Obj | null): Obj {
+  if (!c) {
+    const g: Obj = { ...game, rules: rulesOf(game).filter((r) => obj(r.when).on !== "board") };
+    delete g.board;
+    return g;
+  }
+  return { ...game, board: { ...(boardOf(game) ?? {}), ...c } };
+}
+/** Five gems for a board that matches: their names and looks. */
+const GEMS: Array<[string, string]> = [["gem-red", "🔴"], ["gem-yellow", "🟡"], ["gem-green", "🟢"], ["gem-blue", "🔵"], ["gem-purple", "🟣"]];
+/**
+ * The game with a board of its kind: one that matches with the game's gems (five made when it has fewer than two),
+ * seven by seven, twenty moves; a picture's or the numbers' three by three.
+ */
+export function withNewBoard(game: Obj, mode: keyof typeof BOARD_MODE_NAMES): Obj {
+  if (mode !== "match") return { ...game, board: { mode, cols: 3, rows: 3, cell: 120 } };
+  let next = game;
+  let gems = templatesOf(next).filter((t) => list(t.tags).map(String).includes("gem")).map((t) => String(t.id));
+  if (gems.length < 2) {
+    const room = GAME_LIMITS.things - thingsOf(next).length;
+    const made = GEMS.filter(([id]) => !thingsOf(next).some((t) => t.id === id)).slice(0, Math.max(0, room));
+    next = { ...next, things: [...thingsOf(next), ...made.map(([id, e]) => ({ id, look: { kind: "emoji", emoji: e, color: "accent" }, x: 0, y: 0, w: 52, h: 52, body: "static", template: true, tags: ["gem"] }))] };
+    gems = templatesOf(next).filter((t) => list(t.tags).map(String).includes("gem")).map((t) => String(t.id));
+  }
+  return { ...next, board: { mode, cols: 7, rows: 7, cell: 60, pieces: gems.slice(0, GAME_LIMITS.pieces), moves: 20, points: 10 } };
+}
+/** The game with a box that the thing going cell by cell pushes (in the world, near its middle). */
+export function withPushBox(game: Obj): { game: Obj; id: string } | null {
+  const made = withNewThing(game, { kind: "emoji", emoji: "📦", color: "accent" }, "box");
+  if (!made) return null;
+  const z = Number(obj(game.tiles).size) || 48;
+  return { game: { ...made.game, things: thingsOf(made.game).map((t) => (t.id === made.id ? { ...t, w: z - 6, h: z - 6, body: "static", push: true, tags: ["box"] } : t)) }, id: made.id };
 }
