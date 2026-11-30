@@ -36,7 +36,7 @@ export function lookCanvas(look: GameLook, w: number, h: number, fill: string, f
     x.fillText(text, c.width / 2, c.height / 2 + size * 0.04);
   } else if (look.kind === "image" && look.src) {
     // A frame's picture sits inside its box (nothing round it); any other covers it (a box in its colour till then).
-    const inside = look.fit === "contain";
+    const inside = look.fit === "contain", fill = look.fit === "fill";
     if (!inside) box();
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -49,7 +49,8 @@ export function lookCanvas(look: GameLook, w: number, h: number, fill: string, f
       x.clearRect(0, 0, c.width, c.height);
       // A small tile made bigger keeps its pixels sharp (pixel art), not blurred.
       x.imageSmoothingEnabled = !(look.crop && r >= 2);
-      try { x.drawImage(img, sx, sy, sw, sh, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { if (!inside) box(); }
+      // M5b: "fill": stretched over the whole box (a picture's piece, meeting its neighbours).
+      try { if (fill) x.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height); else x.drawImage(img, sx, sy, sw, sh, (c.width - iw) / 2, (c.height - ih) / 2, iw, ih); onPicture(c); } catch { if (!inside) box(); }
     };
     img.src = look.src;
   } else if (look.poly && look.poly.length >= 3) {

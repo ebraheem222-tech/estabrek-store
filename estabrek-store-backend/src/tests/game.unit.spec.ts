@@ -236,6 +236,36 @@ describe("a game on the page", () => {
     expect(bad({ things: [thing("hero", { actions: [{ name: "fire", key: "Mouse" }] }), ...base.things.slice(1)] }).length).toBeGreaterThan(0);
   });
 
+  test("M5b: a thing that goes cell by cell, pushed things, a board of pieces and their rules", () => {
+    const grid = {
+      tiles: { size: 60, cols: 4, rows: 2, map: ["#o..", "#..."], kinds: { "#": { look: { kind: "box" }, solid: true }, o: { look: { kind: "emoji", emoji: "⭕" }, tags: ["mark"] } } },
+      things: [thing("bear", { control: "grid", tags: ["player"] }), thing("box", { template: true, push: true, tags: ["box"] })],
+      rules: [
+        { when: { on: "placed", what: "#box", at: "#mark" }, do: [{ act: "next" }] },
+        { when: { on: "step", who: "bear" }, do: [{ act: "sound", kind: "blip" }] },
+        { when: { on: "key", key: "Z" }, do: [{ act: "undo" }] },
+      ],
+      levels: [{ stars: { by: "moves", two: 20, three: 12 } }],
+    };
+    expect(issues(grid)).toEqual([]);
+    const match = { things: [thing("ruby", { template: true, tags: ["gem"] }), thing("jade", { template: true })], board: { mode: "match", cols: 8, rows: 7, cell: 64, pieces: ["ruby", "jade"], moves: 20, points: 10 }, rules: [{ when: { on: "board", ev: "match", what: "#gem", count: 4 }, do: [{ act: "shuffle" }] }] };
+    // A board alone is something to play (its pieces are the game's own).
+    expect(issues(match)).toEqual([]);
+    expect(issues({ things: [], board: { mode: "slide", cols: 3, rows: 3, picture: "https://pics.test/p.png" }, rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] }] })).toEqual([]);
+    const bad = (game: Record<string, unknown>) => issues(game).join(" | ");
+    expect(bad({ ...grid, rules: [{ when: { on: "placed", what: "#box", at: "#goal" }, do: [{ act: "win" }] }] })).toMatch(/No thing or tag “#goal”/);
+    expect(bad({ ...grid, rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] }] })).toMatch(/no board/);
+    expect(bad({ ...match, board: { ...match.board, pieces: ["ruby", "ghost"] } })).toMatch(/“ghost” isn't a template/);
+    expect(bad({ ...match, board: { ...match.board, pieces: ["ruby"] } })).toMatch(/two kinds of piece/);
+    expect(bad({ ...match, board: { ...match.board, pieces: ["ruby", "ruby"] } })).toMatch(/Each kind of piece once/);
+    expect(bad({ ...match, board: { ...match.board, rows: 2 } })).toMatch(/three cells or more/);
+    expect(bad({ ...match, rules: [{ when: { on: "board", ev: "match", what: "#ghost" }, do: [{ act: "win" }] }] })).toMatch(/No thing or tag “#ghost”/);
+    expect(bad({ ...match, board: { ...match.board, cols: 11 } }).length).toBeGreaterThan(0);
+    expect(bad({ ...match, board: { ...match.board, mode: "jigsaw" } }).length).toBeGreaterThan(0);
+    expect(bad({ ...grid, things: [thing("bear", { control: "hop" })] }).length).toBeGreaterThan(0);
+    expect(bad({ ...grid, levels: [{ stars: { by: "luck" } }] }).length).toBeGreaterThan(0);
+  });
+
   test("M2: outlines of up to 32 points, a part of a picture, 24 kinds of tile and an autotile kind's nine parts", () => {
     const ring = Array.from({ length: 32 }, (_, i) => [Math.round(Math.cos(i / 5.1) * 450) / 1000, Math.round(Math.sin(i / 5.1) * 450) / 1000]);
     const nine = Array.from({ length: 9 }, (_, i) => [(i % 3) / 3, Math.floor(i / 3) / 3, 1 / 3, 1 / 3]);

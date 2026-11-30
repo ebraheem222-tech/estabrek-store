@@ -58,7 +58,7 @@ import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -241,7 +241,7 @@ export type GameViewProps = {
 };
 
 type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number } & ReturnType<typeof hudOf>;
-const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null } as ReturnType<typeof hudOf>;
+const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null, moves: null } as ReturnType<typeof hudOf>;
 /** An icon in the bar: an emoji, or a picture's address. */
 const Icon = ({ pic }: { pic: string }) => (/^(https:\/\/|\/)/.test(pic) ? <img src={pic} alt="" width={18} height={18} className="pt-gs-icon" draggable={false} /> : <>{pic}</>);
 
@@ -287,7 +287,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
   const view3d = useRef<Scene3D | null>(null);
   // A stick for a thing that goes four ways (unless the rules want the arrows' presses), a button for each action.
   const arrowKeys = (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const).some((k) => motorKeys.has(k));
-  const stick = (controls.has("fourWay") || controls.has("walk") || controls.has("car")) && !arrowKeys;
+  // M5b: one that goes cell by cell too (a push of the stick a step, held: on and on).
+  const stick = (controls.has("fourWay") || controls.has("walk") || controls.has("car") || controls.has("grid")) && !arrowKeys;
   const acts = useMemo(() => actionButtons(spec), [spec]);
   const needsJump = (controls.has("platform") || motorKeys.has("Space")) && !acts.some((a) => a.key === "Space");
   const keys = useMemo(() => keysOf(spec), [spec]);
@@ -842,6 +843,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
       {...(spec.view3d.mode ? { "data-pt-game-3d": spec.view3d.mode } : {})}
       {...(hud.time !== null ? { "data-pt-game-time": hud.time } : {})}
       {...(levels > 1 ? { "data-pt-game-level": hud.level } : {})}
+      {...(hud.moves ? { "data-pt-game-moves": hud.moves[0] } : {})}
     >
       <canvas
         ref={canvas}
@@ -865,6 +867,8 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
             </span>
           ) : null}
           {hud.wave ? <span data-pt-game-hud="wave" data-pt-game-wave={hud.wave[0]}>{words.wave} <b>{hud.wave[1] ? `${hud.wave[0]}/${hud.wave[1]}` : hud.wave[0]}</b></span> : null}
+          {/* M5b: the moves made, or those left when there's an end to them. */}
+          {hud.moves ? <span data-pt-game-hud="moves">{words.moves}: <b>{hud.moves[1] ? Math.max(0, hud.moves[1] - hud.moves[0]) : hud.moves[0]}</b></span> : null}
           {hud.vars.map((v) => <span key={v.name} data-pt-game-var={v.name}>{v.icon ? <Icon pic={v.icon} /> : `${v.name}:`} <b>{v.text}</b></span>)}
           {hud.bag.length ? (
             <span className="pt-gs-bag" data-pt-game-hud="bag" aria-label={words.bag}>

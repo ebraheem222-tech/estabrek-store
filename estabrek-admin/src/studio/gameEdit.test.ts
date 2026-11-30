@@ -6,6 +6,8 @@ import { condText, gameVarsOf, itemsOf, newCond, newVar, valueNames, varKind, wi
 import { levelInfos, withCheckpointRule, withLevelInfo, withLevelRule } from "./gameEdit";
 import { ROLES, ROLE_NAMES, roleOf, withPictureThings, withRole, withSheetKinds } from "./gameEdit";
 import { AIM_NAMES, WAVE_EV_NAMES, newTurret, newWave, wavesOf, withBuildRule, withPointerShooting, withWaveList } from "./gameEdit";
+import { BOARD_EV_NAMES, BOARD_MODE_NAMES, CONTROL_NAMES, STAR_NAMES, boardOf, markWho, pushedWho, whenPossible, withBoardSet, withNewBoard, withPushBox } from "./gameEdit";
+import { templatesOf } from "./gameEdit";
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -496,5 +498,64 @@ describe("editing a game", () => {
     expect(build.vars).toEqual([{ name: "gold", kind: "number", start: 100, show: true, icon: "💰" }]);
     expect(rulesOf(build)[0]).toMatchObject({ when: { on: "tap", who: "#spot" }, if: [{ test: "is", of: "game", name: "gold", op: ">=", value: 40 }], else: [{ act: "sound", kind: "blip" }] });
     expect(rulesOf(build)[0].do).toEqual([{ act: "add", of: "game", name: "gold", by: -40 }, { act: "spawn", what: "tower", at: "self" }, { act: "destroy", who: "self" }, { act: "sound", kind: "power" }]);
+  });
+
+  test("M5b: cell by cell and a board in the rules: first values, whether they can be, their sentences; the stars for moves", () => {
+    const g = {
+      tiles: { size: 60, cols: 4, rows: 2, map: ["#o..", "...."], kinds: { "#": { look: { kind: "box" }, solid: true }, o: { look: { kind: "box" }, tags: ["mark"] } } },
+      things: [{ id: "bear", look: { kind: "box" }, x: 90, y: 90, w: 50, h: 50, control: "grid", tags: ["player"] }, { id: "crate", look: { kind: "box" }, x: 150, y: 90, w: 50, h: 50, push: true, tags: ["box"] }],
+    } as Obj;
+    expect(say(CONTROL_NAMES.grid)).toBe(say("خانة خانة (كبسة = خطوة)|Cell by cell (a press a step)|משבצת אחר משבצת (לחיצה = צעד)"));
+    expect(say(STAR_NAMES.moves).length).toBeGreaterThan(2);
+    for (const names of [BOARD_MODE_NAMES, BOARD_EV_NAMES]) for (const v of Object.values(names)) expect(say(v).length).toBeGreaterThan(2);
+    expect(pushedWho(g)).toBe("#box");
+    expect(markWho(g)).toBe("#mark");
+    expect(newWhen("step", g)).toEqual({ on: "step", who: "bear" });
+    expect(newWhen("placed", g)).toEqual({ on: "placed", what: "#box", at: "#mark" });
+    // A board's rules and the mix need a board; a step back, a thing going cell by cell.
+    expect(whenPossible("board", g)).toBe(false);
+    expect(whenPossible("step", g)).toBe(true);
+    expect(actPossible("undo", g)).toBe(true);
+    expect(actPossible("shuffle", g)).toBe(false);
+    expect(actPossible("undo", { things: [thingsOf(g)[1]] } as Obj)).toBe(false);
+    const placed = ruleText({ when: { on: "placed", what: "#box", at: "#mark" }, do: [{ act: "undo" }] });
+    expect(placed).toMatch(/#box.*#mark/);
+    expect(placed).toContain(say(ACT_NAMES.undo));
+    const four = ruleText({ when: { on: "board", ev: "match", what: "#gem", count: 4 }, do: [{ act: "shuffle" }] });
+    expect(four).toMatch(/4.*\(#gem\)/);
+    expect(four).toContain(say(ACT_NAMES.shuffle));
+    expect(ruleText({ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] })).toContain(say("لما تنحلّ اللوحة|When the board is solved|כשהלוח נפתר"));
+    expect(ruleText({ when: { on: "board", ev: "out" }, do: [{ act: "lose" }] })).toContain(say("لما تخلص الحركات|When the moves run out|כשנגמרים המהלכים"));
+    // The shop reads them.
+    const ruled = { ...g, rules: [{ when: newWhen("placed", g), do: [{ act: "next" }] }, { when: newWhen("step", g), do: [{ act: "undo" }] }], levels: [{ stars: { by: "moves", two: 9, three: 7 } }] };
+    expect(read(ruled).rules.map((r) => r.when.on)).toEqual(["placed", "step"]);
+    expect(read(ruled).levels[0].stars.by).toBe("moves");
+  });
+
+  test("M5b: a board made of each kind (five gems for one that matches), its settings, taken away with its rules; a box that's pushed", () => {
+    const g = { w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9 }] } as Obj;
+    const match = withNewBoard(g, "match");
+    expect(templatesOf(match).map((t) => t.id)).toEqual(["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"]);
+    expect(boardOf(match)).toEqual({ mode: "match", cols: 7, rows: 7, cell: 60, pieces: ["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"], moves: 20, points: 10 });
+    // Made again: the gems it has are kept, not made twice.
+    expect(templatesOf(withNewBoard(match, "match"))).toHaveLength(5);
+    expect(read(match).board).toMatchObject({ mode: "match", pieces: ["gem-red", "gem-yellow", "gem-green", "gem-blue", "gem-purple"], moves: 20 });
+    expect(newWhen("board", match)).toEqual({ on: "board", ev: "match", what: "", count: 3 });
+    expect(whenPossible("board", match)).toBe(true);
+    expect(actPossible("shuffle", match)).toBe(true);
+    const slide = withNewBoard(g, "slide");
+    expect(boardOf(slide)).toEqual({ mode: "slide", cols: 3, rows: 3, cell: 120 });
+    expect(newWhen("board", slide)).toMatchObject({ ev: "solved" });
+    expect(read(slide).board).toMatchObject({ mode: "slide", cols: 3, rows: 3, picture: "" });
+    // Changed, then taken away: the rules on it go too (the server refuses them without one).
+    const ruled = { ...withBoardSet(slide, { picture: "https://pics.test/p.png", moves: 40 }), rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "win" }] }, { when: { on: "start" }, do: [{ act: "confetti" }] }] };
+    expect(boardOf(ruled)).toMatchObject({ mode: "slide", picture: "https://pics.test/p.png", moves: 40 });
+    const gone = withBoardSet(ruled, null);
+    expect(gone.board).toBeUndefined();
+    expect(rulesOf(gone).map((r) => obj(r.when).on)).toEqual(["start"]);
+    // A box that's pushed: in the world, a cell's size, its tag.
+    const boxed = withPushBox({ ...g, tiles: { size: 60, cols: 2, rows: 2, map: ["..", ".."], kinds: {} } })!;
+    expect(thingsOf(boxed.game).find((t) => t.id === boxed.id)).toMatchObject({ push: true, w: 54, h: 54, body: "static", tags: ["box"] });
+    expect(read(boxed.game).things.find((t) => t.id === boxed.id)!.push).toBe(true);
   });
 });

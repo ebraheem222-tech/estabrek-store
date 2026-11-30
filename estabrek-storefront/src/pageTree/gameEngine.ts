@@ -48,14 +48,21 @@
  *  - M5a: shots (toward the pointer, the nearest target, the way it faces, the player; fanned), things that shoot by
  *    themselves at the nearest in range (leading it), waves of things one after another, an action done again while
  *    its key is held (the pointer pressed on the stage is the key "Click").
+ *  - M5b: a thing that goes cell by cell (a press a step, eased; one pressed during a step kept for after it; held: on
+ *    and on; a tap: a step toward it), pushing a thing that's pushed a cell along (if the cell past it is free), its
+ *    steps taken back; every one of a kind on its marks; a board (gameGrid.ts): a piece pulled onto its neighbour (or
+ *    two tapped) swaps them, back again unless a line is made; lines go, those above fall, new ones come in from
+ *    above, again while lines are made (each round worth more); no move left: mixed again; a picture's pieces swapped
+ *    or slid into the empty cell till every one is in place; the board's moves, and out of them.
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
-import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, type GameAct, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
+import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, plainThing, type GameAct, type GameBoard, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
 import { findPath, mazeOf, onTrack, rayBox, rayCells, trackOf, type Track } from "./gameWorld";
 import { noteFreq } from "./gameSound";
 import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d, physStep3d, physWorld3d, type Phys3, type Rapier3 } from "./gamePhysics3d";
 import { heightOf3d, shapeOf3d } from "./gameSpec";
 import { hasOutline, placed, pushOut, shapesMeet } from "./gameShape";
+import { besideOf, cellsOf, deal, fallOf, moveOf, runsOf, slideMix, solvedOf, swapMix } from "./gameGrid";
 import { aimPath, isRigid, needsPhysics, physAdd, physCut, physExplode, physFree, physHome, physPush, physSpeed, physStep, physWorld, type Broken, type Phys, type Rapier } from "./gamePhysics";
 
 export const STEP = 1 / 60;
@@ -122,6 +129,15 @@ export type Body = {
   wave: number;
   fireAt: number;
   vars: Record<string, GameValue>;
+  /** M5b: its cell (a thing on the grid: one that goes cell by cell, or one pushed), its glide from where to where,
+   *  since when and for how long (0: still), when its last step ended, a step pressed for after this one, what it
+   *  pushed on this step, and whether it's on a step. */
+  gx: number; gy: number;
+  mx0: number; my0: number; mx1: number; my1: number; mAt: number; mFor: number;
+  stillAt: number;
+  qx: number; qy: number;
+  pushed: number;
+  stepping: boolean;
 };
 export type GameInput = {
   left: boolean; right: boolean; up: boolean; down: boolean;
@@ -234,6 +250,27 @@ export type GameState = {
   waveNext: number;
   wavesDone: boolean;
   waveSerial: number;
+  /** M5b: steps taken on this level (things that go cell by cell), where things on the grid were before each (to take
+   *  it back), and the board as it is (null: none). */
+  moves: number;
+  undo: Array<{ moves: number; at: Array<[number, number, number]> }>;
+  board: BoardState | null;
+};
+/**
+ * M5b: the board as it is: each cell's piece (a body's number, 0: empty), each picture piece's own cell (by body), the
+ * cell picked (a tap, the keyboard's), one held (the keyboard's, to swap), the cell the pointer went down on (-1: none,
+ * -2: used, till it's let go), what's under way and the two cells swapped, the round of lines (each worth more), the
+ * moves made, and whether it's over (solved, or out of moves).
+ */
+export type BoardState = {
+  cells: number[];
+  home: Record<number, number>;
+  pick: number; hold: number; press: number;
+  doing: "" | "swap" | "back" | "fall" | "slide" | "mix";
+  a: number; b: number;
+  combo: number;
+  moves: number;
+  over: boolean;
 };
 
 /** Mulberry32: small, quick, and the same everywhere. */
@@ -251,6 +288,7 @@ function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, v
     mind: "patrol", seen: -9, lx: x, ly: y, route: [], thinkAt: 0, along: 0, ox: x, oy: y, ride: 0, shotAt: -9, flying: false, slow: 0, flash: -9, z: 0, vz: 0, q: null,
     pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
     hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, slope: 0, wave: 0, fireAt: born + 0.2, vars: varStarts(thing.vars),
+    gx: -1, gy: -1, mx0: x, my0: y, mx1: x, my1: y, mAt: 0, mFor: 0, stillAt: -9, qx: 0, qy: 0, pushed: 0, stepping: false,
   };
 }
 /** Variables as they begin. */
@@ -259,6 +297,7 @@ function make(s: GameState, thing: GameThing, x: number, y: number, vx: number, 
   if (s.bodies.filter((b) => !b.dead).length >= GAME_LIMITS.alive) return null;
   const b = bodyOf(s.next++, thing, x, y, vx, vy, s.t);
   s.bodies.push(b);
+  if (gridded(b)) snapGrid(s, b);
   if (s.phys) physAdd(s.phys, b);
   if (s.phys3) physAdd3d(s.phys3, b);
   return b;
@@ -350,6 +389,11 @@ function setLevel(s: GameState, i: number) {
       if (b) { b.x = x; b.y = y; b.ox = x; b.oy = y; b.lx = x; b.ly = y; }
     }));
   }
+  // M5b: the things on the grid in the middle of their cells; the level's steps; the board dealt.
+  for (const b of s.bodies) if (gridded(b)) snapGrid(s, b);
+  s.moves = 0;
+  s.undo = [];
+  makeBoard(s);
   if (s.rapier3) s.phys3 = physWorld3d(s.rapier3, s);
   else if (s.rapier && needsPhysics(spec)) s.phys = physWorld(s.rapier, s);
   camera(s, 1);
@@ -488,6 +532,7 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
     rapier3: use3 ? rapier3 : null, phys3: null,
     vars: varStarts(spec.vars), bag: {}, later: [], varOn: spec.rules.map(() => false),
     pointer: null, wave: -1, waveRound: 0, waveAt: 0, waveMade: [], waveOn: false, waveNext: Infinity, wavesDone: false, waveSerial: 0,
+    moves: 0, undo: [], board: null,
   };
   setLevel(s, 0);
   // A "var" rule fires when its condition comes to hold, not for how things begin.
@@ -512,6 +557,11 @@ export function startGame(s: GameState, level = 0) {
 /** M3: a level's stars, one for finishing it, a second and a third for its points (or for being quick). */
 export function starsOf(s: GameState): number {
   const st = levelOf(s.spec, s.level).stars;
+  if (st.by === "moves") {
+    // M5b: the fewer moves the better (the board's, else the steps taken).
+    const used = s.board ? s.board.moves : s.moves;
+    return 1 + (!st.two || used <= st.two ? 1 : 0) + (!st.three || used <= st.three ? 1 : 0);
+  }
   if (st.by === "time") {
     const took = s.t - s.levelT;
     return 1 + (!st.two || took <= st.two ? 1 : 0) + (!st.three || took <= st.three ? 1 : 0);
@@ -692,7 +742,7 @@ function useItem(s: GameState, name: string) {
 }
 /** What the stage shows over the game (M4): the game's variables shown (icon and value), what's in the bag, the
  *  player's health. */
-export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null; wave: [number, number] | null } {
+export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null; wave: [number, number] | null; moves: [number, number] | null } {
   const vars = s.spec.vars.filter((v) => v.show).map((v) => {
     const x = s.vars[v.name];
     const text = typeof x === "boolean" ? (x ? "✓" : "✗") : typeof x === "number" ? `${Math.round(x * 100) / 100}${v.max ? `/${v.max}` : ""}` : String(x ?? "");
@@ -700,7 +750,12 @@ export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string;
   });
   const bag = s.spec.items.filter((it) => (s.bag[it.name] ?? 0) > 0).map((it) => ({ name: it.name, icon: it.icon, n: s.bag[it.name], use: usable(s.spec, it.name) }));
   const p = player(s);
-  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null, wave: waveOf(s) };
+  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null, wave: waveOf(s), moves: movesOf(s) };
+}
+/** M5b: the moves made and how many there may be (0: no end), for the bar: the board's, else the steps taken. */
+export function movesOf(s: GameState): [number, number] | null {
+  if (s.board && s.spec.board) return [s.board.moves, s.spec.board.moves];
+  return s.spec.things.some((t) => t.control === "grid") ? [s.moves, 0] : null;
 }
 
 /** Where a spawned thing starts: at an edge of the view (the camera's), anywhere in it, on the world's floor, at a thing. */
@@ -759,6 +814,372 @@ function doAction(s: GameState, b: Body, a: GameAction) {
   else if (a.move === "dash") dash(s, b, a.power);
   if (a.pose > 0) { b.pose = a.name; b.poseUntil = s.t + a.pose; }
   run(s, (w) => w.on === "action" && w.name === a.name && isWho(w.who, { id: b.of, tags: b.thing.tags }), { self: b });
+}
+
+/* ---- M5b: cell by cell, and a board */
+
+/** The arrows (the first player's), and W A S D (the second's): the way each goes. */
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const WASD: Record<string, [number, number]> = { A: [-1, 0], D: [1, 0], W: [0, -1], S: [0, 1] };
+/** A thing on the grid: one that goes cell by cell, or one they push. */
+const gridded = (b: Body) => b.thing.control === "grid" || b.thing.push;
+/** The grid's cell: the tile map's, else the board's, else 48 pixels. */
+export const cellSize = (spec: GameSpec) => spec.tiles?.size ?? spec.board?.cell ?? 48;
+/** A thing put in the middle of the cell it's in. */
+function snapGrid(s: GameState, b: Body) {
+  const z = cellSize(s.spec);
+  b.gx = Math.floor(b.x / z); b.gy = Math.floor(b.y / z);
+  b.x = b.gx * z + z / 2; b.y = b.gy * z + z / 2;
+  b.ox = b.x; b.oy = b.y;
+  b.mFor = 0;
+}
+/** A body's glide to x, y over so many seconds (eased), from where it is. */
+function glide(s: GameState, b: Body, x: number, y: number, time: number) {
+  b.mx0 = b.x; b.my0 = b.y; b.mx1 = x; b.my1 = y; b.mAt = s.t; b.mFor = Math.max(0.001, time);
+}
+/** Each gliding body a step along; a thing that has finished its step: its rules. */
+function glideStep(s: GameState) {
+  for (const b of s.bodies) {
+    if (b.dead || !b.mFor) continue;
+    const k = Math.min(1, (s.t - b.mAt) / b.mFor), e = k * k * (3 - 2 * k);
+    b.x = b.mx0 + (b.mx1 - b.mx0) * e;
+    b.y = b.my0 + (b.my1 - b.my0) * e;
+    b.vx = (b.mx1 - b.mx0) / b.mFor;
+    b.vy = (b.my1 - b.my0) / b.mFor;
+    if (k < 1) continue;
+    b.x = b.mx1; b.y = b.my1; b.mFor = 0; b.vx = 0; b.vy = 0;
+    if (!b.stepping) continue;
+    b.stepping = false;
+    b.stillAt = s.t;
+    const other = b.pushed ? s.bodies.find((o) => o.n === b.pushed) : undefined;
+    run(s, (w) => w.on === "step" && isWho(w.who, { id: b.of, tags: b.thing.tags }), { self: b, other });
+  }
+}
+/** A cell a thing can go into: in the world, no solid tile there. */
+function openCell(s: GameState, c: number, r: number): boolean {
+  const z = cellSize(s.spec);
+  if (c < 0 || r < 0 || (c + 1) * z > s.spec.ww + 0.5 || (r + 1) * z > s.spec.wh + 0.5) return false;
+  return kindAt(s, c, r)?.solid !== true;
+}
+/** What stands in a cell (one going there counts as there): a thing that's pushed, or a solid one. */
+function onCell(s: GameState, c: number, r: number, but: Body): Body | undefined {
+  const z = cellSize(s.spec), cell = { x: c * z + z / 2, y: r * z + z / 2, w: z - 2, h: z - 2 };
+  return s.bodies.find((o) => o !== but && !o.dead && (o.thing.push || o.thing.solid) && (gridded(o) ? o.gx === c && o.gy === r : overlap(boxOf(o), cell)));
+}
+/** A step the given way, if it can go (pushing what's pushed there, if the cell past it is free). */
+function tryStep(s: GameState, b: Body, dx: number, dy: number): boolean {
+  if (dx) b.face = dx < 0 ? -1 : 1;
+  b.dx = dx; b.dy = dy;
+  const c = b.gx + dx, r = b.gy + dy;
+  if (!openCell(s, c, r)) return false;
+  const o = onCell(s, c, r, b);
+  if (o && !(o.thing.push && openCell(s, c + dx, r + dy) && !onCell(s, c + dx, r + dy, o))) return false;
+  // Where every thing on the grid was, to take it back.
+  s.undo.push({ moves: s.moves, at: s.bodies.filter((x) => !x.dead && gridded(x)).map((x): [number, number, number] => [x.n, x.gx, x.gy]) });
+  if (s.undo.length > GAME_LIMITS.undo) s.undo.shift();
+  const z = cellSize(s.spec), time = Math.min(0.5, Math.max(0.05, z / Math.max(1, b.thing.speed)));
+  if (o) { o.gx += dx; o.gy += dy; glide(s, o, o.gx * z + z / 2, o.gy * z + z / 2, time); }
+  b.gx = c; b.gy = r;
+  glide(s, b, c * z + z / 2, r * z + z / 2, time);
+  b.pushed = o?.n ?? 0;
+  b.stepping = true;
+  s.moves++;
+  return true;
+}
+/** The last step taken back: every thing on the grid where it was before it. */
+function undoStep(s: GameState) {
+  const last = s.undo.pop();
+  if (!last) return;
+  const z = cellSize(s.spec);
+  for (const [n, c, r] of last.at) {
+    const b = s.bodies.find((x) => x.n === n && !x.dead);
+    if (!b) continue;
+    b.gx = c; b.gy = r; b.x = c * z + z / 2; b.y = r * z + z / 2;
+    b.mFor = 0; b.vx = 0; b.vy = 0; b.qx = 0; b.qy = 0; b.stepping = false;
+  }
+  s.moves = last.moves;
+  s.effects.push({ kind: "sound", sound: "whoosh" });
+}
+/** The way a thing that goes cell by cell steps now: a press (else one kept from during its last step), a tap toward
+ *  it, else a way held (a moment after its last step). */
+function gridStep(s: GameState, b: Body, input: GameInput, k: { left: boolean; right: boolean; up: boolean; down: boolean; pointer: boolean }) {
+  const keys = b.thing.player === 2 ? WASD : ARROWS;
+  let want: [number, number] | null = null;
+  for (const key of input.pressed) if (keys[key]) want = keys[key];
+  const tap = input.taps[input.taps.length - 1];
+  if (!want && k.pointer && tap && !s.board) {
+    const z = cellSize(s.spec), dx = tap.x - b.x, dy = tap.y - b.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > z / 2) want = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+  }
+  if (b.mFor) { if (want) { b.qx = want[0]; b.qy = want[1]; } return; }
+  if (!want && (b.qx || b.qy)) want = [b.qx, b.qy];
+  b.qx = 0; b.qy = 0;
+  if (!want && s.t - b.stillAt >= 0.1) {
+    const x = (k.right ? 1 : 0) - (k.left ? 1 : 0), y = (k.down ? 1 : 0) - (k.up ? 1 : 0);
+    if (x || y) want = x ? [x, 0] : [0, y];
+  }
+  if (want && !tryStep(s, b, want[0], want[1])) b.stillAt = s.t;
+}
+/** Does every one of `what` stand on a cell of `at` (a tile with its tag, or another thing of it). None: no. */
+function placedNow(s: GameState, what: string, at: string): boolean {
+  const z = cellSize(s.spec);
+  const items = s.bodies.filter((b) => !b.dead && isWho(what, { id: b.of, tags: b.thing.tags }));
+  if (!items.length) return false;
+  return items.every((b) => {
+    const c = gridded(b) ? b.gx : Math.floor(b.x / z), r = gridded(b) ? b.gy : Math.floor(b.y / z);
+    if (at.startsWith("#") && kindAt(s, c, r)?.tags.includes(at.slice(1))) return true;
+    const x = c * z + z / 2, y = r * z + z / 2;
+    return s.bodies.some((o) => o !== b && !o.dead && isWho(at, { id: o.of, tags: o.thing.tags }) && Math.abs(o.x - x) * 2 < Math.max(o.w, 2) && Math.abs(o.y - y) * 2 < Math.max(o.h, 2));
+  });
+}
+
+/** The things a board is made of itself: its panel, and a picture's pieces (or numbered ones), made once for each. */
+const kits = new WeakMap<GameBoard, { panel: GameThing; pieces: GameThing[] }>();
+const KEYCAPS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
+function kitOf(bd: GameBoard): { panel: GameThing; pieces: GameThing[] } {
+  let kit = kits.get(bd);
+  if (kit) return kit;
+  const n = bd.cols * bd.rows - (bd.mode === "slide" ? 1 : 0), z = bd.cell;
+  const panel = plainThing({ id: "board", look: { kind: "box", color: bd.color }, w: bd.cols * z + 12, h: bd.rows * z + 12, body: "static", tags: ["board"] });
+  const pieces = bd.mode === "match" ? [] : Array.from({ length: n }, (_, i) => {
+    const c = i % bd.cols, r = Math.floor(i / bd.cols);
+    const look = bd.picture
+      ? { kind: "image", src: bd.picture, crop: [c / bd.cols, r / bd.rows, 1 / bd.cols, 1 / bd.rows] }
+      : n <= KEYCAPS.length ? { kind: "emoji", emoji: KEYCAPS[i] } : { kind: "text", text: String(i + 1), color: "text" };
+    const t = plainThing({ id: `piece-${i + 1}`, look, w: z - 3, h: z - 3, body: "static", tags: ["piece"] });
+    // Its part of the picture fills the cell (stretched, so the pieces meet), not cut to it.
+    if (bd.picture) t.look.fit = "fill";
+    return t;
+  });
+  kit = { panel, pieces };
+  kits.set(bd, kit);
+  return kit;
+}
+/** The middle of a board's cell, and the cell under a point (-1: off the board). */
+const middleOf = (bd: GameBoard, i: number): [number, number] => [bd.x + ((i % bd.cols) + 0.5) * bd.cell, bd.y + (Math.floor(i / bd.cols) + 0.5) * bd.cell];
+function cellUnder(bd: GameBoard, x: number, y: number): number {
+  const c = Math.floor((x - bd.x) / bd.cell), r = Math.floor((y - bd.y) / bd.cell);
+  return c < 0 || r < 0 || c >= bd.cols || r >= bd.rows ? -1 : r * bd.cols + c;
+}
+/** A piece on the board: a copy of a template (a match's), at a cell (or above it, coming in). */
+function putPiece(s: GameState, thing: GameThing, i: number, above = 0): Body | null {
+  const bd = s.spec.board!, [x, y] = middleOf(bd, i);
+  const b = make(s, thing, x, y - above * bd.cell, 0, 0);
+  if (!b) return null;
+  if (bd.mode === "match") { b.w = bd.cell * 0.86; b.h = bd.cell * 0.86; }
+  if (above) glide(s, b, x, y, 0.1 + 0.07 * above);
+  s.board!.cells[i] = b.n;
+  return b;
+}
+/** The board made for a level: its panel under its pieces, dealt (no line yet, a move to make) or mixed. */
+function makeBoard(s: GameState) {
+  const bd = s.spec.board;
+  s.board = null;
+  if (!bd) return;
+  const st: BoardState = { cells: new Array(bd.cols * bd.rows).fill(0), home: {}, pick: -1, hold: -1, press: -1, doing: "", a: -1, b: -1, combo: 0, moves: 0, over: false };
+  s.board = st;
+  const kit = kitOf(bd);
+  make(s, kit.panel, bd.x + (bd.cols * bd.cell) / 2, bd.y + (bd.rows * bd.cell) / 2, 0, 0);
+  if (bd.mode === "match") {
+    const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
+    deal(bd.cols, bd.rows, things.length, bd.min, () => random(s)).forEach((k, i) => putPiece(s, things[k], i));
+    return;
+  }
+  const order = bd.mode === "slide" ? slideMix(bd.cols, bd.rows, () => random(s)) : swapMix(bd.cols * bd.rows, () => random(s));
+  order.forEach((p, i) => {
+    if (p < 0) return;
+    const b = putPiece(s, kit.pieces[p], i);
+    if (b) st.home[b.n] = p;
+  });
+}
+/** Each cell's kind (its piece's template; "" empty). */
+const kindsOf = (s: GameState, byN: Map<number, Body>) => s.board!.cells.map((n) => (n ? byN.get(n)?.of ?? "" : ""));
+const piecesBy = (s: GameState) => new Map(s.bodies.filter((b) => !b.dead).map((b) => [b.n, b]));
+/** Two cells' pieces swapped, gliding there. */
+function swapCells(s: GameState, a: number, b: number, time: number) {
+  const st = s.board!, bd = s.spec.board!, byN = piecesBy(s);
+  [st.cells[a], st.cells[b]] = [st.cells[b], st.cells[a]];
+  for (const i of [a, b]) { const p = byN.get(st.cells[i]); if (p) { const [x, y] = middleOf(bd, i); glide(s, p, x, y, time); } }
+}
+/** A swap asked for (pulled, tapped, the keyboard's): two pieces' cells. */
+function trySwap(s: GameState, a: number, b: number) {
+  const st = s.board!;
+  st.pick = -1; st.hold = -1; st.press = -2;
+  if (a === b || a < 0 || b < 0 || !st.cells[a] || !st.cells[b]) return;
+  swapCells(s, a, b, 0.18);
+  st.a = a; st.b = b; st.doing = "swap";
+  s.effects.push({ kind: "sound", sound: "click" });
+}
+/** A slide puzzle's pieces from a cell to the empty one, all of them between moving one along (same row or column). */
+function slideFrom(s: GameState, c: number) {
+  const st = s.board!, bd = s.spec.board!, e = st.cells.indexOf(0);
+  if (c < 0 || e < 0 || c === e) return;
+  const same = c % bd.cols === e % bd.cols;
+  if (!same && Math.floor(c / bd.cols) !== Math.floor(e / bd.cols)) return;
+  const step = same ? (c < e ? -bd.cols : bd.cols) : c < e ? -1 : 1, byN = piecesBy(s);
+  let gap = e;
+  for (let i = e + step; ; i += step) {
+    const p = byN.get(st.cells[i]);
+    st.cells[gap] = st.cells[i];
+    st.cells[i] = 0;
+    if (p) { const [x, y] = middleOf(bd, gap); glide(s, p, x, y, 0.14); }
+    gap = i;
+    if (i === c) break;
+  }
+  st.doing = "slide";
+  s.effects.push({ kind: "sound", sound: "click" });
+}
+/** The board's lines gone (a rule for each, its points, worth more each round), those above falling, new ones in. */
+function clearLines(s: GameState): boolean {
+  const st = s.board!, bd = s.spec.board!, byN = piecesBy(s);
+  const kinds = kindsOf(s, byN);
+  const runs = runsOf(kinds, bd.cols, bd.rows, bd.min);
+  if (!runs.length) return false;
+  for (const line of runs) {
+    const first = byN.get(st.cells[line.cells[0]]);
+    if (!first) continue;
+    s.score += bd.points * line.cells.length * (st.combo + 1);
+    const [x, y] = middleOf(bd, line.cells[Math.floor(line.cells.length / 2)]);
+    s.effects.push({ kind: "burst", x, y, color: first.thing.look.color });
+    const other = byN.get(st.cells[line.cells[line.cells.length - 1]]);
+    run(s, (w) => w.on === "board" && w.ev === "match" && line.cells.length >= w.count && (!w.what || isWho(w.what, { id: first.of, tags: first.thing.tags })), { self: first, other });
+  }
+  for (const i of cellsOf(runs)) { const p = byN.get(st.cells[i]); if (p) p.dead = true; kinds[i] = ""; st.cells[i] = 0; }
+  st.combo++;
+  s.effects.push({ kind: "sound", sound: st.combo > 1 ? "chime" : "pop" });
+  // Those above fall to the lowest empty cell under them; new ones come in from above.
+  const fall = fallOf(kinds, bd.cols, bd.rows);
+  for (const [from, to] of fall.moves) {
+    const p = byN.get(st.cells[from]);
+    st.cells[to] = st.cells[from];
+    st.cells[from] = 0;
+    if (p) { const [x, y] = middleOf(bd, to); glide(s, p, x, y, 0.1 + 0.07 * (Math.floor(to / bd.cols) - Math.floor(from / bd.cols))); }
+  }
+  const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
+  for (const [i, above] of fall.fresh) putPiece(s, things[Math.floor(random(s) * things.length)], i, above);
+  st.doing = "fall";
+  return true;
+}
+/** The board mixed again: a match's pieces dealt anew (falling in), a picture's pieces to new cells. */
+function mixBoard(s: GameState) {
+  const st = s.board!, bd = s.spec.board!, byN = piecesBy(s);
+  if (bd.mode === "match") {
+    for (const n of st.cells) { const p = byN.get(n); if (p) p.dead = true; }
+    st.cells.fill(0);
+    const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
+    deal(bd.cols, bd.rows, things.length, bd.min, () => random(s)).forEach((k, i) => putPiece(s, things[k], i, bd.rows));
+  } else {
+    const order = bd.mode === "slide" ? slideMix(bd.cols, bd.rows, () => random(s)) : swapMix(bd.cols * bd.rows, () => random(s));
+    const at = new Map(Object.entries(st.home).map(([n, p]) => [p, Number(n)]));
+    st.cells = order.map((p) => (p < 0 ? 0 : at.get(p) ?? 0));
+    st.cells.forEach((n, i) => { const p = byN.get(n); if (p) { const [x, y] = middleOf(bd, i); glide(s, p, x, y, 0.35); } });
+  }
+  st.pick = -1; st.hold = -1;
+  st.doing = "mix";
+  s.effects.push({ kind: "sound", sound: "whoosh" });
+}
+/** After a move: solved (its rules, else the next level, after the last: won), or out of moves (its rules, else lost). */
+function afterMove(s: GameState) {
+  const st = s.board!, bd = s.spec.board!;
+  if (s.phase !== "playing" || st.over) return;
+  const has = (ev: string) => s.spec.rules.some((r) => r.when.on === "board" && r.when.ev === ev);
+  if (bd.mode !== "match" && solvedOf(st.cells.map((n) => (n ? st.home[n] ?? -1 : -1)))) {
+    st.over = true;
+    s.effects.push({ kind: "confetti" });
+    if (has("solved")) run(s, (w) => w.on === "board" && w.ev === "solved", {});
+    else act(s, { act: "next" }, {});
+    return;
+  }
+  // A score that wins is the end's own check (this step's).
+  if (bd.mode === "match" && s.spec.winScore && s.score >= s.spec.winScore) return;
+  if (bd.moves && st.moves >= bd.moves) {
+    st.over = true;
+    if (has("out")) run(s, (w) => w.on === "board" && w.ev === "out", {});
+    else s.phase = "lost";
+  }
+}
+/** The board's step: what's under way carried on once its pieces are still, else the pointer's, taps' and keys' moves. */
+function boardStep(s: GameState, input: GameInput) {
+  const st = s.board, bd = s.spec.board;
+  if (!st || !bd || s.phase !== "playing") return;
+  const byN = piecesBy(s);
+  // The picked pieces lit (and the keyboard's).
+  for (const i of [st.pick, st.hold]) { const p = i >= 0 ? byN.get(st.cells[i]) : undefined; if (p) p.flash = s.t; }
+  if (st.cells.some((n) => byN.get(n)?.mFor)) return;
+  switch (st.doing) {
+    case "swap":
+      if (bd.mode === "match") {
+        // No line made: back again (no move used).
+        if (!runsOf(kindsOf(s, byN), bd.cols, bd.rows, bd.min).length) { swapCells(s, st.a, st.b, 0.16); st.doing = "back"; s.effects.push({ kind: "sound", sound: "blip" }); return; }
+        st.moves++;
+        st.combo = 0;
+        clearLines(s);
+        return;
+      }
+      st.doing = ""; st.moves++; afterMove(s);
+      return;
+    case "slide": st.doing = ""; st.moves++; afterMove(s); return;
+    case "fall":
+      if (clearLines(s)) return;
+      st.doing = ""; st.combo = 0;
+      // No move left: mixed again.
+      if (!moveOf(kindsOf(s, byN), bd.cols, bd.rows, bd.min)) { mixBoard(s); return; }
+      afterMove(s);
+      return;
+    case "mix":
+      st.doing = "";
+      if (bd.mode === "match" && clearLines(s)) return;
+      afterMove(s);
+      return;
+    case "back": st.doing = ""; break;
+  }
+  if (st.over) return;
+  // Taps: a slide's piece in line with the empty cell slides; else the first picked, the second swapped with it (a
+  // match's: its neighbour; a swap's: any).
+  for (const tp of input.taps) {
+    const c = cellUnder(bd, tp.x, tp.y);
+    if (bd.mode === "slide") { if (c >= 0) slideFrom(s, c); return; }
+    if (c < 0) { st.pick = -1; continue; }
+    if (st.pick < 0 || st.pick === c) { st.pick = st.pick === c ? -1 : c; continue; }
+    const near = Math.abs((st.pick % bd.cols) - (c % bd.cols)) + Math.abs(Math.floor(st.pick / bd.cols) - Math.floor(c / bd.cols)) === 1;
+    if (bd.mode === "swap" || near) { trySwap(s, st.pick, c); return; }
+    st.pick = c;
+  }
+  // The pointer: pressed on a piece and pulled toward a neighbour (a match), or let go over another (a swap).
+  const p = input.pointer ?? s.pointer;
+  if (input.pointerDown && p) {
+    if (st.press === -1) st.press = cellUnder(bd, p.x, p.y);
+    else if (st.press >= 0 && bd.mode === "match") {
+      const [cx, cy] = middleOf(bd, st.press), dx = p.x - cx, dy = p.y - cy;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > bd.cell * 0.45) {
+        const to = Math.abs(dx) > Math.abs(dy) ? besideOf(bd.cols, bd.rows, st.press, Math.sign(dx), 0) : besideOf(bd.cols, bd.rows, st.press, 0, Math.sign(dy));
+        if (to >= 0) { trySwap(s, st.press, to); return; }
+        st.press = -2;
+      }
+    }
+  } else {
+    const from = st.press;
+    st.press = -1;
+    if (from >= 0 && bd.mode === "swap" && p) {
+      const to = cellUnder(bd, p.x, p.y);
+      if (to >= 0 && to !== from) { trySwap(s, from, to); st.press = -1; return; }
+    }
+  }
+  // The keyboard: a slide's arrows move the piece beside the empty cell into it; else the arrows move the pick, Space
+  // holds it (a match: the next arrow swaps it that way; a swap: the next Space swaps the two).
+  for (const key of input.pressed) {
+    const way = ARROWS[key];
+    if (bd.mode === "slide") { if (way) slideFrom(s, besideOf(bd.cols, bd.rows, st.cells.indexOf(0), -way[0], -way[1])); continue; }
+    if (way) {
+      if (bd.mode === "match" && st.hold >= 0) { trySwap(s, st.hold, besideOf(bd.cols, bd.rows, st.hold, way[0], way[1])); return; }
+      const to = st.pick < 0 ? 0 : besideOf(bd.cols, bd.rows, st.pick, way[0], way[1]);
+      if (to >= 0) st.pick = to;
+    } else if (key === "Space" && st.pick >= 0) {
+      if (bd.mode === "match") st.hold = st.hold === st.pick ? -1 : st.pick;
+      else if (st.hold < 0) st.hold = st.pick;
+      else { trySwap(s, st.hold, st.pick); return; }
+    }
+  }
 }
 
 /** The camera moves toward what it follows (the player when the world is bigger and it names nothing), kept inside the world. */
@@ -973,6 +1394,8 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
       if (s.spec.waves && !s.waveOn && !s.wavesDone) s.waveNext = s.t;
       return;
     }
+    case "undo": undoStep(s); return;
+    case "shuffle": if (s.board && !s.board.doing && !s.board.over) mixBoard(s); return;
     case "checkpoint": {
       // The player in the rule starts again from where it is now; the other (the checkpoint) lights up.
       const p = [ctx.self, ctx.other].find((b) => b && !b.dead && b.thing.control !== "none");
@@ -1081,6 +1504,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     s.later = s.later.filter((l) => s.t < l.at);
     for (const l of due) doActs(s, l.list, l.ctx, l.from);
   }
+  // M5b: things gliding (a step, a board's pieces) carried on.
+  glideStep(s);
 
   /* ---- the clock and its rules */
   spec.rules.forEach((r, i) => {
@@ -1098,6 +1523,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   }
   // M5a: the waves.
   waveStep(s);
+  // M5b: the board.
+  boardStep(s, input);
   // The bag: each kind tapped in it, or its key pressed.
   for (const name of [...(input.uses ?? []), ...spec.items.filter((it) => it.key && input.pressed.includes(it.key)).map((it) => it.name)]) useItem(s, name);
   // On the beat of the game's tempo: each rule its beats, from its offset in.
@@ -1217,6 +1644,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
         }
         break;
       }
+      case "grid": gridStep(s, b, input, k); break;
       case "drag":
         if (input.pointerDown && input.pointer) {
           if (s.dragging === null && at(b, input.pointer.x, input.pointer.y)) s.dragging = b.n;
@@ -1292,7 +1720,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   /* ---- moving, solids and edges */
   const solids = s.bodies.filter((b) => !b.dead && b.thing.solid);
   for (const b of s.bodies) {
-    if (b.dead || !moves(b) || isRigid(b) || s.phys3?.bodies.has(b.n)) continue;
+    // M5b: a thing on the grid, or gliding, goes by its glide.
+    if (b.dead || !moves(b) || isRigid(b) || s.phys3?.bodies.has(b.n) || gridded(b) || b.mFor) continue;
     if (b.thing.body === "dynamic" && s.t >= b.dashUntil) b.vy += spec.gravity * b.thing.gravity * dt;
     const dynamicOnTiles = b.thing.body === "dynamic" && s.tiles;
     // Carried by the moving thing it stands on.
@@ -1380,7 +1809,7 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (b.vx > 4) b.face = 1; else if (b.vx < -4) b.face = -1;
     const sp = Math.hypot(b.vx, b.vy);
     if (sp > 20) { b.dx = b.vx / sp; b.dy = b.vy / sp; }
-    b.anim = b.grounded || b.thing.body !== "dynamic" ? (Math.abs(b.vx) > 20 ? "run" : "idle") : b.vy < 0 ? "jump" : "fall";
+    b.anim = b.grounded || b.thing.body !== "dynamic" || gridded(b) ? ((gridded(b) ? Math.hypot(b.vx, b.vy) : Math.abs(b.vx)) > 20 ? "run" : "idle") : b.vy < 0 ? "jump" : "fall";
     // The state its pictures show: a pose while it lasts (if its look has pictures for it), else what it's doing.
     const pose = s.t < b.poseUntil ? b.pose : "";
     const shown = pose && hasState(b.thing.look, pose) ? pose : b.anim;
@@ -1474,6 +1903,10 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
     if (r.when.on === "score" && !s.fired.has(i) && s.score >= r.when.at) { s.fired.add(i); fire(s, r, {}); }
     else if (r.when.on === "var") {
       const on = compare(valueAt(s, r.when.of, r.when.name, {}), r.when.op, r.when.value);
+      if (on && !s.varOn[i]) { s.varOn[i] = true; fire(s, r, {}); } else if (!on) s.varOn[i] = false;
+    } else if (r.when.on === "placed" && !s.bodies.some((b) => b.mFor && gridded(b))) {
+      // M5b: once all of them have come to their marks (not while one's still on its way).
+      const on = placedNow(s, r.when.what, r.when.at);
       if (on && !s.varOn[i]) { s.varOn[i] = true; fire(s, r, {}); } else if (!on) s.varOn[i] = false;
     }
   });
