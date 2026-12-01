@@ -1,0 +1,16 @@
+// The admin on Cloudflare: the "estabrek-store" Worker (Workers Builds, root directory estabrek-admin, build command
+// `npm run build`) serves its build's static files.
+// `npx wrangler deploy` (main) found the dist folder by itself, but `npx wrangler versions upload` (every other
+// branch's preview) needs it said here, or it fails with "Missing entry-point to Worker script or to assets directory".
+// As production serves it: an address that isn't a file answers with the app (it routes in the browser), and the
+// workers.dev address and the branches' preview addresses stay on.
+{
+  "name": "estabrek-store",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": true,
+  "preview_urls": true
+}
