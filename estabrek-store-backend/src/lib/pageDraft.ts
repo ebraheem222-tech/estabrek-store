@@ -296,6 +296,14 @@ export function applyOps(draft: PageDraft, ops: unknown, ctx: ApplyCtx, now = ne
             at.node.props = props;
             break;
           }
+          // Its look switcher alone ({ switcher: … } or null to take it off).
+          if (Object.hasOwn(raw.props, "switcher")) {
+            const switcher = raw.props.switcher;
+            if (switcher && typeof switcher === "object" && !Array.isArray(switcher)) props.switcher = clone(switcher);
+            else delete props.switcher;
+            at.node.props = props;
+            break;
+          }
           if (raw.props.smooth === true) props.smooth = true;
           else delete props.smooth;
           at.node.props = props;

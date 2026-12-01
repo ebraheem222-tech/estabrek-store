@@ -72,6 +72,7 @@ import { ButtonStylePanel, MediaStylePanel, ShowOnPanel, TextStylePanel } from "
 import { EdgesPanel, ParticlesPanel, PatternPanel } from "./ShapePanels";
 import { CoverPanel, PaintPanel } from "./CoverPanel";
 import { CursorTextPanel, PageCursorPanel } from "./CursorPanel";
+import { PageSwitcherPanel } from "./SwitcherPanel";
 import { canCover } from "./coverPin";
 import { ScenePanel } from "./ScenePanel";
 import { ScrollEffectsPanel } from "./ScrollEffectsPanel";
@@ -3626,6 +3627,7 @@ function StudioDocument() {
         {selected === index.root ? <ConvertAllPanel sections={oldOnPage.map((x) => x.section)} main={main} roseOf={roseOf} busy={busy} onConvert={() => convertOld(oldOnPage.map((x) => x.node.id))} /> : null}
 
         {selected === index.root && index.nodes.get(index.root) ? <PageCursorPanel root={index.nodes.get(index.root)!.node} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+        {selected === index.root && index.nodes.get(index.root) ? <PageSwitcherPanel root={index.nodes.get(index.root)!.node} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
         {selected === index.root ? (
           <label className="flex items-center justify-between gap-2 rounded-xl border border-white/8 p-3 text-xs" data-testid="studio-page-smooth">
             <span className="text-white/75">
@@ -4184,7 +4186,12 @@ function StudioDocument() {
             {fromPage ? <a href={`/studio/${encodeURIComponent(fromPage)}`} className="text-accent-300 hover:underline">{tr("رجوع للصفحة", "Back to the page")}</a> : null}
           </span>
         ) : null}
-        <div className="ms-auto flex flex-wrap items-center gap-1" role="group" aria-label={tr("حجم الشاشة", "Screen size")}>
+        {/* The bar in named groups, the most used first: what's shown, how to edit, the steps back and forth, motion
+            and the theme, then the draft and publishing at the end. A group's name shows on wide screens (and on
+            the pointer resting on it on narrower ones). */}
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5" data-testid="studio-bar">
+          <BarGroup label={say("العرض|View|תצוגה")} id="view">
+        <div className="flex flex-wrap items-center gap-0.5" role="group" aria-label={tr("حجم الشاشة", "Screen size")}>
           {(Object.keys(DEVICES) as Device[]).map((k) => (
             <button key={k} type="button" disabled={busy} onClick={() => setDevice(k)} aria-pressed={device === k} className={`rounded-lg px-2 py-1 text-xs ${device === k ? "bg-accent-500/25 text-white" : "text-white/60 hover:bg-white/6"}`}>
               {DEVICES[k].label()}
@@ -4200,10 +4207,6 @@ function StudioDocument() {
             ))}
           </div>
         ) : null}
-        <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} />
-        <div className="flex shrink-0 gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label={tr("طريقة التحريك", "Positioning mode")}>
-          {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded-sm px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
-        </div>
         <div className="flex items-center gap-1" dir="ltr">
           <button type="button" disabled={busy || !layout} onClick={() => void reload()} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6 disabled:opacity-30" aria-label={tr("تحديث المعاينة", "Refresh preview")} data-testid="studio-refresh-view">↻</button>
           <button type="button" onClick={() => zoomBy(1 / 1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6" aria-label={tr("تصغير", "Zoom out")}>−</button>
@@ -4212,10 +4215,17 @@ function StudioDocument() {
           </button>
           <button type="button" onClick={() => zoomBy(1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6" aria-label={tr("تكبير", "Zoom in")}>+</button>
         </div>
-        <div className="flex items-center gap-1" data-testid="studio-draft">
-          <span className={`rounded-md px-2 py-0.5 text-[11px] ${draft ? "bg-amber-500/15 text-amber-200" : "text-white/40"}`} data-testid="studio-draft-state">
-            {busy ? tr("عم نحفظ…", "Saving…") : draft ? tr("مسودة محفوظة، مش منشورة", "Draft saved, not published") : tr("متل المنشور", "Same as published")}
-          </span>
+          </BarGroup>
+          <BarGroup label={say("التعديل|Editing|עריכה")} id="edit">
+        <div className="flex shrink-0 gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label={tr("طريقة التحريك", "Positioning mode")}>
+          {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded-sm px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} title={mode === "free" ? say("اسحب العناصر لأي مكان بحرية|Drag things anywhere you like|גררו רכיבים לכל מקום") : say("العناصر بتضل بصفوف وأعمدة مرتّبة|Things stay in tidy rows and columns|הרכיבים נשארים בשורות ועמודות")} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
+        </div>
+        <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} />
+          <button type="button" aria-pressed={deepSelection} className={`h-7 rounded-lg px-2 text-xs ${deepSelection ? "bg-accent-500/20" : ""}`} title={say("الكبسة بتختار أعمق عنصر تحت الماوس|A click picks the innermost thing under the mouse|לחיצה בוחרת את הרכיב הפנימי ביותר")} data-testid="studio-deep-selection" onClick={toggleDeep}>{tr("تحديد داخلي", "Deep selection")}</button>
+          <button type="button" disabled={!layout} className="h-7 rounded-lg px-2 text-xs" title={say("قائمة بكل العناصر تحت الماوس لتختار منها|A list of everything under the mouse to pick from|רשימה של כל מה שמתחת לעכבר")} data-testid="studio-pick-objects" onClick={event => { const p = last.current?.p ?? (selShape ? { x: selShape.box.x + selShape.box.w / 2, y: selShape.box.y + selShape.box.h / 2 } : { x: frameBox.x + frameBox.w / 2, y: frameBox.y + 60 }); const r = event.currentTarget.getBoundingClientRect(); pickPoint(p, candidates => setMenu({ x: r.left, y: r.bottom + 4, candidates })); }}>{tr("اختيار عنصر", "Choose object")}</button>
+          <button type="button" className="h-7 rounded-lg px-2 text-xs hover:bg-white/8" title={say("اختصارات المحرر (?)|Editor shortcuts (?)|קיצורי העורך (?)")} aria-label={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} onClick={() => setKeysOpen(true)} data-testid="studio-shortcuts-open">⌨</button>
+          </BarGroup>
+          <BarGroup label={say("الخطوات|Steps|צעדים")} id="steps">
           <button type="button" onClick={() => void undoLast()} disabled={!canUndo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6 disabled:opacity-30" title="Ctrl+Z" data-testid="studio-undo">↶ {tr("تراجع", "Undo")}</button>
           <button type="button" onClick={() => void redoLast()} disabled={!canRedo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6 disabled:opacity-30" title="Ctrl+Shift+Z" data-testid="studio-redo">↷ {tr("إعادة", "Redo")}</button>
           <div className="relative">
@@ -4231,20 +4241,25 @@ function StudioDocument() {
               />
             ) : null}
           </div>
+          </BarGroup>
+          <BarGroup label={say("الحركة والثيم|Motion and theme|תנועה ועיצוב")} id="motion">
           <button type="button" onClick={toggleLive} aria-pressed={motionLive} title={tr("تشغيل كل الحركة بالصفحة", "Play all the motion on the page")} className={`h-7 rounded-lg px-2 text-xs ${motionLive ? "bg-accent-500/25 text-white" : "text-white/75 hover:bg-white/6"}`} data-testid="studio-motion-live">{motionLive ? "❚❚" : "▶"} {tr("الحركة", "Motion")}</button>
-          <button type="button" disabled={!index} onClick={openPageMotion} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6" data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
-          <button type="button" aria-pressed={deepSelection} className={`h-7 rounded-lg px-2 text-xs ${deepSelection ? "bg-accent-500/20" : ""}`} data-testid="studio-deep-selection" onClick={toggleDeep}>{tr("تحديد داخلي", "Deep selection")}</button>
-          <button type="button" className="h-7 rounded-lg px-2 text-xs hover:bg-white/8" title={say("اختصارات المحرر (?)|Editor shortcuts (?)|קיצורי העורך (?)")} aria-label={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} onClick={() => setKeysOpen(true)} data-testid="studio-shortcuts-open">⌨</button>
-          <button type="button" disabled={!layout} className="h-7 rounded-lg px-2 text-xs" data-testid="studio-pick-objects" onClick={event => { const p = last.current?.p ?? (selShape ? { x: selShape.box.x + selShape.box.w / 2, y: selShape.box.y + selShape.box.h / 2 } : { x: frameBox.x + frameBox.w / 2, y: frameBox.y + 60 }); const r = event.currentTarget.getBoundingClientRect(); pickPoint(p, candidates => setMenu({ x: r.left, y: r.bottom + 4, candidates })); }}>{tr("اختيار عنصر", "Choose object")}</button>
-          <button type="button" onClick={() => setThemeOpen((v) => !v)} aria-pressed={themeOpen} className={`h-7 rounded-lg px-2 text-xs ${themeOpen ? "bg-white/12 text-white" : "text-white/75 hover:bg-white/6"}`} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
-          {draft ? <button type="button" onClick={() => setAsking({ kind: "discard" })} disabled={busy} className="h-7 rounded-lg px-2 text-xs text-white/60 hover:bg-white/6 disabled:opacity-30" data-testid="studio-discard">{tr("إلغاء المسودة", "Discard draft")}</button> : null}
+          <button type="button" disabled={!index} onClick={openPageMotion} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6" title={say("حركة الصفحة كلها: سكرول ناعم، دخول الأقسام…|Motion for the whole page: smooth scrolling, sections coming in…|תנועה לכל הדף: גלילה חלקה, כניסת מקטעים…")} data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
+          <button type="button" onClick={() => setThemeOpen((v) => !v)} aria-pressed={themeOpen} className={`h-7 rounded-lg px-2 text-xs ${themeOpen ? "bg-white/12 text-white" : "text-white/75 hover:bg-white/6"}`} title={say("ألوان المتجر وخطوطه|The store’s colours and fonts|הצבעים והגופנים של החנות")} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
+          </BarGroup>
+          <div className="flex items-center gap-1 rounded-xl border border-accent-400/20 bg-accent-500/[0.06] p-0.5" role="group" aria-label={say("الحفظ والنشر|Saving and publishing|שמירה ופרסום")} data-testid="studio-draft">
+          <span className={`rounded-md px-2 py-0.5 text-[11px] ${draft ? "bg-amber-500/15 text-amber-200" : "text-white/40"}`} data-testid="studio-draft-state">
+            {busy ? tr("عم نحفظ…", "Saving…") : draft ? tr("مسودة محفوظة، مش منشورة", "Draft saved, not published") : tr("متل المنشور", "Same as published")}
+          </span>
+          {draft ? <button type="button" onClick={() => setAsking({ kind: "discard" })} disabled={busy} className="h-7 rounded-lg px-2 text-xs text-white/60 hover:bg-white/6 disabled:opacity-30" title={say("بيرمي التغييرات من آخر نشر|Throws away the changes since the last publish|מוחק את השינויים מאז הפרסום האחרון")} data-testid="studio-discard">{tr("إلغاء المسودة", "Discard draft")}</button> : null}
           <button type="button" onClick={() => void askPublish()} disabled={!canPublish || !draft || busy || labShown === "waiting"} className="h-7 rounded-lg bg-accent-500 px-3 text-xs font-medium text-white disabled:opacity-30" data-testid="studio-publish">{labShown === "waiting" ? `⏱ ${tr("عم نفحص السرعة…", "Checking speed…")}` : tr("نشر", "Publish")}</button>
-        </div>
         {origin && pageQ.data ? (
-          <a href={`${origin}${shopLang === langs.default ? "" : `/${shopLang}`}${pageQ.data.slug === "/" && shopLang !== langs.default ? "" : pageQ.data.slug}`} target="_blank" rel="noreferrer" className="rounded-lg px-2 py-1 text-xs text-accent-300 hover:bg-accent-500/10">
+          <a href={`${origin}${shopLang === langs.default ? "" : `/${shopLang}`}${pageQ.data.slug === "/" && shopLang !== langs.default ? "" : pageQ.data.slug}`} target="_blank" rel="noreferrer" className="rounded-lg px-2 py-1 text-xs text-accent-300 hover:bg-accent-500/10" title={say("بيفتح الصفحة المنشورة بالمتجر|Opens the published page in the store|פותח את הדף שפורסם בחנות")}>
             {tr("فتح بالمتجر", "Open in the store")} ↗
           </a>
         ) : null}
+          </div>
+        </div>
       </header>
       )}
 
@@ -5042,6 +5057,16 @@ function HistoryList({ done, undone, busy, onBack, onForward, onClose }: { done:
         </button>
       ))}
       {!done.length ? <div className="px-2 py-1 text-white/40">{tr("لسا ما في تغييرات", "No changes yet")}</div> : null}
+    </div>
+  );
+}
+
+/** One named group of the editor's top bar: its buttons in a soft frame, its name shown on wide screens. */
+function BarGroup({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-0.5" role="group" aria-label={label} title={label} data-bar-group={id}>
+      <span className="hidden px-1.5 text-[9px] font-semibold uppercase tracking-wide text-white/35 min-[1600px]:inline" aria-hidden="true">{label}</span>
+      {children}
     </div>
   );
 }

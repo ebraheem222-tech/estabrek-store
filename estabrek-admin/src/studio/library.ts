@@ -69,6 +69,9 @@ export const LIB_KIND_NAME: Record<string, string> = Object.fromEntries(LIB_KIND
 
 /** A whole website's category (say()). */
 export const LIB_SITE_CATS: Record<string, string> = {
+  Dynamic: "ديناميكي: الموقع بيغيّر ثيمه كله بلحظة|Dynamic: the whole site changes its theme live|דינמי: האתר מחליף את כל העיצוב בזמן אמת",
+  Signature: "توقيع: عالم حيّ بيتحرّك|Signature: a living world|חתימה: עולם חי",
+  Luxury: "فخامة: بيوت راقية بقطعة حيّة|Luxury: houses with a live centrepiece|יוקרה: בתים עם יצירה חיה",
   Diamond: "ماسي: WebGL و3D حقيقي|Diamond: real WebGL and 3D|יהלום: WebGL ותלת ממד אמיתי",
   Shopping: "تسوّق ومتاجر|Shopping|קניות",
   Gaming: "ألعاب|Gaming|גיימינג",
