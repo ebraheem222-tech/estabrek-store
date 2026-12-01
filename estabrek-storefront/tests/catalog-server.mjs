@@ -513,16 +513,18 @@ const stageDemo = { id: "stage-demo", slug: "/stage-demo", name: "3D stage", sta
   ] },
 } };
 // The owner's theme library on a page (library.spec.ts): its pieces, in the owner's words and colours.
-// POST /__test/library-page {nodes} sets them; {} puts these back.
+// POST /__test/library-page {nodes, rootProps?} sets them (and the page's own settings: its look switcher…);
+// {} puts these back.
 const LIBRARY_NODES = () => [
   { id: "lib-maison", type: "lib", props: { item: "site-maison", brand: { ar: "متجر نور", en: "Noor Store" }, words: { "Shop the collection": { ar: "تسوّقوا المجموعة", en: "Shop what's new" } }, colours: { c8a75d: "#2563eb" } } },
   { id: "lib-pricing", type: "lib", props: { item: "pricing-three-tiers", families: { indigo: "#16a34a" } } },
   { id: "lib-faq", type: "lib", props: { item: "faq-classic" } },
 ];
 globalThis.libraryNodes = LIBRARY_NODES();
+globalThis.libraryRootProps = {};
 const libraryDemo = () => ({
   id: "library-demo", slug: "/library-demo", name: "Library demo", status: "PUBLISHED", format: 2, sections: [],
-  tree: { version: 1, root: { id: "page", type: "page", props: {}, children: globalThis.libraryNodes } },
+  tree: { version: 1, root: { id: "page", type: "page", props: globalThis.libraryRootProps, children: globalThis.libraryNodes } },
 });
 const treeDemo = {
   id: "tree-demo", slug: "/tree-demo", name: "Tree demo", status: "PUBLISHED", format: 2,
@@ -1448,6 +1450,7 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       req.on("end", () => {
         const data = JSON.parse(body || "{}");
         globalThis.libraryNodes = Array.isArray(data.nodes) ? data.nodes : LIBRARY_NODES();
+        globalThis.libraryRootProps = data.rootProps && typeof data.rootProps === "object" ? data.rootProps : {};
         res.end(JSON.stringify({ ok: true }));
       });
       return;

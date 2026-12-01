@@ -114,7 +114,7 @@ function waysOf(ctx: TreeCtx): FormWay[] {
 /** One of a list, or the default. */
 const pick = <T extends string>(v: unknown, list: readonly T[], def: T): T => (typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : def);
 
-const HOVER_CLASS: Record<string, string> ={ glow: "pt-hv-glow", zoom: "pt-hv-zoom", spotlight: "pt-hv-spot", ripple: "pt-hv-ripple" };
+const HOVER_CLASS: Record<string, string> ={ glow: "pt-hv-glow", zoom: "pt-hv-zoom", spotlight: "pt-hv-spot", ripple: "pt-hv-ripple", glare: "pt-hv-glare" };
 const cls = (n: TreeNode, ...more: string[]) =>
   ["pt", `pt-${n.type}`, /^[A-Za-z0-9_-]{1,40}$/.test(n.id) ? `pt-${n.id}` : "", styleClass(n.props?.styleId), HOVER_CLASS[motionOf(n)?.hover?.kind ?? ""] ?? "", n.type !== "popup" && (n.props?.edges?.top || n.props?.edges?.bottom) ? "pt-has-edges" : "", ...more].filter(Boolean).join(" ");
 
@@ -181,7 +181,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
   // Its words in a piece of their own when its keyframes move them apart from it.
   const inner = (content: ReactNode) => (motion?.keys?.parts.inner ? <span className="pt-pc-in">{content}</span> : content);
   // An animated layer, or the light that follows the mouse (TreeMotion moves it).
-  const fx = motion?.fx ? <span className={`pt-fx pt-fx-${motion.fx.kind}`} aria-hidden="true" /> : motion?.hover?.kind === "spotlight" ? <span className="pt-spot" aria-hidden="true" /> : null;
+  const fx = motion?.fx ? <span className={`pt-fx pt-fx-${motion.fx.kind}`} aria-hidden="true" /> : motion?.hover?.kind === "spotlight" ? <span className="pt-spot" aria-hidden="true" /> : motion?.hover?.kind === "glare" ? <span className="pt-glare" aria-hidden="true" /> : null;
   const kids = (inside: TreeCtx = ctx) => (
     <>
       {before}

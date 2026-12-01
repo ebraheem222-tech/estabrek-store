@@ -72,6 +72,12 @@ const scopeSelector = (sel, scope, page = ".lx-scope") =>
   splitSelectors(sel)
     .map((s) => s.trim())
     .map((s) => {
+      // The pictures a page change is drawn with (a Dynamic site's reveal: html[data-dy-vt]::view-transition-new(root))
+      // are the document's own, never inside a piece: kept as they are (the flag is only on while a piece reveals).
+      if (/::view-transition/.test(s)) return s;
+      // The page in a state (html[data-dy-vt] .dyn): the state stays on the page, the rest goes inside the piece.
+      const flagged = /^html(\[[^\]]+\])+\s+/.exec(s);
+      if (flagged) return `${flagged[0]}${scope} ${s.slice(flagged[0].length)}`;
       if (/^(:root|:host|html|body)$/.test(s) || /^(:root|html),?\s*:host$/.test(s)) return page;
       if (/^(html|:host)\s+/.test(s)) return s.replace(/^(html|:host)\s+/, `${scope} `);
       return `${scope} ${s}`;

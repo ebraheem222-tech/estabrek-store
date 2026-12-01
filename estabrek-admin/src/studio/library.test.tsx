@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { PageTreeNode } from "../api/pages.api";
 import { accepts, idMaker } from "./columns";
 import { insertOps, makeNode, type InsertCtx } from "./insert";
-import { LIB_ITEMS, LIB_KINDS, isLibKind, libDetails, libItemOf, makeLibNode } from "./library";
+import { LIB_ITEMS, LIB_KINDS, LIB_SITE_CATS, isLibKind, libDetails, libItemOf, makeLibNode } from "./library";
 import { LibraryPanel } from "./LibraryPanel";
 import { LibraryShelf, libFilter } from "./LibraryBrowser";
 import { indexTree } from "./treeIndex";
@@ -16,7 +16,10 @@ describe("the library's pieces", () => {
     expect(LIB_ITEMS.length).toBeGreaterThanOrEqual(1000);
     const kinds = new Set(LIB_ITEMS.map((i) => i.kind));
     expect([...kinds].sort()).toEqual(LIB_KINDS.map(([k]) => k).sort());
-    expect(LIB_ITEMS.filter((i) => i.kind === "site").length).toBe(260);
+    expect(LIB_ITEMS.filter((i) => i.kind === "site").length).toBe(315);
+    // The newest sites (Dynamic, Signature, Luxury) each have their category named.
+    for (const c of new Set(LIB_ITEMS.filter((i) => i.kind === "site").map((i) => i.cat))) expect([c, Boolean(LIB_SITE_CATS[c!])]).toEqual([c, true]);
+    expect(LIB_ITEMS.filter((i) => i.cat === "Dynamic").length).toBe(36);
     for (const i of LIB_ITEMS) {
       expect(i.id).toMatch(/^[a-z][a-z0-9-]{1,60}$/);
       expect(i.name).toBeTruthy();

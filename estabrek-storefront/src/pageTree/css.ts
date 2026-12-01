@@ -15,6 +15,7 @@ import { tokenVar } from "./designTokens";
 import { SLIDER_EFFECT_CSS } from "./sliderEffectCss";
 import { SLIDER_LOOK_CSS } from "./sliderLookCss";
 import { layersOf, type PieceLayerSpec } from "./pieces";
+import { REVEAL_CSS } from "./reveals";
 
 export const TABLET_MAX = 1023.98;
 export const PHONE_MAX = 639.98;
@@ -1108,6 +1109,19 @@ export const BASE_CSS = [
   "html[data-pt-paints] body,html[data-pt-paints] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){transition:background-color .8s ease}",
   "html[data-pt-painting],html[data-pt-painting] body,html[data-pt-painting] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){background-color:var(--pt-paint)!important}",
   "@media (prefers-reduced-motion:reduce){html[data-pt-paints] body,html[data-pt-paints] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){transition:none}}",
+  // The page's look switcher (TreeSwitch): a glass dock of swatches at the side (a row at the bottom on a phone),
+  // at the bottom or at the top; the page wearing a look takes its ground and words; the reveals' own rules.
+  ".pt-switch{position:fixed;z-index:2147482000;display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:color-mix(in oklab,var(--bg,#fff) 72%,transparent);border:1px solid color-mix(in oklab,var(--text,#111) 14%,transparent);box-shadow:0 20px 60px -15px rgb(0 0 0/.45);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--text,#111);font:500 12px/1 system-ui,sans-serif}",
+  ".pt-switch-side{inset-inline-end:12px;top:50%;translate:0 -50%;flex-direction:column}.pt-switch-bottom{bottom:16px;left:50%;translate:-50% 0}.pt-switch-top{top:84px;left:50%;translate:-50% 0}",
+  ".pt-switch-look{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:999px;background:none;cursor:pointer}.pt-switch-look[aria-pressed=true]{box-shadow:0 0 0 2px var(--text,#111)}.pt-switch-look:focus-visible{outline:2px solid var(--accent,#7d2448);outline-offset:2px}",
+  ".pt-switch-dot{width:28px;height:28px;border-radius:999px;box-shadow:inset 0 0 0 1px rgb(0 0 0/.14);transition:transform .3s}.pt-switch-look:hover .pt-switch-dot{transform:scale(1.1)}",
+  ".pt-switch-name{position:absolute;padding:4px 10px;border-radius:999px;background:var(--text,#111);color:var(--bg,#fff);font-size:11px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}.pt-switch-look:is(:hover,:focus-visible) .pt-switch-name{opacity:1}",
+  ".pt-switch-side .pt-switch-name{inset-inline-end:calc(100% + 10px)}.pt-switch-bottom .pt-switch-name{bottom:calc(100% + 8px)}.pt-switch-top .pt-switch-name{top:calc(100% + 8px)}",
+  ".pt-switch-tour{width:32px;height:32px;border:0;border-radius:999px;background:none;color:inherit;font-size:11px;cursor:pointer;opacity:.7}.pt-switch-tour[aria-pressed=true]{background:var(--text,#111);color:var(--bg,#fff);opacity:1}",
+  ".pt-switch-label{padding:4px;font-size:9px;letter-spacing:.25em;text-transform:uppercase;opacity:.6}.pt-switch-side .pt-switch-label{writing-mode:vertical-rl;rotate:180deg}",
+  "@media (max-width:639.98px){.pt-switch-side{top:auto;bottom:16px;inset-inline-end:auto;left:50%;translate:-50% 0;flex-direction:row}.pt-switch-side .pt-switch-label{writing-mode:horizontal-tb;rotate:none}.pt-switch-name{display:none}}",
+  "html[data-pt-look] body,html[data-pt-look] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){background-color:var(--bg)!important;color:var(--text)}",
+  REVEAL_CSS,
   // The page's cursor (TreeCursor): a dot, a ring, or one that turns what's under it around; bigger over a
   // link, and bigger still with words in it over an element that has them.
   ".pt-cursor{--pt-cur-c:var(--accent,#7d2448);--pt-cur-s:14px;position:fixed;left:0;top:0;z-index:2147483000;pointer-events:none;opacity:0;transition:opacity .25s}.pt-cursor.pt-cursor-in{opacity:1}",
@@ -1181,6 +1195,9 @@ export const BASE_CSS = [
   ".pt-hv-spot,.pt-hv-ripple{position:relative;isolation:isolate}.pt-hv-ripple{overflow:hidden}",
   ".pt-spot{position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .35s ease;background:radial-gradient(circle var(--pt-spr,220px) at var(--pt-sx,50%) var(--pt-sy,50%),var(--pt-spc,color-mix(in srgb,var(--accent) 30%,transparent)),transparent)}",
   "@media (hover:hover){.pt-hv-spot:hover>.pt-spot{opacity:1}}",
+  // The theme library's glare: a soft light over it where the mouse is, while it leans toward it (TreeMotion).
+  ".pt-hv-glare{position:relative;isolation:isolate;transform-style:preserve-3d}.pt-glare{position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .4s;mix-blend-mode:soft-light;background:radial-gradient(circle at var(--pt-sx,50%) var(--pt-sy,50%),rgb(255 255 255/.5),transparent 55%)}",
+  "@media (hover:hover){.pt-hv-glare:hover>.pt-glare{opacity:1}}",
   ".pt-rpl{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;background:var(--pt-rpc,currentColor);opacity:.28;transform:translate(-50%,-50%) scale(0);animation:pt-ripple .65s ease-out forwards}",
   "@keyframes pt-ripple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}",
   // Animations on a canvas (TreeMedia), square unless the element says; particles behind a section.
@@ -1562,5 +1579,5 @@ export const BASE_CSS = [
   ".pt-tile span{font-weight:600}",
   `@media (max-width:${TABLET_MAX}px){.pt-products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pt-section{padding-block:44px}}`,
   `@media (max-width:${PHONE_MAX}px){.pt-products-grid,.pt-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pt-section{padding-block:32px}.pt-block-title{font-size:22px}}`,
-  "@media (prefers-reduced-motion:reduce){.pt-btn,.pt-slider-arrow,.pt-slider-dot::before,.pt-hv-glow,.pt-hv-zoom>.pt-frame-media{transition:none}.pt-slides{scroll-behavior:auto}.pt-fx,.pt-fx::before{animation:none}.pt-fx-shine,.pt-spot{display:none}.pt-spark{animation:none!important;opacity:.85;transform:scale(.7)}}",
+  "@media (prefers-reduced-motion:reduce){.pt-btn,.pt-slider-arrow,.pt-slider-dot::before,.pt-hv-glow,.pt-hv-zoom>.pt-frame-media{transition:none}.pt-slides{scroll-behavior:auto}.pt-fx,.pt-fx::before{animation:none}.pt-fx-shine,.pt-spot,.pt-glare{display:none}.pt-spark{animation:none!important;opacity:.85;transform:scale(.7)}}",
 ].join("");

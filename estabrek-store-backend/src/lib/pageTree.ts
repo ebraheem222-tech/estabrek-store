@@ -388,6 +388,8 @@ export const ENTER_KINDS = [
   "letters", "lines", "scramble", "typewriter", "count",
   // From the theme library: a split-flap board's letters flipping to their own.
   "flap",
+  // From its Dynamic sites: words flipping up into place in 3D, and a rise with a 3D tip forward.
+  "flip-words", "rise-3d",
 ] as const;
 // "type" types its words, waits and takes them back, again and again.
 export const LOOP_KINDS = ["float", "pulse", "spin", "wobble", "swing", "breathe", "bounce", "morph", "dash", "type"] as const;
@@ -404,6 +406,8 @@ export const HOVER_KINDS = [
   "lift", "grow", "tilt", "magnetic", "glow", "zoom",
   "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "flip", "spin", "pop",
   "spotlight", "ripple", "spring", "jelly",
+  // From the theme library's Dynamic sites: it leans toward the mouse in 3D with a glare that follows it.
+  "glare",
 ] as const;
 // From the theme library, for words: letters that answer the pointer ("proximity"), words drawn in particles ("particles").
 export const FX_KINDS = ["shine", "gradient", "grain", "proximity", "particles"] as const;
@@ -1203,12 +1207,34 @@ const GameSpecSchema = z.object({
   });
 });
 
+/**
+ * The page's look switcher (the shop's pageTree/switcher.ts, TreeSwitch.tsx): 2–4 looks a shopper switches the whole
+ * page between, each three colours (ground, words, accent) or none (the store's own), and the reveal it plays
+ * (the theme library's Dynamic sites' reveals, pageTree/reveals.ts REVEALS).
+ */
+export const SWITCH_REVEALS = [
+  "fade", "ripple", "ink", "iris", "mist", "drop", "turn", "flip", "cube", "drip", "dither", "roller",
+  "crt", "wiper", "slice", "flicker", "dive", "sweep", "doors", "tiles", "pluck", "none",
+] as const;
+const hex6 = z.string().trim().regex(/^#[0-9a-f]{6}$/i, "A colour like #1a2b3c");
+const PageSwitcher = z
+  .object({
+    looks: z.array(z.object({ name: local(24).optional(), bg: hex6.optional(), text: hex6.optional(), accent: hex6.optional() }).strict()).min(2).max(4),
+    reveal: z.enum(SWITCH_REVEALS).optional(),
+    place: z.enum(["side", "bottom", "top"]).optional(),
+    tour: z.boolean().optional(),
+    keys: z.boolean().optional(),
+    label: local(24).optional(),
+  })
+  .strict();
+
 export const NODE_PROPS: Record<NodeType, z.ZodType> = {
   // `smooth`: the page scrolls smoothly (Lenis), for whoever hasn't asked their device for less motion.
   // `cursor`: a mark that follows the mouse (a dot, a ring, or one that turns what's under it around), with
   // an element's `cursorText` in it while the mouse is over that element.
   // perfAuto: false = the shop's automatic lightening off for this page (pageTree/perf.ts autoOf).
-  page: z.object({ looks: Looks.optional(), smooth: z.boolean().optional(), perfAuto: z.boolean().optional(), commerceVersion: z.literal(1).optional(), cursor: z.object({ kind: z.enum(["dot", "ring", "blend"]), color: color.optional(), size: px(8, 120).optional() }).optional() }),
+  // `switcher`: the page's look switcher (PageSwitcher above).
+  page: z.object({ looks: Looks.optional(), smooth: z.boolean().optional(), perfAuto: z.boolean().optional(), commerceVersion: z.literal(1).optional(), cursor: z.object({ kind: z.enum(["dot", "ring", "blend"]), color: color.optional(), size: px(8, 120).optional() }).optional(), switcher: PageSwitcher.optional() }),
   section: z.object({
     tag: z.enum(["section", "header", "footer", "aside"]).optional(),
     anchor: z.string().trim().regex(/^[A-Za-z][\w-]{0,40}$/).optional(),

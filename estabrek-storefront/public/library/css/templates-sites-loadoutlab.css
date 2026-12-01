@@ -1108,3 +1108,109 @@
 .lx-f-templates-sites-loadoutlab .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+.lx-f-templates-sites-loadoutlab .dyn {
+  --dy-line: var(--dy-fg);
+  @supports (color: color-mix(in lab, red, red)) {
+    --dy-line: color-mix(in oklab, var(--dy-fg) 14%, transparent);
+  }
+  --dy-soft: var(--dy-fg);
+  @supports (color: color-mix(in lab, red, red)) {
+    --dy-soft: color-mix(in oklab, var(--dy-fg) 6%, transparent);
+  }
+  --dy-mute: var(--dy-fg);
+  @supports (color: color-mix(in lab, red, red)) {
+    --dy-mute: color-mix(in oklab, var(--dy-fg) 66%, transparent);
+  }
+  --dy-faint: var(--dy-fg);
+  @supports (color: color-mix(in lab, red, red)) {
+    --dy-faint: color-mix(in oklab, var(--dy-fg) 42%, transparent);
+  }
+  --dy-glass: var(--dy-sf);
+  @supports (color: color-mix(in lab, red, red)) {
+    --dy-glass: color-mix(in oklab, var(--dy-sf) 62%, transparent);
+  }
+  background: var(--dy-bg);
+  color: var(--dy-fg);
+  transition: --dy-bg 0.9s ease, --dy-fg 0.9s ease, --dy-ac 0.9s ease, --dy-ac2 0.9s ease, --dy-sf 0.9s ease;
+}
+.lx-f-templates-sites-loadoutlab .dyn ::selection {
+  background: var(--dy-ac);
+  @supports (color: color-mix(in lab, red, red)) {
+    background: color-mix(in oklab, var(--dy-ac) 45%, transparent);
+  }
+  color: var(--dy-fg);
+}
+.lx-f-templates-sites-loadoutlab .dyn.dy-slow {
+  transition-duration: 1.8s;
+}
+html[data-dy-vt] .lx-f-templates-sites-loadoutlab .dyn {
+  transition: none;
+}
+html[data-dy-vt]::view-transition-old(root), html[data-dy-vt]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+.lx-f-templates-sites-loadoutlab .dy-display {
+  font-family: var(--dy-font, var(--font-display));
+}
+.lx-f-templates-sites-loadoutlab .dy-tilt {
+  position: relative;
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transform-style: preserve-3d;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.lx-f-templates-sites-loadoutlab .dy-tilt:hover {
+  transition-duration: 0.15s;
+}
+.lx-f-templates-sites-loadoutlab .dy-tilt .dy-pop {
+  transform: translateZ(50px);
+}
+.lx-f-templates-sites-loadoutlab .dy-tilt .dy-pop-sm {
+  transform: translateZ(26px);
+}
+.lx-f-templates-sites-loadoutlab .dy-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), color-mix(in srgb, var(--lx-ffffff, #ffffff) 28%, transparent), transparent 55%);
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.lx-f-templates-sites-loadoutlab .dy-tilt:hover .dy-glare {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lx-f-templates-sites-loadoutlab .dyn {
+    transition: none;
+  }
+  .lx-f-templates-sites-loadoutlab .dy-tilt {
+    transform: none !important;
+  }
+}
+html[data-dy-vt="turn"]::view-transition-old(root) {
+  z-index: 2;
+  transform-origin: 0 50%;
+  backface-visibility: hidden;
+  box-shadow: 30px 0 60px color-mix(in srgb, var(--lx-000000, #000000) 35%, transparent);
+}
+html[data-dy-vt="turn"]::view-transition-new(root) {
+  z-index: 1;
+}
+html[data-dy-vt="dither"]::view-transition-new(root) {
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+}
+html[data-dy-vt="iris"]::view-transition, html[data-dy-vt="crt"]::view-transition {
+  background: var(--lx-050505, #050505);
+}
+html[data-dy-vt="flip"]::view-transition, html[data-dy-vt="cube"]::view-transition, html[data-dy-vt="flicker"]::view-transition {
+  background: var(--lx-050505, #050505);
+}
+html[data-dy-vt="doors"]::view-transition, html[data-dy-vt="dive"]::view-transition {
+  background: var(--lx-050505, #050505);
+}

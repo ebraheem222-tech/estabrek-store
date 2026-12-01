@@ -10,9 +10,9 @@ import { styleOp } from "../columns";
 import { motionOp, type Motion } from "../look";
 
 export type Style = Record<string, unknown>;
-export type ReadyKind = "button" | "card" | "type" | "paint" | "frame" | "background" | "shadow" | "hover" | "entrance" | "edge";
-/** A ready look: its kind, its group in the gallery, its name, what it sets; `for` = only these elements. */
-export type Ready = { id: string; kind: ReadyKind; group: string; name: () => string; style?: Style; motion?: Motion; edge?: string; for?: readonly string[] };
+export type ReadyKind = "button" | "card" | "type" | "paint" | "frame" | "background" | "shadow" | "hover" | "entrance" | "loop" | "scroll" | "shine" | "live" | "edge";
+/** A ready look: its kind, its group in the gallery, its name, what it sets (its style, motion or settings); `for` = only these elements. */
+export type Ready = { id: string; kind: ReadyKind; group: string; name: () => string; style?: Style; motion?: Motion; props?: Record<string, unknown>; edge?: string; for?: readonly string[] };
 
 /** What holds other things, and the blocks that draw their own content: a card or a background goes around any of them. */
 const BOXES = [
@@ -25,7 +25,7 @@ const WORDS = ["heading", "text", "button", "headline"] as const;
 /** Pictures and clips, and what's shown in a frame like one (a drawing, a 3D model, a map, a before/after). */
 const PICTURES = ["image", "video", "slider", "product360", "svg", "model3d", "glScene", "lottie", "rive", "beforeAfter", "hotspots", "map"] as const;
 /** What each kind of look is called, the elements it fits ("*" = any), and the style and motion keys it owns. */
-export const KINDS: Record<ReadyKind, { name: () => string; types: readonly string[]; owns: readonly string[]; moves?: ReadonlyArray<keyof Motion> }> = {
+export const KINDS: Record<ReadyKind, { name: () => string; types: readonly string[]; owns: readonly string[]; moves?: ReadonlyArray<keyof Motion>; sets?: readonly string[] }> = {
   button: {
     name: () => tr("أزرار", "Buttons"), types: ["button"],
     owns: ["bg", "gradient", "mesh", "color", "radius", "border", "shadow", "shade", "glow", "backdrop", "weight", "letterSpacing", "caps", "pad", "stroke", "fill", "shadows", "decoration", "hover", "pressed", "focused", "transition"],
@@ -39,9 +39,15 @@ export const KINDS: Record<ReadyKind, { name: () => string; types: readonly stri
   shadow: { name: () => tr("ظلال وزجاج", "Shadows and glass"), types: ["*"], owns: ["shadow", "shade", "glow", "backdrop"] },
   hover: { name: () => tr("لما الماوس فوقه", "On hover"), types: ["*"], owns: ["hover", "transition"], moves: ["hover"] },
   entrance: { name: () => tr("دخول", "Coming in"), types: ["*"], owns: [], moves: ["enter"] },
+  loop: { name: () => tr("بيضل يتحرك", "Keeps moving"), types: ["*"], owns: [], moves: ["loop"] },
+  scroll: { name: () => tr("مع السكرول", "With the scroll"), types: ["*"], owns: [], moves: ["scroll"] },
+  shine: { name: () => tr("لمعة وملمس", "Shine and texture"), types: ["*"], owns: [], moves: ["fx"] },
+  // One live background at a time (a WebGL shader or canvas, a drawn one, particles); the owner's own built WebGL
+  // scene (props.gl) is theirs and stays.
+  live: { name: () => tr("خلفيات حيّة", "Live backgrounds"), types: ["section"], owns: [], sets: ["shader", "scene", "particles"] },
   edge: { name: () => tr("حواف الأقسام", "Section edges"), types: ["section"], owns: [] },
 };
-export const KIND_ORDER: ReadyKind[] = ["button", "card", "background", "frame", "type", "paint", "shadow", "hover", "entrance", "edge"];
+export const KIND_ORDER: ReadyKind[] = ["button", "card", "background", "live", "frame", "type", "paint", "shadow", "hover", "entrance", "loop", "scroll", "shine", "edge"];
 
 /** Whether a look fits an element of this type. */
 export const fits = (r: Ready, type: string) => (KINDS[r.kind].types.includes("*") ? !["page", "legacy", "roseBlock", "block"].includes(type) : KINDS[r.kind].types.includes(type)) && (!r.for || r.for.includes(type));
@@ -59,6 +65,13 @@ export function lookOps(n: PageTreeNode, screen: TreeScreen, r: Ready, edgeArt?:
     if (!art) return [];
     const edges = (n.props?.edges && typeof n.props.edges === "object" ? n.props.edges : {}) as Record<string, Record<string, unknown> | undefined>;
     return [{ op: "setProps", nodeId: n.id, props: { ...n.props, edges: { ...edges, bottom: { height: 80, color: "bg", ...edges.bottom, art } } } }];
+  }
+  // Its kind's settings (a live background replaces the one it had).
+  if (k.sets?.length || r.props) {
+    const props: Record<string, unknown> = { ...(n.props ?? {}) };
+    for (const key of k.sets ?? []) delete props[key];
+    Object.assign(props, structuredClone(r.props ?? {}));
+    if (JSON.stringify(props) !== JSON.stringify(n.props ?? {})) ops.push({ op: "setProps", nodeId: n.id, props });
   }
   // Its kind's keys (cleared when it has none of its own), and anything else it sets.
   const patch = { ...Object.fromEntries(k.owns.map((key) => [key, null])), ...(r.style ?? {}) };
@@ -84,7 +97,11 @@ export function withLook(n: PageTreeNode, screen: TreeScreen, r: Ready): PageTre
   const motion: Record<string, unknown> = { ...((n.motion ?? {}) as Record<string, unknown>) };
   for (const key of k.moves ?? []) delete motion[key];
   Object.assign(motion, r.motion ?? {});
-  return { ...n, style, motion };
+  if (!k.sets?.length && !r.props) return { ...n, style, motion };
+  const props: Record<string, unknown> = { ...(n.props ?? {}) };
+  for (const key of k.sets ?? []) delete props[key];
+  Object.assign(props, r.props ?? {});
+  return { ...n, props, style, motion };
 }
 
 /* ---------------------------------------------------------------- colours */
