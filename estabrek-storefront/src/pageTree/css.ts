@@ -739,6 +739,9 @@ export function treeFamilies(tree: PageTree, site: SiteStyle[] = []): Set<string
   walk(tree.root);
   for (const [, look] of looksOf(tree)) add(look.style);
   for (const s of site) add(s.style);
+  // The page's look switcher: each look's headings' font (switcher.ts), fetched with the page's own.
+  const switched = tree.root.props?.switcher?.looks;
+  if (Array.isArray(switched)) for (const l of switched) if (typeof l?.font === "string" && /^[a-z0-9][a-z0-9-]{0,40}$/.test(l.font)) out.add(l.font);
   return out;
 }
 
@@ -1035,6 +1038,9 @@ export const BASE_CSS = [
   "[data-pt-denied=lock]{opacity:.55;cursor:not-allowed}[data-pt-busy]{cursor:progress}",
   // An element with a time to show stays out until TreeWhen.tsx marks it as its time; words only screen readers hear.
   "[data-pt-when]:not([data-pt-when-on]){display:none!important}",
+  // Shown in some of the page's looks only (props.onLooks, TreeSwitch marks the one on): before the switcher runs, and
+  // on a page without one, the first look is the one on.
+  `${[0, 1, 2, 3].map((k) => `html[data-pt-look-i="${k}"] [data-pt-looks]:not([data-pt-looks~="${k}"])`).join(",")},html:not([data-pt-look-i]) [data-pt-looks]:not([data-pt-looks~="0"]){display:none!important}`,
   ".pt-sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
   ".pt{box-sizing:border-box;min-width:0}",
   ".pt-section{position:relative;width:100%;padding-block:56px}",

@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { checkTree, SWITCH_REVEALS } from "../lib/pageTree.js";
 import { applyOps, draftFromPage } from "../lib/pageDraft.js";
 import { REVEALS } from "../../../estabrek-storefront/src/pageTree/reveals";
-import { switcherOf } from "../../../estabrek-storefront/src/pageTree/switcher";
+import { lookIndexes, switcherOf } from "../../../estabrek-storefront/src/pageTree/switcher";
+import { treeFamilies } from "../../../estabrek-storefront/src/pageTree/css";
 import { REVEAL_IDS, SWITCHER_PRESETS } from "../../../estabrek-admin/src/studio/SwitcherPanel";
 
 // The page's look switcher (the theme library's Dynamic sites' trick): 2–4 looks a shopper switches the whole page
@@ -64,5 +65,30 @@ describe("the look switcher", () => {
     expect(switcherOf({ looks: [{ bg: "#fff", text: "#000000", accent: "#ff0000" }, {}], reveal: "boom" }, "en", "en")).toMatchObject({ reveal: "ripple", looks: [{ vars: null }, { vars: null }] });
     expect(switcherOf({ looks: [{}] }, "en", "en")).toBeNull();
     expect(switcherOf("ripple", "en", "en")).toBeNull();
+  });
+
+  test("content per look: an element shows in some looks only; each look its headings' font", () => {
+    const tree = (onLooks: unknown, font: unknown = "abril-fatface") => ({
+      version: 1,
+      root: { id: "page", type: "page", props: { switcher: { ...seasons, looks: [{ ...seasons.looks[0], font }, seasons.looks[1]] } }, children: [
+        { id: "s", type: "section", props: {}, children: [{ id: "h", type: "heading", props: { level: 2, text: { en: "Bloom" }, onLooks } }] },
+      ] },
+    });
+    expect(ok(tree([0]))).toEqual([]);
+    expect(ok(tree([1, 0]))).toEqual([]);
+    expect(ok(tree([4]))).not.toEqual([]);
+    expect(ok(tree([0, 0]))).not.toEqual([]);
+    expect(ok(tree([]))).not.toEqual([]);
+    expect(ok(tree([0], "Not A Font!"))).not.toEqual([]);
+    // Kept as saved.
+    const r = checkTree(tree([1, 0]));
+    expect(r.ok && (r.tree as any).root.children[0].children[0].props.onLooks).toEqual([1, 0]);
+    // The shop: the looks in order, nothing else; a look's font as its stack, fetched with the page's fonts.
+    expect(lookIndexes([2, 0, 2, 7, -1, "1", 1.5])).toEqual([0, 2]);
+    expect(lookIndexes("0")).toEqual([]);
+    const s = switcherOf({ ...seasons, looks: [{ ...seasons.looks[0], font: "abril-fatface" }, { font: "no-such-font" }] }, "en", "en")!;
+    expect(s.looks[0].font).toMatch(/Abril Fatface/);
+    expect(s.looks[1].font).toBeUndefined();
+    expect([...treeFamilies(tree([0]) as any)]).toContain("abril-fatface");
   });
 });

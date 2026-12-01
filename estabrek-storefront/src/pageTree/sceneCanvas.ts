@@ -1345,6 +1345,8 @@ export function mountScene(canvas: HTMLCanvasElement, spec: SceneSpec): () => vo
   };
   const onLeave = () => { pointer = null; };
   observer?.observe(host); resize?.observe(host);
+  // The page's look switcher changed the theme's colours (TreeSwitch "pt-look"): drawn again in them.
+  window.addEventListener("pt-look", onResize);
   if (!resize) window.addEventListener("resize", onResize, { passive: true });
   document.addEventListener("visibilitychange", sync);
   const offIdle = onPageIdle((rest) => { if (!rest && !frame) sync(); }, { start: false });
@@ -1353,7 +1355,7 @@ export function mountScene(canvas: HTMLCanvasElement, spec: SceneSpec): () => vo
   if (visible) sync();
   return () => {
     disposed = true; stop(); observer?.disconnect(); resize?.disconnect();
-    window.removeEventListener("resize", onResize); document.removeEventListener("visibilitychange", sync); offIdle(); media?.removeEventListener("change", sync);
+    window.removeEventListener("resize", onResize); window.removeEventListener("pt-look", onResize); document.removeEventListener("visibilitychange", sync); offIdle(); media?.removeEventListener("change", sync);
     host.removeEventListener("pointermove", onPointer); host.removeEventListener("pointerleave", onLeave);
     ctx = null; pointer = null;
   };

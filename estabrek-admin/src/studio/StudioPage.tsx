@@ -72,7 +72,7 @@ import { ButtonStylePanel, MediaStylePanel, ShowOnPanel, TextStylePanel } from "
 import { EdgesPanel, ParticlesPanel, PatternPanel } from "./ShapePanels";
 import { CoverPanel, PaintPanel } from "./CoverPanel";
 import { CursorTextPanel, PageCursorPanel } from "./CursorPanel";
-import { PageSwitcherPanel } from "./SwitcherPanel";
+import { ElementLooksPanel, PageSwitcherPanel } from "./SwitcherPanel";
 import { canCover } from "./coverPin";
 import { ScenePanel } from "./ScenePanel";
 import { ScrollEffectsPanel } from "./ScrollEffectsPanel";
@@ -99,7 +99,7 @@ import { AddPanel } from "./AddPanel";
 import { MediaLibraryModal } from "../components/media/MediaLibraryModal";
 import { VideoPickerModal } from "../components/media/VideoPickerModal";
 import { LookPanel, MotionPanel, VideoOverlayPanel } from "./LookPanels";
-import { BoxPanel, FiltersPanel, PadPanel, StatePresets, StatesBar, TransitionPanel, TypeMorePanel, boxSkip } from "./TypePanels";
+import { BoxPanel, FiltersPanel, PadPanel, StatePresets, StatesBar, TransitionPanel, TypeMorePanel, boxSkip, useTreeFonts } from "./TypePanels";
 import { SiteStyleHead, SiteStylesList, StylePickPanel, useSiteStyles } from "./SiteStylesPanel";
 import { BlockLinkPanel, MyBlocks, SaveBlockPanel } from "./BlocksPanel";
 import { ComponentDocPanel, ComponentInstancePanel, detached, MakeComponentPanel, newInstance, placeOnly, useComponents } from "./ComponentsPanel";
@@ -268,6 +268,8 @@ function StudioDocument() {
   });
   const [lang, setLang] = useState<Lang | null>(null);
   const shopLang: Lang = lang ?? (langs.enabled.includes(adminLang()) ? adminLang() : langs.default);
+  // The fonts library (a look switcher's look can give its headings one of them).
+  const treeFonts = useTreeFonts();
   const [ticket, setTicket] = useState<{ token: string; expiresAt: string } | null>(null);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [layout, setLayout] = useState<BridgeLayout | null>(null);
@@ -3553,6 +3555,7 @@ function StudioDocument() {
             <TriggersPanel key={`triggers:${selFree.id}`} node={selFree} lang={shopLang} targets={[...index.nodes.values()].filter(x => x.node.type !== "page").map(x => ({ id: x.node.id, label: x.node.name || typeLabel(x.node.type), type: x.node.type }))} busy={busy} onOps={(label, ops) => void change(label, ops)} onTest={(i, fail) => send({ type: "motionTriggerTest", nodeId: selFree.id, index: i, ...(fail ? { fail: true } : {}) })} />
             <VisualControlsPanel key={`visual:${selFree.id}`} node={selFree} targets={[...index.nodes.values()].filter(x => x.node.type !== "page").map(x => ({ id: x.node.id, label: x.node.name || x.node.type }))} busy={busy} onOps={(label, ops) => void change(label, ops)} onTest={event => send({ type: "testInteraction", nodeId: selFree.id, event })} />
             {selFree.type !== "page" ? <CursorTextPanel key={`cursor:${selFree.id}`} node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type !== "page" && index.nodes.get(index.root) ? <ElementLooksPanel key={`looks:${selFree.id}`} node={selFree} root={index.nodes.get(index.root)!.node} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} onPreview={(i) => send({ type: "pt-studio-look", index: i })} /> : null}
             {selFree.type !== "cell" ? <ShowOnPanel node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {!["section", "cell", "columns", "page", "component", "popup"].includes(selFree.type) && pageQ.data?.kind !== "component" ? <MakeComponentPanel key={`make:${selFree.id}`} node={selFree} busy={busy} onMake={(name) => makeComponent(selFree, name)} /> : null}
             {selFree.type === "section" && selNode?.parentId === index.root && pageQ.data?.kind !== "block" ? <SaveBlockPanel node={selFree} busy={busy} onSave={(name, link) => saveBlock(selFree, name, link)} /> : null}
@@ -3627,7 +3630,7 @@ function StudioDocument() {
         {selected === index.root ? <ConvertAllPanel sections={oldOnPage.map((x) => x.section)} main={main} roseOf={roseOf} busy={busy} onConvert={() => convertOld(oldOnPage.map((x) => x.node.id))} /> : null}
 
         {selected === index.root && index.nodes.get(index.root) ? <PageCursorPanel root={index.nodes.get(index.root)!.node} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
-        {selected === index.root && index.nodes.get(index.root) ? <PageSwitcherPanel root={index.nodes.get(index.root)!.node} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+        {selected === index.root && index.nodes.get(index.root) ? <PageSwitcherPanel root={index.nodes.get(index.root)!.node} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} fonts={treeFonts} onPreview={(i) => send({ type: "pt-studio-look", index: i })} /> : null}
         {selected === index.root ? (
           <label className="flex items-center justify-between gap-2 rounded-xl border border-white/8 p-3 text-xs" data-testid="studio-page-smooth">
             <span className="text-white/75">

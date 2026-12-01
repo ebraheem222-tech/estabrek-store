@@ -172,10 +172,20 @@ async function particles(els: HTMLElement[], stops: Stop[], live: Live) {
   for (const el of els) {
     const s = read<ParticleSpec>(el, "ptParticles");
     if (!s || !live()) continue;
-    // Its colour as the theme draws it (a theme colour is a CSS variable).
-    const container = await tsParticles.load({ element: el, options: particleOptions(s, getComputedStyle(el).color) });
-    if (container && live()) stops.push(() => container.destroy());
-    else container?.destroy();
+    // Its colour as the theme draws it (a theme colour is a CSS variable), and again in a look's colours when the
+    // page's look switcher changes them (TreeSwitch "pt-look").
+    let container = await tsParticles.load({ element: el, options: particleOptions(s, getComputedStyle(el).color) });
+    if (!container || !live()) { container?.destroy(); continue; }
+    let drawn = getComputedStyle(el).color;
+    const onLook = async () => {
+      const now = getComputedStyle(el).color;
+      if (now === drawn || !live()) return;
+      drawn = now;
+      container?.destroy();
+      container = await tsParticles.load({ element: el, options: particleOptions(s, now) });
+    };
+    window.addEventListener("pt-look", onLook);
+    stops.push(() => { window.removeEventListener("pt-look", onLook); container?.destroy(); });
   }
 }
 

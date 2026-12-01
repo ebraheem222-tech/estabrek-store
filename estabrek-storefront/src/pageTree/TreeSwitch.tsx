@@ -68,25 +68,38 @@ export function TreeSwitch({ revision = 0 }: { revision?: number }) {
 
   // A look's colours as one rule, on the page and every box that declares colours (marked); important, so a box's
   // own inline colours or theme class can't hide them. The store's own look takes the rule and the marks away.
+  // Which look is on is marked on the page (data-pt-look-i): elements shown in some looks only follow it (css.ts),
+  // and the live backgrounds hear "pt-look" and take the look's colours.
   const paint = useCallback((s: SwitchSpec, k: number) => {
     const look = s.looks[k];
     const root = document.documentElement;
+    root.setAttribute("data-pt-look-i", String(k));
     let sheet = document.getElementById(SHEET);
-    if (!look.vars) {
+    const decl = [
+      ...Object.entries(look.vars ?? {}).map(([v, c]) => `${v}:${c} !important`),
+      // The look's headings' font (the page tree's headings take --pt-font-heading).
+      ...(look.font ? [`--pt-font-heading:${look.font} !important`] : []),
+      ...(look.vars ? [`color-scheme:${look.dark ? "dark" : "light"}`] : []),
+    ].join(";");
+    if (!decl) {
       sheet?.remove();
       document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
       root.removeAttribute("data-pt-look");
-      return;
+    } else {
+      markDeclarers();
+      if (!sheet) {
+        sheet = document.createElement("style");
+        sheet.id = SHEET;
+        document.head.append(sheet);
+      }
+      // A look's font also straight on the page's headings: a store design's own heading rule (its h1, h2 in its
+      // display font) would otherwise win over the variable.
+      const headings = look.font ? `html[data-pt-look-i] :is(.pt-heading,.pt-headline,.pt-block-title,.pt-flip-title){font-family:${look.font} !important}` : "";
+      sheet.textContent = `html[data-pt-look-i],html[data-pt-look-i] [${MARK}]{${decl}}${headings}`;
+      if (look.vars) root.setAttribute("data-pt-look", look.dark ? "dark" : "light");
+      else root.removeAttribute("data-pt-look");
     }
-    markDeclarers();
-    if (!sheet) {
-      sheet = document.createElement("style");
-      sheet.id = SHEET;
-      document.head.append(sheet);
-    }
-    const decl = Object.entries(look.vars).map(([v, c]) => `${v}:${c} !important`).join(";");
-    sheet.textContent = `html[data-pt-look],html[data-pt-look] [${MARK}]{${decl};color-scheme:${look.dark ? "dark" : "light"}}`;
-    root.setAttribute("data-pt-look", look.dark ? "dark" : "light");
+    window.dispatchEvent(new CustomEvent("pt-look", { detail: { index: k } }));
   }, []);
 
   // The page's switcher (again when the editor changes it); the store's own colours read before any change.
@@ -110,6 +123,8 @@ export function TreeSwitch({ revision = 0 }: { revision?: number }) {
     document.getElementById(SHEET)?.remove();
     document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
     document.documentElement.removeAttribute("data-pt-look");
+    document.documentElement.removeAttribute("data-pt-look-i");
+    window.dispatchEvent(new CustomEvent("pt-look", { detail: { index: -1 } }));
   }, [pathname]);
 
   const go = useCallback((k: number, at?: { x: number; y: number }) => {
@@ -124,6 +139,23 @@ export function TreeSwitch({ revision = 0 }: { revision?: number }) {
     const x = at?.x ?? (sw ? sw.left + sw.width / 2 : innerWidth / 2);
     const y = at?.y ?? (sw ? sw.top + sw.height / 2 : innerHeight / 2);
     revealChange(s.reveal, () => { paint(s, k); setActive(k); }, x, y, dir);
+  }, [spec, paint]);
+
+  // The editor shows a look in its frame (its switcher panel's "show"): straight, no reveal. Only from the editor
+  // around this frame, and only in the frame.
+  useEffect(() => {
+    if (!spec || window.parent === window || !/\/studio-frame/.test(location.pathname)) return;
+    const on = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; index?: unknown } | null;
+      if (e.source !== window.parent || !d || d.type !== "pt-studio-look" || !Number.isInteger(d.index)) return;
+      const k = Math.min(Math.max(0, d.index as number), spec.looks.length - 1);
+      now.current = k;
+      setTouring(false);
+      paint(spec, k);
+      setActive(k);
+    };
+    addEventListener("message", on);
+    return () => removeEventListener("message", on);
   }, [spec, paint]);
 
   // Number keys pick a look (not while typing).

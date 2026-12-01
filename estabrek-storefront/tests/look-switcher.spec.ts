@@ -108,3 +108,49 @@ test("a Dynamic site from the theme library changes its whole theme live", async
   await expect.poll(() => site.innerText()).not.toBe(before);
   expect(errors).toEqual([]);
 });
+
+test("content per look: each look its own headline and font, and a live background in the look's colours", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const switcher = { reveal: "fade", looks: [SEASONS.looks[0], { ...SEASONS.looks[2], font: "abril-fatface" }] };
+  const nodes = [{
+    id: "s1", type: "section", props: { contained: true, shader: { kind: "aurora", bg: "bg", c1: "accent" } }, style: { base: { minHeight: "70vh", pad: [60, 24, 60, 24] } }, children: [
+      { id: "hs", type: "heading", props: { level: 1, text: { en: "Bloom, slowly" }, onLooks: [0] } },
+      { id: "ha", type: "heading", props: { level: 1, text: { en: "Golden hour" }, onLooks: [1] } },
+      { id: "t1", type: "text", props: { text: { en: "Shown in every look" } } },
+    ],
+  }];
+  await page.request.post(`${API}/__test/library-page`, { data: { nodes, rootProps: { switcher } } });
+  await fresh(page.request);
+  await page.context().addCookies([{ name: "shop-lang", value: "en", url: SITE }]);
+  await page.goto("/library-demo");
+  await expect(page.getByTestId("pt-switch")).toBeVisible({ timeout: 60_000 });
+  const spring = page.getByRole("heading", { name: "Bloom, slowly" });
+  const autumn = page.getByRole("heading", { name: "Golden hour" });
+  await expect(spring).toBeVisible();
+  await expect(autumn).toBeHidden();
+  await expect(page.getByText("Shown in every look")).toBeVisible();
+  // The live background is running; the switch is heard ("pt-look") and the background starts again in the look's colours.
+  const shader = page.locator(".pt-s1 .pt-shader");
+  await expect(shader).toHaveAttribute("data-shader-state", /running|still/);
+  await page.evaluate(() => {
+    (window as unknown as { heard: number[] }).heard = [];
+    addEventListener("pt-look", (e) => (window as unknown as { heard: number[] }).heard.push((e as CustomEvent<{ index: number }>).detail.index));
+    (window as unknown as { firstCanvas: Element | null }).firstCanvas = document.querySelector(".pt-s1 .pt-shader canvas");
+  });
+  await page.keyboard.press("2");
+  await expect(autumn).toBeVisible();
+  await expect(spring).toBeHidden();
+  await expect(page.getByText("Shown in every look")).toBeVisible();
+  // Its headings in the look's font.
+  await expect.poll(() => autumn.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/Abril Fatface/);
+  expect(await page.evaluate(() => (window as unknown as { heard: number[] }).heard)).toContain(1);
+  await expect.poll(() => page.evaluate(() => { const c = document.querySelector(".pt-s1 .pt-shader canvas"); return Boolean(c) && c !== (window as unknown as { firstCanvas: Element | null }).firstCanvas; })).toBe(true);
+  // Back to the first look: its headline again, the store's headings' font.
+  await page.keyboard.press("1");
+  await expect(spring).toBeVisible();
+  await expect(autumn).toBeHidden();
+  await expect.poll(() => spring.evaluate((el) => getComputedStyle(el).fontFamily)).not.toMatch(/Abril Fatface/);
+  expect(errors).toEqual([]);
+});

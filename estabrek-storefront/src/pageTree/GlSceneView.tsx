@@ -28,6 +28,16 @@ export function GlSceneView({ spec, css, mode, height, label }: { spec: GlSpec; 
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"idle" | "running" | "still" | "none">("idle");
   const key = JSON.stringify([spec, css, mode]);
+  // The page's look switcher changed the theme's colours (TreeSwitch "pt-look"): a scene drawn in them starts again
+  // in them (one in colours of its own stays as it is).
+  const [tone, setTone] = useState(0);
+  useEffect(() => {
+    const themed = [...css.bg, ...css.layers.flat()].some((c) => c && !/^#[0-9a-f]{6}$/i.test(c));
+    if (!themed) return;
+    const on = () => setTone((t) => t + 1);
+    window.addEventListener("pt-look", on);
+    return () => window.removeEventListener("pt-look", on);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -168,7 +178,7 @@ export function GlSceneView({ spec, css, mode, height, label }: { spec: GlSpec; 
     };
     // `key` holds everything the scene is drawn from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, tone]);
 
   const style: CSSProperties = {
     ...(mode === "element" && height ? ({ "--pt-gl-h": `${height}px` } as CSSProperties) : {}),

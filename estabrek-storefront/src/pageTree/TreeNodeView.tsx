@@ -5,6 +5,7 @@
  * prefix; links and file addresses are checked again before they're used.
  */
 import { videoPlay } from "./videoPlay";
+import { lookIndexes } from "./switcher";
 import type { CatalogProduct } from "@/lib/catalog";
 import { cloneElement, isValidElement, type CSSProperties, type ReactNode } from "react";
 import type { ProductMini } from "@/cms/types";
@@ -114,6 +115,8 @@ function waysOf(ctx: TreeCtx): FormWay[] {
 /** One of a list, or the default. */
 const pick = <T extends string>(v: unknown, list: readonly T[], def: T): T => (typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : def);
 
+/** The looks of the page's switcher an element shows in ("0 2"), or "" for every look (switcher.ts). */
+const onLooksOf = (v: unknown) => lookIndexes(v).join(" ");
 const HOVER_CLASS: Record<string, string> ={ glow: "pt-hv-glow", zoom: "pt-hv-zoom", spotlight: "pt-hv-spot", ripple: "pt-hv-ripple", glare: "pt-hv-glare" };
 const cls = (n: TreeNode, ...more: string[]) =>
   ["pt", `pt-${n.type}`, /^[A-Za-z0-9_-]{1,40}$/.test(n.id) ? `pt-${n.id}` : "", styleClass(n.props?.styleId), HOVER_CLASS[motionOf(n)?.hover?.kind ?? ""] ?? "", n.type !== "popup" && (n.props?.edges?.top || n.props?.edges?.bottom) ? "pt-has-edges" : "", ...more].filter(Boolean).join(" ");
@@ -169,7 +172,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
   const live = !ctx.inRows;
   // Its time to show (TreeWhen marks it when that's now; the stylesheet leaves it out until then).
   const when = node.type === "page" ? undefined : whenOf(p.when);
-  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(node.style?.base?.bg === "deep" ? { "data-pt-deep": "" } : {}), ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}) };
+  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(node.style?.base?.bg === "deep" ? { "data-pt-deep": "" } : {}), ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}), ...(onLooksOf(p.onLooks) ? { "data-pt-looks": onLooksOf(p.onLooks) } : {}) };
   // What the row fills in each copy of the card: the element's connections to the table's fields (rowsSpec.ts).
   const row = ctx.inRows ? rowBind(p.bind) : {};
   const rowWords = (ref: string | undefined, content: ReactNode) => (ref ? <span data-pt-row-text={ref}>{content}</span> : content);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { PageSwitcherPanel, SWITCHER_PRESETS, type PageSwitcherSpec } from "./SwitcherPanel";
+import { ElementLooksPanel, PageSwitcherPanel, SWITCHER_PRESETS, type PageSwitcherSpec } from "./SwitcherPanel";
 import { simulate } from "./draft";
 import type { PageDraft, PageDraftOp, PageTreeNode } from "../api/pages.api";
 
@@ -55,5 +55,43 @@ describe("the page's look switcher in the editor", () => {
     const on = simulate(d, { op: "setProps", nodeId: "page", props: { switcher: SWITCHER_PRESETS[0].spec } });
     expect(on.tree.root.props).toEqual({ smooth: true, switcher: SWITCHER_PRESETS[0].spec });
     expect(simulate(on, { op: "setProps", nodeId: "page", props: { switcher: null } }).tree.root.props).toEqual({ smooth: true });
+  });
+
+  it("each look its headings' font, and any look shown on the editor's page", () => {
+    const r = recorder();
+    const shown: number[] = [];
+    const two = { looks: [{ name: { en: "Day" } }, { name: { en: "Night" }, bg: "#0b1020", text: "#e8ecf8", accent: "#8ab4ff" }] };
+    const view = render(<PageSwitcherPanel root={root({ switcher: two })} lang="en" busy={false} onOps={r.onOps} fonts={[{ slug: "abril-fatface", name: "Abril Fatface" }]} onPreview={(i) => shown.push(i)} />);
+    fireEvent.change(view.container.querySelector('[data-switch-font="1"]')!, { target: { value: "abril-fatface" } });
+    expect(lastSwitcher(r.edits)!.looks[1]).toMatchObject({ font: "abril-fatface", bg: "#0b1020" });
+    fireEvent.click(view.container.querySelector('[data-switch-show="1"]')!);
+    expect(shown).toEqual([1]);
+    // The store's own colours keep the look's font.
+    view.rerender(<PageSwitcherPanel root={root({ switcher: { looks: [two.looks[0], { ...two.looks[1], font: "abril-fatface" }] } })} lang="en" busy={false} onOps={r.onOps} fonts={[{ slug: "abril-fatface", name: "Abril Fatface" }]} />);
+    fireEvent.click(view.container.querySelector('[data-switch-look="1"] input[type="checkbox"]')!);
+    expect(lastSwitcher(r.edits)!.looks[1]).toEqual({ name: { en: "Night" }, font: "abril-fatface" });
+    expect(screen.queryByTestId("studio-switch-preview")).toBeNull();
+  });
+
+  it("an element shows in some of the page's looks only, and is seen in one of them", () => {
+    const r = recorder();
+    const shown: number[] = [];
+    const page = root({ switcher: { looks: [{ name: { en: "Spring" } }, { name: { en: "Summer" } }, { name: { en: "Autumn" } }] } });
+    const heading: PageTreeNode = { id: "h", type: "heading", props: { level: 2, text: { en: "Bloom" } } };
+    const view = render(<ElementLooksPanel node={heading} root={page} lang="en" busy={false} onOps={r.onOps} onPreview={(i) => shown.push(i)} />);
+    expect(view.container.querySelector('[data-element-look="all"]')!.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(view.container.querySelector('[data-element-look="2"]')!);
+    expect(r.edits.at(-1)).toEqual({ op: "setProps", nodeId: "h", props: { level: 2, text: { en: "Bloom" }, onLooks: [2] } });
+    expect(shown).toEqual([2]);
+    view.rerender(<ElementLooksPanel node={{ ...heading, props: { ...heading.props, onLooks: [2] } }} root={page} lang="en" busy={false} onOps={r.onOps} />);
+    fireEvent.click(view.container.querySelector('[data-element-look="0"]')!);
+    expect((r.edits.at(-1) as unknown as { props: { onLooks: number[] } }).props.onLooks).toEqual([0, 2]);
+    // Every look again: shown always (no list kept).
+    fireEvent.click(view.container.querySelector('[data-element-look="all"]')!);
+    expect((r.edits.at(-1) as unknown as { props: { onLooks?: number[] } }).props.onLooks).toBeUndefined();
+    // No switcher on the page: nothing to choose.
+    cleanup();
+    const none = render(<ElementLooksPanel node={heading} root={root()} lang="en" busy={false} onOps={r.onOps} />);
+    expect(none.container.innerHTML).toBe("");
   });
 });
