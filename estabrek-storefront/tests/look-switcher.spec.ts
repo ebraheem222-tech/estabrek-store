@@ -80,6 +80,8 @@ test("the look switcher: a dock of looks, a reveal between them, keys, and the s
   await dock.getByRole("button", { name: "My store (4)" }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-pt-look", /.+/);
   await expect.poll(() => page.evaluate(() => Boolean(document.getElementById("pt-switch-look") || document.querySelector("[data-pt-painted]")))).toBe(false);
+  // Read once the button's own colour fade (.pt-btn's transition) has settled: mid-fade it's still the look's.
+  await expect.poll(() => page.getByRole("link", { name: "Shop now" }).evaluate((el) => el.getAnimations().length)).toBe(0);
   expect(["rgb(228, 106, 154)", "rgb(224, 122, 63)"]).not.toContain(await buttonBg(page));
 
   // ▶ tours the looks; whoever asked for less motion gets the colours with no reveal.
