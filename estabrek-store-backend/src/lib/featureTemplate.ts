@@ -29,11 +29,15 @@ import { SettingsSchema } from "./dataApi.js";
 import { checkTree, type PageTree } from "./pageTree.js";
 import { storeTarget } from "./storeLinks.js";
 import { isStorePage } from "./featureGate.js";
+import { SettingDeclsSchema } from "./siteSettings.js";
+import { PanelSchema, panelProblems } from "./sitePanel.js";
+import { WaitsSchema, waitProblems } from "./siteWaits.js";
 
 export const TEMPLATE_FORMAT = "estabrek.feature" as const;
 export const TEMPLATE_FORMAT_VERSION = 1 as const;
 /** A file's size, and what one feature can hold (60 things in all: myFeatures FEATURE_LIMITS.items). */
-export const TEMPLATE_LIMITS = { tables: 20, functions: 30, pages: 10, bytes: 1_500_000, needs: 20, notes: 60, /** Ready rows per table (a whole site's menu, team, questions…). */ rows: 60 } as const;
+// pages: a whole site (a game server: its home, rules, applications and a page for each job, appeals…) takes more than ten.
+export const TEMPLATE_LIMITS = { tables: 20, functions: 30, pages: 24, bytes: 1_500_000, needs: 20, notes: 60, /** Ready rows per table (a whole site's menu, team, questions…). */ rows: 60 } as const;
 
 /** A thing's name inside the file: how its steps, lists and upgrades find it. */
 export const TEMPLATE_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/;
@@ -118,6 +122,22 @@ const TemplatePage = z
   })
   .strict();
 
+/**
+ * A whole site's choices as its install wizard made them (admin studio/templates/sites/choices.ts): the
+ * business's own details, the modules it runs with, its home's composition and how much it moves. Kept
+ * with the file it installed, so an upgrade builds the newer version with the same choices.
+ */
+const Short = z.string().trim().max(120);
+export const SiteChoicesSchema = z
+  .object({
+    biz: z.object({ name: LocalSchema, address: LocalSchema, hours: LocalSchema, phone: z.string().trim().max(40), email: Short, city: Short }).partial().strict().optional(),
+    modules: z.array(Key).max(40).optional(),
+    look: z.number().int().min(0).max(99).optional(),
+    motion: z.enum(["calm", "rich"]).optional(),
+  })
+  .strict();
+export type SiteChoices = z.infer<typeof SiteChoicesSchema>;
+
 export const TemplateSchema = z
   .object({
     format: z.literal(TEMPLATE_FORMAT),
@@ -132,6 +152,14 @@ export const TemplateSchema = z
     /** What its functions name and the other store keeps for itself: secrets by name, sites by host. */
     needs: z.object({ secrets: z.array(z.string().regex(SECRET_NAME)).max(TEMPLATE_LIMITS.needs).default([]), sites: z.array(z.string().max(253)).max(TEMPLATE_LIMITS.needs).default([]) }).strict().optional(),
     exportedAt: z.string().max(40).optional(),
+    /** A whole site's wizard choices (kept, never acted on here: the pages already carry them). */
+    site: SiteChoicesSchema.optional(),
+    /** A whole site's settings (lib/siteSettings.ts): what its owner can change, read by its functions and pages. */
+    settings: SettingDeclsSchema.optional(),
+    /** A whole site's own pages in the admin's menu (lib/sitePanel.ts): numbers, queues, saved tables, settings, quick actions. */
+    panel: PanelSchema.optional(),
+    /** A whole site's rules on what its visitors add (lib/siteWaits.ts): once, and again only after some days. */
+    waits: WaitsSchema.optional(),
   })
   .strict()
   .superRefine((t, ctx) => {
@@ -143,6 +171,10 @@ export const TemplateSchema = z
         if (keys.indexOf(k) !== i) ctx.addIssue({ code: "custom", path: [what, i, "key"], message: `Two ${what} have the key "${k}"` });
       });
     }
+    // A site's panel reads only its own tables, their fields, and its own settings.
+    if (t.panel) for (const p of panelProblems(t.panel, t.tables, (t.settings ?? []).map((d) => d.key))) ctx.addIssue({ code: "custom", path: p.at.split(".").map((x) => (/^\d+$/.test(x) ? Number(x) : x)), message: p.message });
+    // Its rules too: its own tables and fields, and its own number settings.
+    if (t.waits) for (const p of waitProblems(t.waits, t.tables, t.settings ?? [])) ctx.addIssue({ code: "custom", path: p.at.split(".").map((x) => (/^\d+$/.test(x) ? Number(x) : x)), message: p.message });
     t.pages.forEach((p, i) => {
       if (isStorePage(p.slug)) ctx.addIssue({ code: "custom", path: ["pages", i, "slug"], message: "The home, the shop and the cart are the store's own pages" });
       else if (RESERVED_SLUGS.has(p.slug.split("/")[1] ?? "")) ctx.addIssue({ code: "custom", path: ["pages", i, "slug"], message: "The shop already uses this address" });

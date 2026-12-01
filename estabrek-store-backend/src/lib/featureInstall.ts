@@ -58,7 +58,8 @@ export function installedOf(raw: unknown): Installed | null {
 /** What the feature's page says about where it came from. */
 export const installedView = (raw: unknown) => {
   const t = installedOf(raw);
-  return t ? { key: t.key, version: t.version, name: t.name, installedAt: t.installedAt, ...(t.upgradedAt ? { upgradedAt: t.upgradedAt, from: t.from ?? null } : {}) } : null;
+  // A whole site's wizard choices: the admin builds its upgrades with them.
+  return t ? { key: t.key, version: t.version, name: t.name, installedAt: t.installedAt, ...(t.upgradedAt ? { upgradedAt: t.upgradedAt, from: t.from ?? null } : {}), ...(t.file.site ? { site: t.file.site } : {}) } : null;
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -95,7 +96,7 @@ export async function exportFeature(featureId: string, opts: { key?: string; ver
   if (came) for (const kind of ["table", "function", "page"] as const) for (const [key, id] of Object.entries(came.ids[kind] ?? {})) keys.set(`${kind}:${id}`, key);
   const lang = opts.lang ?? "ar";
   const name: Local = came && nameIn(came.name, lang) === feature.name ? came.name : { [lang]: feature.name };
-  return toTemplate({
+  const out = toTemplate({
     key: opts.key ?? came?.key ?? keyFrom(feature.name, feature.id),
     version: opts.version ?? (came ? nextMinor(came.version) : "1.0.0"),
     name,
@@ -105,6 +106,13 @@ export async function exportFeature(featureId: string, opts: { key?: string; ver
     pages: sorted(pages, "page").map((p) => ({ id: p.id, name: p.name, slug: p.slug, tree: treeOf(p), seoTitle: p.seoTitle, seoDescription: p.seoDescription })),
     keyOf: (kind, id) => keys.get(`${kind}:${id}`) ?? id,
   });
+  // A whole site's settings go with it as its file declared them (lib/siteSettings.ts); the owner's values stay here.
+  if (came?.file.settings?.length) out.template.settings = came.file.settings;
+  // Its panel too (lib/sitePanel.ts): it names the tables by their keys, which the export keeps.
+  if (came?.file.panel?.length) out.template.panel = came.file.panel;
+  // And its rules on what its visitors add (lib/siteWaits.ts), by the same keys.
+  if (came?.file.waits?.length) out.template.waits = came.file.waits;
+  return out;
 }
 
 /* ---------------- Preview and install ---------------- */

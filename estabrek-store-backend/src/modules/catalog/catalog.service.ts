@@ -258,6 +258,10 @@ const baseProductSelect = {
   isProtected: true,
   deliveryMinDays: true,
   deliveryMaxDays: true,
+  // «شوفها على حيطك»: a piece for a wall, its real size and frame.
+  wallWidthCm: true,
+  wallHeightCm: true,
+  wallFrame: true,
   createdAt: true,
   updatedAt: true,
 };
@@ -291,6 +295,7 @@ function buildItemsSelect(lite: boolean) {
             dominantColorHex: true,
             palette: true,
             blurDataUrl: true,
+            depthUrl: true,
           },
         },
         variants: {
@@ -319,6 +324,7 @@ function buildItemsSelect(lite: boolean) {
           isPrimary: true,
           view: true,
           blurDataUrl: true,
+          depthUrl: true,
         },
       },
       variants: {
@@ -1031,6 +1037,7 @@ export async function getProductById(id: string) {
               dominantColorHex: true,
               palette: true,
               blurDataUrl: true,
+              depthUrl: true,
             },
           },
           variants: { include: { size: true } },
@@ -1075,6 +1082,7 @@ export async function getProductBySlug(slug: string) {
               dominantColorHex: true,
               palette: true,
               blurDataUrl: true,
+              depthUrl: true,
             },
           },
           variants: { include: { size: true } },
@@ -1142,6 +1150,7 @@ export async function listProductItems(productId: string) {
           dominantColorHex: true,
           palette: true,
           blurDataUrl: true,
+          depthUrl: true,
         },
       },
       variants: { include: { size: true } },
@@ -1173,6 +1182,7 @@ export async function getVariant(id: string) {
               dominantColorHex: true,
               palette: true,
               blurDataUrl: true,
+              depthUrl: true,
             },
           },
         },
@@ -1204,6 +1214,7 @@ export function listProductImages(productId: string) {
       dominantColorHex: true,
       palette: true,
       blurDataUrl: true,
+      depthUrl: true,
     },
   });
 }
@@ -1379,21 +1390,74 @@ async function computeCouponDiscountWithClient(
   return { coupon, discount };
 }
 
-type CartItemInput = { variantId: string; quantity: number };
+type LineDetail = { label: string; value: string };
+type CartItemInput = { variantId: string; quantity: number; details?: LineDetail[] };
 
-function normalizeCartItems(items: CartItemInput[]): CartItemInput[] {
-  const map = new Map<string, number>();
-  for (const it of items) {
-    const id = it.variantId;
-    const q = Math.max(1, Math.floor(it.quantity || 1));
-    map.set(id, (map.get(id) ?? 0) + q);
+/** A line's key: its variant, or its variant and the shopper's details (the shop's store/cart.tsx lineKey). */
+export function lineKey(variantId: string, details?: LineDetail[] | null): string {
+  return details?.length ? `${variantId}|${details.map((d) => `${d.label}=${d.value}`).join("|")}` : variantId;
+}
+
+/**
+ * A booked time (the booking calendar, plan 3.6c): a line's detail whose value is "YYYY-MM-DD HH:MM" (the shop
+ * writes it so in every language). One order holds a time of a product until it is turned down, cancelled or
+ * refunded.
+ */
+export const SLOT = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/;
+export const slotOf = (details?: LineDetail[] | null) => details?.find((d) => SLOT.test(d.value))?.value ?? null;
+const HOLDING = ["NEW", "CONTACTED", "ACCEPTED", "SHIPPED", "CLOSED"] as const;
+
+/** The times of a product already held by orders, between two days (inclusive). */
+export async function takenSlots(db: any, productId: string, from: string, to: string): Promise<string[]> {
+  const rows = await db.orderRequestItem.findMany({
+    where: { productId, createdAt: { gte: new Date(Date.now() - 400 * 86_400_000) }, orderRequest: { status: { in: [...HOLDING] } } },
+    select: { details: true },
+  });
+  const out = new Set<string>();
+  for (const r of rows) {
+    const slot = slotOf(Array.isArray(r.details) ? (r.details as LineDetail[]) : null);
+    if (slot && slot.slice(0, 10) >= from && slot.slice(0, 10) <= to) out.add(slot);
   }
-  return Array.from(map.entries()).map(([variantId, quantity]) => ({ variantId, quantity }));
+  return [...out].sort();
+}
+
+/** Throws SLOT_TAKEN (409) for a time another order holds (or this order asks twice), SLOT_PAST (400) for a day gone. */
+export async function assertSlotsFree(db: any, lines: Array<{ productId: string; productTitle: string; details?: LineDetail[] | null }>) {
+  const asked = new Map<string, string[]>();
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  for (const l of lines) {
+    const slot = slotOf(l.details);
+    if (!slot) continue;
+    if (slot.slice(0, 10) < yesterday) throw httpError("SLOT_PAST", "This time has passed", 400, { slot, productTitle: l.productTitle });
+    const list = asked.get(l.productId) ?? [];
+    if (list.includes(slot)) throw httpError("SLOT_TAKEN", "This time is taken", 409, { slot, productTitle: l.productTitle });
+    asked.set(l.productId, [...list, slot]);
+  }
+  for (const [productId, slots] of asked) {
+    const days = slots.map((s) => s.slice(0, 10)).sort();
+    const taken = new Set(await takenSlots(db, productId, days[0], days[days.length - 1]));
+    const hit = slots.find((s) => taken.has(s));
+    if (hit) throw httpError("SLOT_TAKEN", "This time is taken", 409, { slot: hit, productTitle: lines.find((l) => l.productId === productId)?.productTitle ?? "" });
+  }
+}
+
+/** One line per variant and details: the same piece twice adds up, two gift cards for two people stay apart. */
+function normalizeCartItems(items: CartItemInput[]): CartItemInput[] {
+  const map = new Map<string, CartItemInput>();
+  for (const it of items) {
+    const key = lineKey(it.variantId, it.details);
+    const q = Math.max(1, Math.floor(it.quantity || 1));
+    const had = map.get(key);
+    map.set(key, had ? { ...had, quantity: had.quantity + q } : { variantId: it.variantId, quantity: q, ...(it.details?.length ? { details: it.details } : {}) });
+  }
+  return Array.from(map.values());
 }
 
 type CartLine = {
   variantId: string;
   quantity: number;
+  /** The shopper's own details for this line (a gift card's name and message…). */
+  details?: LineDetail[] | null;
   unitPrice: number;
   lineSubtotal: number;
   productId: string;
@@ -1521,6 +1585,7 @@ async function loadLinesForItems(
     out.push({
       variantId: v.id,
       quantity: it.quantity,
+      details: it.details?.length ? it.details : null,
       unitPrice,
       lineSubtotal,
       productId: v.item.productId,
@@ -1622,6 +1687,8 @@ export async function submitOrderRequest(data: {
   paymentReference?: string;
   /** The shop's language she ordered in (her emails); one the store offers, else none. */
   lang?: string | null;
+  /** She ticked "I agree to the store's terms" (refused without it when the store asks for it). */
+  termsAccepted?: boolean;
 }, opts?: {
   /** A paid order is always recorded (the money was taken); the owner sorts out stock. */
   skipStockCheck?: boolean;
@@ -1644,8 +1711,12 @@ export async function submitOrderRequest(data: {
     // A paid order is recorded even if the event started meanwhile (the money was taken).
     const lines = await loadLinesForItems(tx as any, normalized, { allowPastEvents: opts?.skipStockCheck });
     if (!opts?.skipStockCheck) assertAvailable(lines, await availability(tx, lines));
+    // A booked time held by another order (a paid order was checked before the payment: never refused after it).
+    if (!opts?.skipStockCheck) await assertSlotsFree(tx, lines);
     const subtotal = round2(lines.reduce((sum, l) => sum + l.lineSubtotal, 0));
-    const site = await tx.siteSettings.findFirst({ orderBy: SITE_ROW_ORDER, select: { currencyCode: true, storeCountryCode: true } });
+    const site = await tx.siteSettings.findFirst({ orderBy: SITE_ROW_ORDER, select: { currencyCode: true, storeCountryCode: true, checkoutTermsRequired: true } });
+    // The store asks for its terms to be agreed to (a paid order was asked before the payment: never refused after it).
+    if (site?.checkoutTermsRequired && data.termsAccepted !== true && !opts?.skipStockCheck) throw httpError("TERMS_REQUIRED", "Agree to the store's terms first", 400);
     const currencyCode = site?.currencyCode ?? "ILS";
     const defaultCountry = site?.storeCountryCode ?? null;
 
@@ -1704,6 +1775,7 @@ export async function submitOrderRequest(data: {
         customerName: data.customerName,
         phone: data.phone,
         whatsapp: data.whatsapp,
+        termsAcceptedAt: data.termsAccepted === true ? now : null,
         email: data.email ? data.email.trim().toLowerCase() : null,
         country: data.country ?? defaultCountry,
         city: data.city,
@@ -1729,6 +1801,7 @@ export async function submitOrderRequest(data: {
           create: lines.map((l) => ({
             variantId: l.variantId,
             quantity: l.quantity,
+            ...(l.details?.length ? { details: l.details } : {}),
             unitPrice: l.unitPrice,
             lineSubtotal: l.lineSubtotal,
             productId: l.productId,

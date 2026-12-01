@@ -6,8 +6,12 @@
  * view for a reveal) and given back a few seconds after the picture goes still: at rest the page shows the picture
  * itself. A picture whose pixels can't be read (another site that doesn't allow it), a browser without WebGL, or
  * more pictures at once than a browser has room for (PICTURE_FX_LIVE): the picture just stays as it is.
+ *
+ * A clip (a video element in the frame, or a slide's) takes each new frame of it as the canvas's picture while the
+ * effect plays, so it goes on playing under it; the effect steps aside while the pointer is on the strip of the
+ * clip's own buttons. A clip asked for with "anonymous" that its place refuses is asked for again plainly.
  */
-import { PICTURE_FX, PICTURE_FX_LIVE, PICTURE_FX_STRENGTH, canvasSize, pictureFxOnPointer, type PictureFx } from "../../../shared/pictureFx";
+import { PICTURE_FX, PICTURE_FX_LIVE, PICTURE_FX_STRENGTH, canvasSize, fitNumber, onClipButtons, pictureFxOnPointer, type PictureFx } from "../../../shared/pictureFx";
 
 type Stop = () => void;
 
@@ -23,10 +27,11 @@ precision mediump float;
 varying vec2 p;
 uniform sampler2D tex;
 uniform vec2 box,pic,focus,at;
-uniform float cover,kind,amount,power,time,shown;
+uniform float fit,kind,amount,power,time,shown;
 vec2 uvOf(vec2 q){
+  if(fit>1.5)return q;
   float rb=box.x/box.y,ri=pic.x/pic.y;
-  if(cover>.5){vec2 s=vec2(min(1.,rb/ri),min(1.,ri/rb));return (vec2(1.)-s)*focus+q*s;}
+  if(fit>.5){vec2 s=vec2(min(1.,rb/ri),min(1.,ri/rb));return (vec2(1.)-s)*focus+q*s;}
   vec2 s=vec2(min(1.,ri/rb),min(1.,rb/ri));return (q-(vec2(1.)-s)*focus)/s;
 }
 vec4 pick(vec2 q){vec2 uv=uvOf(q);float inside=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);return texture2D(tex,clamp(uv,0.,1.))*inside;}
@@ -68,6 +73,29 @@ const drawing = new Set<object>();
 const HOLD_MS = 4000;
 const REVEAL_S = 1.4;
 const TEXTURE_MOST = 2048;
+/** How long a clip may take to have a frame to show: long under the pointer (nothing waits for it), short for a reveal (the clip is unseen meanwhile). */
+const CLIP_WAIT_MS = { pointer: 8000, reveal: 1500 };
+
+type Clip = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (handle: number) => void };
+
+/** Waits until a clip has a frame to show (or `ms` pass): false when it has none yet. */
+function clipFrame(clip: HTMLVideoElement, ms: number): Promise<boolean> {
+  if (clip.readyState >= 2 && clip.videoWidth > 0) return Promise.resolve(true);
+  return new Promise((done) => {
+    let timer = 0;
+    const end = (ok: boolean) => {
+      window.clearTimeout(timer);
+      clip.removeEventListener("loadeddata", yes);
+      clip.removeEventListener("error", no);
+      done(ok);
+    };
+    const yes = () => end(clip.videoWidth > 0);
+    const no = () => end(false);
+    timer = window.setTimeout(no, ms);
+    clip.addEventListener("loadeddata", yes);
+    clip.addEventListener("error", no);
+  });
+}
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
   const shader = gl.createShader(type);
@@ -78,10 +106,11 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
-/** Starts a picture's effect in its frame; `stops` gets what puts everything back. */
+/** Starts a picture's (or a clip's) effect in its frame; `stops` gets what puts everything back. */
 export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) {
-  const img = host.querySelector<HTMLImageElement>("img.pt-frame-media") ?? host.querySelector<HTMLImageElement>("img");
-  if (!img) return;
+  const media = host.querySelector<HTMLImageElement | HTMLVideoElement>("img.pt-frame-media, video.pt-frame-media, .pt-slide-media") ?? host.querySelector<HTMLImageElement | HTMLVideoElement>("img, video");
+  if (!media) return;
+  const clip: Clip | null = media instanceof HTMLVideoElement ? media : null;
   const kind = PICTURE_FX.indexOf(spec.kind);
   const power = spec.strength ?? PICTURE_FX_STRENGTH.normal;
   const onPointer = pictureFxOnPointer(spec.kind);
@@ -98,6 +127,25 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
   let probe: { x: number; y: number } | null = null;
   let opening: Promise<boolean> | null = null;
   let cannot = false, gone = false;
+  // A clip: the time of the frame the canvas has, whether a newer one was shown, and the browser's frame callback.
+  let frameTime = -1, freshFrame = false, frameAsk = 0;
+  let small: HTMLCanvasElement | null = null;
+  /** What the graphics card is given: the picture or the clip's frame, made smaller first when it is bigger than it surely takes. */
+  const texel = (source: HTMLImageElement | HTMLVideoElement, nw: number, nh: number): TexImageSource => {
+    const k = Math.min(1, TEXTURE_MOST / Math.max(nw, nh));
+    if (k >= 1 && (clip || (source as HTMLImageElement).naturalWidth)) return source;
+    small ??= document.createElement("canvas");
+    const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k));
+    if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+    small.getContext("2d")?.drawImage(source, 0, 0, w, h);
+    return small;
+  };
+  /** A clip's new frames are told by the browser where it can (else each drawing looks at its time). */
+  const watchFrames = () => {
+    if (!clip?.requestVideoFrameCallback) return;
+    const next = () => { freshFrame = true; if (gl) frameAsk = clip.requestVideoFrameCallback!(next); };
+    frameAsk = clip.requestVideoFrameCallback(next);
+  };
 
   const say = (state: string) => host.setAttribute("data-pt-glfx-state", state);
   const size = () => {
@@ -109,6 +157,9 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
   const close = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
+    if (frameAsk) clip?.cancelVideoFrameCallback?.(frameAsk);
+    frameAsk = 0;
+    frameTime = -1;
     window.clearTimeout(hold);
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     canvas?.remove();
@@ -127,12 +178,28 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
     drawing.add(me);
     opening = (async () => {
       try {
-        const source = new Image();
-        source.crossOrigin = "anonymous";
-        source.src = img.currentSrc || img.src;
-        await source.decode();
-        if (gone) throw new Error("gone");
-        const nw = source.naturalWidth || img.clientWidth, nh = source.naturalHeight || img.clientHeight;
+        let source: HTMLImageElement | HTMLVideoElement, nw: number, nh: number;
+        if (clip) {
+          // A clip with no frame yet (not loaded): not now, maybe the next time.
+          if (!(await clipFrame(clip, onPointer ? CLIP_WAIT_MS.pointer : CLIP_WAIT_MS.reveal))) {
+            drawing.delete(me);
+            return false;
+          }
+          if (gone) throw new Error("gone");
+          source = clip;
+          nw = clip.videoWidth;
+          nh = clip.videoHeight;
+        } else {
+          const img = media as HTMLImageElement;
+          const picture = new Image();
+          picture.crossOrigin = "anonymous";
+          picture.src = img.currentSrc || img.src;
+          await picture.decode();
+          if (gone) throw new Error("gone");
+          source = picture;
+          nw = picture.naturalWidth || img.clientWidth;
+          nh = picture.naturalHeight || img.clientHeight;
+        }
         if (!nw || !nh || !host.clientWidth || !host.clientHeight) throw new Error("no size");
         const made = document.createElement("canvas");
         made.className = "pt-glfx";
@@ -152,30 +219,23 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
         const a = context.getAttribLocation(program, "a");
         context.enableVertexAttribArray(a);
         context.vertexAttribPointer(a, 2, context.FLOAT, false, 0, 0);
-        // The picture as a texture, no bigger than a graphics card is sure to take.
-        let texel: TexImageSource = source;
-        const k = Math.min(1, TEXTURE_MOST / Math.max(nw, nh));
-        if (k < 1 || !source.naturalWidth) {
-          const small = document.createElement("canvas");
-          small.width = Math.max(1, Math.round(nw * k));
-          small.height = Math.max(1, Math.round(nh * k));
-          small.getContext("2d")?.drawImage(source, 0, 0, small.width, small.height);
-          texel = small;
-        }
+        // The picture (or the clip's frame now) as a texture, no bigger than a graphics card is sure to take.
         const texture = context.createTexture();
         context.bindTexture(context.TEXTURE_2D, texture);
         context.pixelStorei(context.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
         for (const [name, value] of [[context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE], [context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE], [context.TEXTURE_MIN_FILTER, context.LINEAR], [context.TEXTURE_MAG_FILTER, context.LINEAR]]) context.texParameteri(context.TEXTURE_2D, name, value);
-        // A picture from a place that doesn't let its pixels be read throws here.
-        context.texImage2D(context.TEXTURE_2D, 0, context.RGBA, context.RGBA, context.UNSIGNED_BYTE, texel);
+        // A picture (or a clip) from a place that doesn't let its pixels be read throws here.
+        context.texImage2D(context.TEXTURE_2D, 0, context.RGBA, context.RGBA, context.UNSIGNED_BYTE, texel(source, nw, nh));
+        if (clip) frameTime = clip.currentTime;
         context.enable(context.BLEND);
         context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
-        where = Object.fromEntries(["tex", "box", "pic", "focus", "at", "cover", "kind", "amount", "power", "time", "shown"].map((n) => [n, context.getUniformLocation(program, n)]));
+        where = Object.fromEntries(["tex", "box", "pic", "focus", "at", "fit", "kind", "amount", "power", "time", "shown"].map((n) => [n, context.getUniformLocation(program, n)]));
         pic = { w: nw, h: nh };
         canvas = made;
         gl = context;
         host.appendChild(made);
         size();
+        watchFrames();
         say("ready");
         return true;
       } catch {
@@ -212,14 +272,29 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
     }
     if (onPointer) amount += (want - amount) * (1 - Math.exp(-dt * 7));
     else shown = Math.min(1, shown + dt / REVEAL_S);
-    const cs = getComputedStyle(img);
+    if (clip && clip.readyState >= 2 && clip.videoWidth > 0 && (freshFrame || clip.currentTime !== frameTime)) {
+      // The clip's newest frame becomes the canvas's picture (it plays on under the effect).
+      freshFrame = false;
+      frameTime = clip.currentTime;
+      pic = { w: clip.videoWidth, h: clip.videoHeight };
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texel(clip, pic.w, pic.h));
+      } catch {
+        // Its frames can't be read any more (it was given another address): it plays as it is.
+        cannot = true;
+        close();
+        say("plain");
+        return;
+      }
+    }
+    const cs = getComputedStyle(media);
     const spot = cs.objectPosition.split(/\s+/).map((v) => (v.endsWith("%") ? parseFloat(v) / 100 : 0.5));
     gl.uniform1i(where.tex, 0);
     gl.uniform2f(where.box, host.clientWidth || 1, host.clientHeight || 1);
     gl.uniform2f(where.pic, pic.w, pic.h);
     gl.uniform2f(where.focus, Number.isFinite(spot[0]) ? spot[0] : 0.5, Number.isFinite(spot[1]) ? spot[1] : 0.5);
     gl.uniform2f(where.at, at.x, at.y);
-    gl.uniform1f(where.cover, cs.objectFit === "contain" ? 0 : 1);
+    gl.uniform1f(where.fit, fitNumber(cs.objectFit));
     gl.uniform1f(where.kind, kind);
     gl.uniform1f(where.amount, amount);
     gl.uniform1f(where.power, power);
@@ -254,8 +329,37 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
     const r = host.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) at = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   };
-  const on = (e: PointerEvent) => { point(e); sweep = null; want = 1; go(); };
   const off = () => { want = 0; };
+  /** On a clip's own buttons: the effect steps aside at once, so they are seen and pressed as usual. */
+  const aside = () => {
+    want = 0;
+    amount = 0;
+    sweep = null;
+    canvas?.removeAttribute("data-on");
+  };
+  const on = (e: PointerEvent) => {
+    point(e);
+    if (clip && onClipButtons(e.clientY - host.getBoundingClientRect().top, host.clientHeight, clip.controls)) return aside();
+    sweep = null;
+    want = 1;
+    go();
+  };
+  /**
+   * A clip asked for with "anonymous" whose place refused it doesn't load at all: it is asked for again plainly, and
+   * plays as it is (and starts again if it was to play by itself).
+   */
+  const unblock = () => {
+    if (!clip || !clip.hasAttribute("crossorigin") || !clip.error) return;
+    cannot = true;
+    close();
+    say("plain");
+    clip.removeAttribute("crossorigin");
+    clip.load();
+    const r = host.getBoundingClientRect();
+    const seen = r.bottom > 0 && r.top < window.innerHeight;
+    if (clip.autoplay || (seen && /"on":"view"/.test(clip.dataset.ptVideo ?? ""))) void clip.play().catch(() => undefined);
+  };
+  clip?.addEventListener("error", unblock);
   /** The editor's "try" (StudioBridge): the effect plays by itself once. */
   const play = () => {
     if (onPointer) go(() => { sweep = 0; want = 1; });
@@ -293,8 +397,10 @@ export function runPictureFx(host: HTMLElement, spec: PictureFx, stops: Stop[]) 
     }
   }
   say("rest");
+  unblock();
   stops.push(() => {
     gone = true;
+    clip?.removeEventListener("error", unblock);
     sized?.disconnect();
     sight?.disconnect();
     host.removeEventListener("pt:glfx-play", play);

@@ -11,7 +11,7 @@ import { toast } from "../../lib/toast";
 import { say } from "../../studio/say";
 
 const box = "rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5";
-const field = "h-10 w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 text-sm disabled:opacity-60";
+const field = "h-10 w-full rounded-xl border border-white/8 bg-white/3 px-3 text-sm disabled:opacity-60";
 const pill = (on: boolean) => `rounded-full border px-3 py-1.5 text-xs transition ${on ? "border-accent-400/70 bg-accent-500/20" : "border-white/10 text-white/70 hover:border-white/25"}`;
 
 /** Open models that write Arabic well and may be used in a store that is sold on (Apache 2.0, checked 2026-11-21). */
@@ -67,9 +67,10 @@ export function AiServerCard({ server, canWrite, openaiReady }: { server: AiServ
   const [vision, setVision] = useState(server.vision);
   const [visionModel, setVisionModel] = useState(server.visionModel ?? "");
   const [embedModel, setEmbedModel] = useState(server.embedModel ?? "");
+  const [compact, setCompact] = useState(server.compact ?? false);
   // undefined = the saved key stays; "" typed = nothing new; null = take it away.
   const [key, setKey] = useState<string | null | undefined>(undefined);
-  const body = (): AiServerIn => ({ kind, url: url.trim(), model: model.trim(), vision, visionModel: visionModel.trim(), embedModel: embedModel.trim(), ...(key === undefined || key === "" ? {} : { key }) });
+  const body = (): AiServerIn => ({ kind, url: url.trim(), model: model.trim(), vision, visionModel: visionModel.trim(), embedModel: embedModel.trim(), compact, ...(key === undefined || key === "" ? {} : { key }) });
   const dirty =
     kind !== server.kind ||
     url.trim() !== server.url ||
@@ -77,6 +78,7 @@ export function AiServerCard({ server, canWrite, openaiReady }: { server: AiServ
     vision !== server.vision ||
     visionModel.trim() !== (server.visionModel ?? "") ||
     embedModel.trim() !== (server.embedModel ?? "") ||
+    compact !== (server.compact ?? false) ||
     (key !== undefined && key !== "");
 
   const save = useMutation({
@@ -154,6 +156,14 @@ export function AiServerCard({ server, canWrite, openaiReady }: { server: AiServ
               )}
             </span>
           </label>
+          <label className="flex items-start gap-2 text-xs text-white/70">
+            <input type="checkbox" className="mt-0.5" checked={compact} disabled={!canWrite} onChange={(e) => setCompact(e.target.checked)} data-testid="ai-server-compact" />
+            <span>
+              {say(
+                "نموذج صغير (8B وأقل): بنبعتله طلبات أقصر، قطع أقل ومحادثة أقصر، عشان يرد أسرع وما يضيع.|A small model (8B and under): shorter prompts, fewer pieces and a shorter talk, so it answers faster and doesn't get lost.|מודל קטן (8B ומטה): בקשות קצרות יותר, פחות פריטים ושיחה קצרה יותר, כדי שיענה מהר יותר ולא יתבלבל.",
+              )}
+            </span>
+          </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs text-white/60">
               {say("نموذج الصور (اختياري)|Pictures model (optional)|מודל תמונות (לא חובה)")}
@@ -166,7 +176,7 @@ export function AiServerCard({ server, canWrite, openaiReady }: { server: AiServ
               <span className="mt-1 block text-[11px] leading-5 text-white/45">{say("للبحث بالمعنى عن المنتجات («بدي إشي للعرس»)، مثل BGE-M3 (رخصة MIT).|For search by meaning («something for a wedding»), e.g. BGE-M3 (MIT licence).|לחיפוש לפי משמעות («משהו לחתונה»), למשל BGE-M3 (רישיון MIT).")}</span>
             </label>
           </div>
-          <p className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[11px] leading-5 text-white/55">
+          <p className="rounded-xl border border-white/10 bg-white/3 p-3 text-[11px] leading-5 text-white/55">
             {say(
               "استوديو الصور (مشاهد جديدة للقطعة) بيضل على OpenAI بس: النماذج النصية ما بتعمل صور. بالسيرفر الحقيقي العنوان لازم يبلّش بـ https:// ويكون على الإنترنت — لو النموذج على كمبيوترك، افتحله رابط https (مثل Cloudflare Tunnel).|The photo studio (new scenes for a piece) stays on OpenAI only: text models don't make pictures. On the live server the address must start with https:// and be on the internet — for a model on your own computer, give it an https link (e.g. Cloudflare Tunnel).|סטודיו התמונות נשאר ב־OpenAI בלבד: מודלי טקסט לא יוצרים תמונות. בשרת החי הכתובת חייבת להתחיל ב־https:// ולהיות באינטרנט — למודל במחשב שלך צריך קישור https (למשל Cloudflare Tunnel).",
             )}

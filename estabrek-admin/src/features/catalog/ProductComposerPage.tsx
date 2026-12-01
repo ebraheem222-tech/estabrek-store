@@ -21,6 +21,8 @@ import {
   readPrefs, rememberChoices, saveDraftLocally, validateDraft, type ComposerDraft, type ComposerErrors, type ComposerPhoto,
 } from "./composer/composerModel";
 import { saveComposedProduct, saveEditedProduct, type SaveStep, type TypedValues } from "./composer/saveProduct";
+import { depthsAfterSave } from "../../lib/productDepths";
+import { coloursAfterSave } from "../../lib/productColours";
 import { TypeFieldsBlock } from "./composer/TypeFieldsBlock";
 import { TranslationsBlock } from "./composer/TranslationsBlock";
 import { AiWriter } from "./composer/AiWriter";
@@ -29,6 +31,7 @@ import { missingRequired, tidyAttributes } from "./types/typeText";
 import { PhotoColorsSection } from "./composer/PhotoColorsSection";
 import { SizesStockSection } from "./composer/SizesStockSection";
 import { SpinSection } from "./composer/SpinSection";
+import { WallBlock } from "./composer/WallBlock";
 import { Chip, Section, Swatch, Toggle } from "./composer/ui";
 import { fieldCls } from "./composer/styles";
 import { GooglePreview } from "../settings/settingsCentre";
@@ -312,6 +315,8 @@ export default function ProductComposerPage() {
         ]);
         setPhase({ kind: "editing" });
         toast.success(publish ? tr("حُفظت التغييرات — المنتج منشور في المتجر", "Changes saved — the product is live in the store") : tr("حُفظت التغييرات (مسودة)", "Changes saved (draft)"));
+        void depthsAfterSave(d.edit.productId);
+        void coloursAfterSave(d.edit.productId);
         if (kept && (kept.variants.length || kept.items.length)) {
           const parts = [
             kept.variants.length ? tr(`مقاسات عليها طلبات بقيت كـ«نفدت»: ${kept.variants.map((v) => v.sku).join("، ")}`, "Sizes with orders were kept as “Sold out”: {0}", [kept.variants.map((v) => v.sku).join(", ")]) : "",
@@ -333,6 +338,8 @@ export default function ProductComposerPage() {
       rememberChoices(d);
       clearLocalDraft();
       createdId.current = null;
+      void depthsAfterSave(res.id);
+      void coloursAfterSave(res.id);
       await qc.invalidateQueries({ queryKey: ["catalog", "products"] });
       setPhase({ kind: "saved", id: res.id, slug: res.slug, published: publish, title: d.title.trim(), digital: kind?.fulfillment === "DIGITAL" });
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -417,7 +424,7 @@ export default function ProductComposerPage() {
           <span className="text-white/85">{tr("في منتج لم يكتمل", "An unfinished product")}{restore.title ? <> «<b>{restore.title}</b>»</> : null} {tr("من", "saved")} {timeAgo(restore.savedAt)}.</span>
           <div className="ms-auto flex gap-2">
             <button type="button" className="h-9 rounded-xl bg-accent-500 px-4 text-white hover:bg-accent-400" onClick={() => { setDraft(restore); setRestore(null); }}>{tr("متابعة", "Continue")}</button>
-            <button type="button" className="h-9 rounded-xl px-3 text-white/70 hover:bg-white/[0.06]" onClick={() => { clearLocalDraft(); setRestore(null); }}>{tr("بداية جديدة", "Start fresh")}</button>
+            <button type="button" className="h-9 rounded-xl px-3 text-white/70 hover:bg-white/6" onClick={() => { clearLocalDraft(); setRestore(null); }}>{tr("بداية جديدة", "Start fresh")}</button>
           </div>
         </div>
       )}
@@ -427,7 +434,7 @@ export default function ProductComposerPage() {
           {tr("تعذّر فتح المنتج:", "Couldn't open the product:")} {loadError}
           <div className="mt-4 flex justify-center gap-3">
             <button type="button" onClick={() => window.location.reload()} className="h-10 rounded-xl bg-accent-500 px-4 text-white">{tr("إعادة المحاولة", "Try again")}</button>
-            <Link to="/admin/catalog/products" className="grid h-10 place-items-center rounded-xl border border-white/[0.12] px-4 text-white/80">{tr("كل المنتجات", "All products")}</Link>
+            <Link to="/admin/catalog/products" className="grid h-10 place-items-center rounded-xl border border-white/12 px-4 text-white/80">{tr("كل المنتجات", "All products")}</Link>
           </div>
         </div>
       ) : loadingFrom ? (
@@ -445,7 +452,7 @@ export default function ProductComposerPage() {
                   className={cn(fieldCls, "h-12 text-base", errors.title && "border-red-500/50")}
                   value={draft.title}
                   onChange={(e) => { const v = e.target.value; update((d) => ({ ...d, title: v })); if (v.trim()) setErrors((x) => ({ ...x, title: undefined })); }}
-                  placeholder={tr("مثلاً: فستان كتان بأكمام واسعة", "e.g. Linen dress with wide sleeves")}
+                  placeholder={tr("مثلاً: اسم المنتج مع أهم ميزة فيه", "e.g. the product's name with its best feature")}
                   aria-label={tr("اسم المنتج", "Product name")}
                   autoFocus={!restore && !fromId}
                 />
@@ -485,7 +492,7 @@ export default function ProductComposerPage() {
                       placeholder="0"
                       aria-label={tr("سعر البيع", "Selling price")}
                     />
-                    <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-white/40">{currencySign()}</span>
+                    <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-white/40">{currencySign()}</span>
                   </div>
                 </label>
                 <div className="pb-2.5"><Toggle checked={draft.onSale} onChange={(v) => update((d) => ({ ...d, onSale: v }))} label={tr("عليها تخفيض", "On sale")} /></div>
@@ -494,7 +501,7 @@ export default function ProductComposerPage() {
                     <span className="mb-1.5 block text-xs text-white/55">{tr("السعر قبل الخصم", "Price before the discount")}</span>
                     <div className="relative">
                       <input className={cn(fieldCls, "h-12 w-40 ps-9", errors.compareAt && "border-red-500/50")} inputMode="decimal" value={draft.compareAt} onChange={(e) => { const v = e.target.value; update((d) => ({ ...d, compareAt: v })); setErrors((x) => ({ ...x, compareAt: undefined })); }} placeholder="0" aria-label={tr("السعر قبل الخصم", "Price before the discount")} />
-                      <span className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-white/40">{currencySign()}</span>
+                      <span className="pointer-events-none absolute inset-s-3 top-1/2 -translate-y-1/2 text-white/40">{currencySign()}</span>
                     </div>
                   </label>
                 )}
@@ -504,6 +511,7 @@ export default function ProductComposerPage() {
 
             <SizesStockSection draft={draft} update={update} sizes={sizes} onCreateSize={onCreateSize} error={errors.sizes || errors.skus} badSkus={badSkus} />
             <SpinSection draft={draft} step={5} />
+            <WallBlock draft={draft} update={update} step={6} sizeNames={draft.sizeIds.map((id) => sizes.find((s) => s.id === id)?.name ?? "").filter(Boolean)} />
 
             <Advanced draft={draft} update={update} />
             <SearchEngine draft={draft} update={update} />
@@ -516,7 +524,7 @@ export default function ProductComposerPage() {
               <ul className="space-y-2 text-sm">
                 {checklist(draft).map((c) => (
                   <li key={c.key} className={cn("flex items-center gap-2", c.done ? "text-white/80" : "text-white/45")}>
-                    <span className={cn("grid h-5 w-5 place-items-center rounded-full text-[11px]", c.done ? "bg-emerald-500/20 text-emerald-300" : "bg-white/[0.06]")}>{c.done ? "✓" : ""}</span>
+                    <span className={cn("grid h-5 w-5 place-items-center rounded-full text-[11px]", c.done ? "bg-emerald-500/20 text-emerald-300" : "bg-white/6")}>{c.done ? "✓" : ""}</span>
                     {c.label}
                   </li>
                 ))}
@@ -530,7 +538,7 @@ export default function ProductComposerPage() {
       )}
 
       {/* Phones: the save buttons stay at the bottom, just above the tab bar (4rem tall; under it they were covered). */}
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-white/[0.08] bg-surface-950/95 p-3 backdrop-blur lg:hidden" data-testid="composer-phone-bar">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-white/8 bg-surface-950/95 p-3 backdrop-blur-sm lg:hidden" data-testid="composer-phone-bar">
         <div className="mx-auto grid max-w-xl grid-cols-[1fr_auto] gap-2"><SaveButtons phase={phase} onSave={save} compact edit={draft.edit} dirty={dirty} /></div>
       </div>
 
@@ -550,7 +558,7 @@ function SaveButtons({ phase, onSave, compact, edit, dirty }: { phase: Phase; on
         <button type="button" disabled={busy} onClick={() => onSave(edit.isActive)} className={cn("h-12 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-60", dirty ? "bg-accent-500 shadow-[0_8px_24px_-10px_rgb(var(--sk-accent-500,139_92_246)/0.8)] hover:bg-accent-400" : "bg-accent-500/60 hover:bg-accent-500")}>
           {busy ? tr("جارٍ الحفظ…", "Saving…") : dirty ? tr("حفظ التغييرات", "Save changes") : tr("حفظ", "Save")}
         </button>
-        <button type="button" disabled={busy} onClick={() => onSave(!edit.isActive)} className={cn("h-12 rounded-xl border border-white/[0.12] px-4 text-sm text-white/85 hover:bg-white/[0.06] disabled:opacity-60", compact && "px-3")}>
+        <button type="button" disabled={busy} onClick={() => onSave(!edit.isActive)} className={cn("h-12 rounded-xl border border-white/12 px-4 text-sm text-white/85 hover:bg-white/6 disabled:opacity-60", compact && "px-3")}>
           {edit.isActive ? tr("إخفاء (مسودة)", "Hide (draft)") : tr("حفظ ونشر", "Save and publish")}
         </button>
       </>
@@ -561,7 +569,7 @@ function SaveButtons({ phase, onSave, compact, edit, dirty }: { phase: Phase; on
       <button type="button" disabled={busy} onClick={() => onSave(true)} className="h-12 rounded-xl bg-accent-500 px-5 text-sm font-semibold text-white shadow-[0_8px_24px_-10px_rgb(var(--sk-accent-500,139_92_246)/0.8)] hover:bg-accent-400 disabled:opacity-60">
         {busy && phase.publish ? tr("جارٍ الحفظ…", "Saving…") : tr("نشر المنتج", "Publish the product")}
       </button>
-      <button type="button" disabled={busy} onClick={() => onSave(false)} className={cn("h-12 rounded-xl border border-white/[0.12] px-4 text-sm text-white/85 hover:bg-white/[0.06] disabled:opacity-60", compact && "px-3")}>
+      <button type="button" disabled={busy} onClick={() => onSave(false)} className={cn("h-12 rounded-xl border border-white/12 px-4 text-sm text-white/85 hover:bg-white/6 disabled:opacity-60", compact && "px-3")}>
         {busy && !phase.publish ? tr("جارٍ الحفظ…", "Saving…") : tr("حفظ كمسودة", "Save as draft")}
       </button>
     </>
@@ -575,7 +583,7 @@ function Description({ value, onChange }: { value: string; onChange: (v: string)
   return (
     <label className="mt-4 block">
       <span className="mb-1.5 block text-xs text-white/55">{tr("الوصف (اختياري)", "Description (optional)")}</span>
-      <textarea className={cn(fieldCls, "h-24 resize-y py-2.5 leading-6")} value={value} onChange={(e) => onChange(e.target.value)} placeholder={tr("القماش، القصة، نصيحة للمقاس…", "Fabric, the story, a sizing tip…")} aria-label={tr("الوصف", "Description")} />
+      <textarea className={cn(fieldCls, "h-24 resize-y py-2.5 leading-6")} value={value} onChange={(e) => onChange(e.target.value)} placeholder={tr("ممّ هو مصنوع، كيف بينستعمل، نصيحة للاختيار…", "What it's made of, how it's used, a tip for choosing…")} aria-label={tr("الوصف", "Description")} />
     </label>
   );
 }
@@ -606,7 +614,7 @@ function SearchEngine({ draft, update }: { draft: ComposerDraft; update: (fn: (d
               <span>{tr("الوصف في Google (اختياري)", "Description on Google (optional)")}</span>
               <span className={draft.seoDescription.length > 160 ? "text-amber-200" : ""}>{draft.seoDescription.length} / 160</span>
             </span>
-            <textarea className={cn(fieldCls, "h-24 resize-y py-2.5 leading-6")} maxLength={320} value={draft.seoDescription} onChange={(e) => { const v = e.target.value; update((d) => ({ ...d, seoDescription: v })); }} placeholder={tr("القماش، الألوان، المقاسات، والتوصيل… بجملتين", "Fabric, colours, sizes and delivery… in two sentences")} aria-label={tr("الوصف في Google", "Description on Google")} />
+            <textarea className={cn(fieldCls, "h-24 resize-y py-2.5 leading-6")} maxLength={320} value={draft.seoDescription} onChange={(e) => { const v = e.target.value; update((d) => ({ ...d, seoDescription: v })); }} placeholder={tr("شو هو، ألوانه أو أحجامه، والتوصيل… بجملتين", "What it is, its colours or sizes, and delivery… in two sentences")} aria-label={tr("الوصف في Google", "Description on Google")} />
           </label>
         </div>
         <div className="space-y-2">
@@ -653,9 +661,9 @@ function Preview({ draft, categoryName, price, before }: { draft: ComposerDraft;
     <div className="glass overflow-hidden rounded-2xl">
       <div className="px-4 pt-3 text-xs text-white/45">{tr("هكذا تظهر في المتجر", "How it shows in the store")}</div>
       <div className="p-4 pt-2">
-        <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-[#f4ebe3]">
+        <div className="relative aspect-4/5 overflow-hidden rounded-2xl bg-[#f4ebe3]">
           {photo ? <img src={photo.preview} alt="" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-sm text-[#9b7b6a]">{tr("الصورة الرئيسية", "Main photo")}</div>}
-          {before ? <span className="absolute start-3 top-3 rounded-full bg-[#7d2448] px-2.5 py-1 text-[11px] font-semibold text-white">−{Math.round((1 - (price ?? 0) / before) * 100)}%</span> : <span className="absolute start-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-[#7d2448]">{tr("جديد", "New")}</span>}
+          {before ? <span className="absolute inset-s-3 top-3 rounded-full bg-[#7d2448] px-2.5 py-1 text-[11px] font-semibold text-white">−{Math.round((1 - (price ?? 0) / before) * 100)}%</span> : <span className="absolute inset-s-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-[#7d2448]">{tr("جديد", "New")}</span>}
         </div>
         <div className="mt-3 text-[11px] text-white/45">{categoryName || tr("القسم", "Category")}</div>
         <div className="mt-0.5 line-clamp-2 text-sm font-semibold text-white">{draft.title.trim() || tr("اسم المنتج", "Product name")}</div>
@@ -686,7 +694,7 @@ function SavingOverlay({ step, publish, photos, edit }: { step: "uploads" | Save
         <ol className="mt-4 space-y-3">
           {steps.map((s, i) => (
             <li key={s.key} className={cn("flex items-center gap-3 text-sm", i < at ? "text-emerald-300" : i === at ? "text-white" : "text-white/35")}>
-              <span className={cn("grid h-6 w-6 place-items-center rounded-full text-xs", i < at ? "bg-emerald-500/20" : i === at ? "bg-accent-500/25" : "bg-white/[0.06]")}>
+              <span className={cn("grid h-6 w-6 place-items-center rounded-full text-xs", i < at ? "bg-emerald-500/20" : i === at ? "bg-accent-500/25" : "bg-white/6")}>
                 {i < at ? "✓" : i === at ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> : i + 1}
               </span>
               {s.label}
@@ -713,7 +721,7 @@ function SavedPanel({ phase, onNew, onEdit, onList }: { phase: Extract<Phase, { 
         ) : null}
         <div className="mt-6 grid gap-2 sm:grid-cols-2">
           <button type="button" onClick={() => onNew("similar")} className="h-12 rounded-xl bg-accent-500 px-4 text-sm font-semibold text-white hover:bg-accent-400">{tr("منتج مشابه", "Similar product")}</button>
-          <button type="button" onClick={() => onNew("blank")} className="h-12 rounded-xl border border-white/[0.12] px-4 text-sm text-white/85 hover:bg-white/[0.06]">{tr("منتج جديد فارغ", "Blank new product")}</button>
+          <button type="button" onClick={() => onNew("blank")} className="h-12 rounded-xl border border-white/12 px-4 text-sm text-white/85 hover:bg-white/6">{tr("منتج جديد فارغ", "Blank new product")}</button>
         </div>
         <p className="mt-2 text-[11px] text-white/40">{tr("«منتج مشابه» يحتفظ بالقسم والسعر والمقاسات — بتنضاف الصور والاسم بس.", "“Similar product” keeps the category, price and sizes — only the photos and name are added.")}</p>
         <div className="mt-5 flex flex-wrap justify-center gap-4 text-sm">
@@ -729,14 +737,14 @@ function SavedPanel({ phase, onNew, onEdit, onList }: { phase: Extract<Phase, { 
 function EditHeader({ id, draft, dirty }: { id: string; draft: ComposerDraft; dirty: boolean }) {
   const live = draft.edit?.isActive;
   const storeUrl = `${env.VITE_STOREFRONT_BASE_URL.replace(/\/+$/, "")}/p/${encodeURIComponent(effectiveSlug(draft))}`;
-  const link = "inline-flex h-9 items-center rounded-xl border border-white/[0.1] px-3 text-sm text-white/75 hover:bg-white/[0.06] hover:text-white";
+  const link = "inline-flex h-9 items-center rounded-xl border border-white/10 px-3 text-sm text-white/75 hover:bg-white/6 hover:text-white";
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3" data-testid="product-edit-header">
       <div className="min-w-0">
         <Link to="/admin/catalog/products" className="text-xs text-white/50 hover:text-white">{tr("→ المنتجات", "← Products")}</Link>
         <h1 className="mt-1 flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight text-white">
           <span className="truncate">{draft.title || tr("تعديل منتج", "Edit product")}</span>
-          <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", live ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.08] text-white/60")}>{live ? tr("منشور", "Published") : tr("مسودة", "Draft")}</span>
+          <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", live ? "bg-emerald-500/15 text-emerald-300" : "bg-white/8 text-white/60")}>{live ? tr("منشور", "Published") : tr("مسودة", "Draft")}</span>
           {dirty ? <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-200" role="status">{tr("تغييرات غير محفوظة", "Unsaved changes")}</span> : null}
         </h1>
       </div>

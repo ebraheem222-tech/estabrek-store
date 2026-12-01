@@ -34,6 +34,7 @@ export default function MyFeaturesPage() {
     onSuccess: (f) => {
       qc.setQueryData(["my-features", f.id], f);
       void qc.invalidateQueries({ queryKey: ["my-features"], exact: true });
+      void qc.invalidateQueries({ queryKey: ["site-panels"] });
       go(`/admin/my-features/${f.id}`);
     },
     onError: (e) => toast.error(say("ما زبط|It didn't work|זה לא הצליח"), { description: getApiErrorMessage(e) }),
@@ -108,7 +109,7 @@ export default function MyFeaturesPage() {
                       {f.enabled ? say("شغّالة|On|פועלת") : say("موقّفة|Off|כבויה")}
                     </Badge>
                   </div>
-                  {f.note ? <div className="break-words text-sm text-white/70">{f.note}</div> : null}
+                  {f.note ? <div className="wrap-break-word text-sm text-white/70">{f.note}</div> : null}
                   <div className="text-xs text-white/60">{countsLine(f.counts, lang)}</div>
                 </div>
               </li>

@@ -25,6 +25,10 @@ const TOKENS: Record<string, string> = {
   accent: "var(--accent)",
   "accent-soft": "var(--accent-soft)",
   "accent-contrast": "var(--accent-contrast,#fff)",
+  // The deepest band (a «night» section): a store theme's own (storeThemes/css.ts deepOf), else the text colour.
+  deep: "var(--deep,var(--text))",
+  "on-deep": "var(--on-deep,var(--bg))",
+  "deep-pop": "var(--deep-pop,var(--accent-soft))",
   bg: "var(--bg)",
   surface: "var(--surface)",
   border: "var(--border)",
@@ -220,6 +224,11 @@ export const CORNER_PARTS: Record<string, readonly string[]> = {
   flipBox: [" .pt-flip-face"],
   toc: [" .pt-tc-boxed"],
   share: [" .pt-shr-btn"],
+  scratchCard: [" .pt-scr-card"],
+  memoryGame: [" .pt-mem-card"],
+  giftCard: [" .pt-gift-card"],
+  configurator: [" .pt-cfg-stage"],
+  bookingCalendar: [" .pt-book-cal"],
 };
 /** A screen's corners as CSS (a number of px, or a variable of the design), if it sets any. */
 const radiusCss = (s: ScreenStyle | undefined) => (s ? tokenVar(s.radius, "radii") ?? (num(s.radius, 0, 999) !== undefined ? `${s.radius}px` : undefined) : undefined);
@@ -776,6 +785,8 @@ export function pieceDeclarations(l: PieceLayerSpec | undefined): string[] {
   if (l.blend) d.push(`mix-blend-mode:${l.blend}`);
   if (l.blur) d.push(`filter:blur(${l.blur}px)`);
   if (l.border) d.push(`border:${l.border.width}px ${l.border.style ?? "solid"} ${color(l.border.color)}`);
+  // A picture of its own, laid exactly as the element's picture is (its fit and focus are on the element).
+  if (l.image) d.push(`background-image:url("${l.image}")`, "background-size:var(--pt-fit,cover)", "background-position:var(--pt-focus,50% 50%)", "background-repeat:no-repeat");
   return d;
 }
 
@@ -841,6 +852,10 @@ export function treeCss(tree: PageTree, site: SiteStyle[] = [], previewPart = fa
         for (const part of ["before", "after"] as const) {
           const d = pieceDeclarations(layers?.[part]);
           if (d.length) fx.push(`${sel}>.pt-pc-${part},${sel}>.pt-inner>.pt-pc-${part},${sel}>.pt-ss-stage>.pt-ss-layer>.pt-pc-${part}{${d.join(";")}}`);
+          // It comes toward the viewer: as the pointer comes, or as it scrolls through (where the browser can).
+          const pop = layers?.[part]?.pop;
+          if (pop === "hover") fx.push(`@media (prefers-reduced-motion:no-preference){${sel}>.pt-pc-${part}{transition:transform .55s cubic-bezier(.2,.7,.3,1),filter .55s ease}${sel}:hover>.pt-pc-${part}{transform:scale(1.06) translateY(-2%);filter:drop-shadow(0 14px 18px rgba(0,0,0,.35))}}`);
+          else if (pop === "scroll") fx.push(`@media (prefers-reduced-motion:no-preference){@supports (animation-timeline:view()){${sel}>.pt-pc-${part}{animation:pt-pop-out linear both;animation-timeline:view();animation-range:entry 10% cover 55%}}}`);
         }
       }
       const origin = motion?.keys?.origin;
@@ -1028,8 +1043,13 @@ export const BASE_CSS = [
   ".pt-over-in{position:sticky;top:0;height:min(100%,100vh);pointer-events:none}",
   ".pt-over-in>*{pointer-events:auto}",
   ".pt-inner{max-width:1200px;margin-inline:auto;padding-inline:16px}",
+  // Sections whose grounds span the whole screen (a premium theme's) meet with no gap between them.
+  "[data-cms-sections]>.pt-bleed-wrap{margin-block:0!important}",
+  // The CMS layout's box, dropped by a page whose sections bleed (tree.ts WIDE_PAGE_SCRIPT on the home).
+  ".cms-page-layout.cms-page-wide{max-width:none;width:100%;margin-inline:0;padding:0}",
   // An element's two extra layers (before behind its content, after too unless in front) and its words as a piece.
   ".pt-pc{position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit}.pt-pc-front{z-index:2}",
+  "@keyframes pt-pop-out{from{transform:none;filter:none}to{transform:scale(1.07) translateY(-2.5%);filter:drop-shadow(0 18px 22px rgba(0,0,0,.33))}}",
   ".pt-pc-in{display:inline-block;position:relative;will-change:transform}:is(h1,h2,h3,h4,h5,h6,p)>.pt-pc-in{display:block}",
   // A scroll scene: its stage holds on the screen while the page scrolls past it (pin: `length` screens;
   // flow: what it holds scrolls over it). Its picture or clip fills the stage; blur, dim and zoom follow
@@ -1135,6 +1155,8 @@ export const BASE_CSS = [
   // waiting for its reveal is unseen until then.
   ".pt-glfx{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0;transition:opacity .2s ease}",
   ".pt-glfx[data-on]{opacity:1}",
+  // A picture in 3D (photo3dRun.ts): its canvas over the picture, faded in once drawn.
+  ".pt-3d{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0;transition:opacity .35s ease}.pt-3d[data-on]{opacity:1}",
   ".pt-frame[data-pt-glfx-wait]>.pt-frame-media{opacity:0}",
   // On a slide the words over the picture stay over the canvas.
   ".pt-slide[data-pt-glfx] .pt-slide-caption{z-index:2}",
@@ -1270,6 +1292,67 @@ export const BASE_CSS = [
   ".pt-tc-boxed{padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--surface)}.pt-tc-boxed .pt-tc-list a[aria-current]{background:var(--accent-soft,rgba(0,0,0,.05))}",
   "[id^=pt-h-]{scroll-margin-top:96px}",
   // A flip card: two faces, the back coming round (or sliding over, fading in, growing) under the mouse, a tap or the keyboard.
+  // The booking calendar (ShopBuild.tsx BookingView).
+  ".pt-book{display:grid;gap:22px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}@media (max-width:720px){.pt-book{grid-template-columns:1fr}}",
+  ".pt-book-cal{border-radius:18px;padding:14px;background:color-mix(in srgb,currentColor 4%,transparent)}.pt-book-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}",
+  ".pt-book-nav{border:0;background:none;color:inherit;font-size:1.5em;line-height:1;padding:2px 10px;cursor:pointer;border-radius:8px}.pt-book-nav:disabled{opacity:.25;cursor:default}",
+  ".pt-book-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.pt-book-wd{font-size:.75em;opacity:.6;padding:4px 0}",
+  ".pt-book-day{aspect-ratio:1;border:0;border-radius:10px;background:none;color:inherit;font:inherit;cursor:pointer}.pt-book-day:not(:disabled):hover{background:color-mix(in srgb,var(--accent,#9b5de5) 12%,transparent)}",
+  ".pt-book-day:disabled{opacity:.28;cursor:default}.pt-book-day[aria-pressed=true]{background:var(--accent,#9b5de5);color:#fff}.pt-book-day:focus-visible{outline:2px solid var(--accent,#9b5de5);outline-offset:2px}",
+  ".pt-book-times{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}.pt-book-times .pt-build-chip{justify-content:center}.pt-book-times .pt-build-chip:disabled{opacity:.35;text-decoration:line-through;cursor:not-allowed}",
+  ".pt-book-none{opacity:.7;font-size:.9em}",
+  // The gift card and the configurator (ShopBuild.tsx).
+  ".pt-gift{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}@media (max-width:720px){.pt-gift{grid-template-columns:1fr}}",
+  ".pt-gift-card{position:relative;aspect-ratio:1.6;border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:6px;color:#fff;overflow:hidden;box-shadow:0 18px 40px #0003;background:var(--pt-gift-pic,none) center/cover,linear-gradient(135deg,#e7a3bd,#b8577f)}",
+  ".pt-gift-night{background:var(--pt-gift-pic,none) center/cover,linear-gradient(135deg,#29243f,#0e0c1c)}.pt-gift-gold{background:var(--pt-gift-pic,none) center/cover,linear-gradient(135deg,#f3d98b,#b8892f);color:#3b2a06}.pt-gift-brand{background:var(--pt-gift-pic,none) center/cover,linear-gradient(135deg,var(--accent,#9b5de5),color-mix(in srgb,var(--accent,#9b5de5) 55%,#000))}",
+  ".pt-gift-amount{font-size:2.2em;font-weight:800;letter-spacing:.02em;line-height:1.1}.pt-gift-to{font-weight:600;margin-top:auto}.pt-gift-message{font-size:.95em;opacity:.92;white-space:pre-line;overflow-wrap:anywhere;max-height:4.6em;overflow:hidden}.pt-gift-from{font-size:.85em;opacity:.8}",
+  ".pt-build-label{font-size:.85em;opacity:.75;margin:8px 0 6px}.pt-build-options{display:flex;flex-wrap:wrap;gap:8px}",
+  ".pt-build-chip{border:1.5px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:999px;padding:6px 14px;background:none;color:inherit;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}.pt-build-chip img{width:22px;height:22px;border-radius:6px;object-fit:cover}",
+  ".pt-build-chip[aria-checked=true]{border-color:var(--accent,#9b5de5);background:color-mix(in srgb,var(--accent,#9b5de5) 12%,transparent)}",
+  ".pt-build-swatch{width:30px;height:30px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1.5px color-mix(in srgb,currentColor 25%,transparent);background:var(--pt-sw,#ddd);cursor:pointer;padding:0}.pt-build-swatch[aria-checked=true]{box-shadow:0 0 0 2.5px var(--accent,#9b5de5)}",
+  ".pt-build-chip:focus-visible,.pt-build-swatch:focus-visible{outline:2px solid var(--accent,#9b5de5);outline-offset:2px}",
+  ".pt-build-field{display:grid;gap:4px;margin-top:10px;font-size:.9em}.pt-build-field span{opacity:.75}.pt-build-field input,.pt-build-field textarea{font:inherit;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:12px;padding:8px 12px;background:var(--surface,#fff);color:var(--text,inherit);resize:vertical}",
+  ".pt-build-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}.pt-build-foot strong{font-size:1.2em}.pt-build-foot button:disabled{opacity:.5;cursor:not-allowed}",
+  ".pt-build-ghost{display:inline-block;min-width:60px;min-height:30px;border-radius:999px;background:color-mix(in srgb,currentColor 8%,transparent);animation:pt-build-pulse 1.2s ease-in-out infinite}@keyframes pt-build-pulse{50%{opacity:.5}}",
+  // No product picked yet: only the editor shows it (with its hint), never the shop.
+  "html:not([data-pt-all]) [data-pt-needs-product]{display:none!important}",
+  ".pt-build-missing{border:1.5px dashed color-mix(in srgb,currentColor 30%,transparent);border-radius:12px;padding:12px;font-size:.9em;opacity:.8}",
+  ".pt-cfg{display:grid;gap:22px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}@media (max-width:720px){.pt-cfg{grid-template-columns:1fr}}",
+  ".pt-cfg-stage{position:relative;aspect-ratio:4/5;border-radius:20px;overflow:hidden;background:color-mix(in srgb,currentColor 5%,transparent)}.pt-cfg-base,.pt-cfg-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.pt-cfg-layer{pointer-events:none}",
+  ".pt-cfg-title{font-weight:700;font-size:1.2em}",
+  "@media (prefers-reduced-motion:reduce){.pt-build-ghost{animation:none}}",
+  // The shop's games (ShopGames.tsx): a scratch card and a memory game that give a coupon.
+  ".pt-game-title{font-weight:700;font-size:1.15em;margin:0 0 4px}.pt-game-text{margin:0 0 12px;opacity:.8}",
+  ".pt-scr{display:grid;gap:10px;justify-items:center}.pt-scr-card{position:relative;width:min(100%,420px);height:var(--pt-scr-h,220px);border-radius:18px;overflow:hidden;background:var(--surface,#fff);color:var(--text,#222);box-shadow:0 10px 30px #0002;isolation:isolate}",
+  ".pt-scr-under{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center}",
+  ".pt-scr-cover,.pt-scr-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit}.pt-scr-canvas{touch-action:none;cursor:grab}.pt-scr-card[data-painted] .pt-scr-cover{display:none}.pt-scr-canvas:active{cursor:grabbing}",
+  ".pt-scr-cover{display:grid;place-items:center;font-weight:600;color:#0009;background:linear-gradient(135deg,#d9dde3,#eef1f5 50%,#b6bcc6)}.pt-scr-gold{background:linear-gradient(135deg,#f3d98b,#fff0c2 50%,#c9a243)}.pt-scr-pink{background:linear-gradient(135deg,#f6c7d8,#ffe4ee 50%,#d98aa8)}.pt-scr-brand{background:var(--accent,#9b5de5);color:#fffc}",
+  ".pt-game-reveal{border:0;border-radius:999px;padding:8px 16px;font:inherit;font-size:.9em;cursor:pointer;background:color-mix(in srgb,var(--accent,#9b5de5) 14%,transparent);color:inherit}.pt-game-reveal:focus-visible{outline:2px solid var(--accent,#9b5de5);outline-offset:2px}",
+  ".pt-game-prize{display:grid;gap:8px;justify-items:center;text-align:center;animation:pt-game-in .5s cubic-bezier(.2,.8,.2,1)}.pt-game-won{font-weight:800;font-size:1.3em;color:var(--accent,#9b5de5)}.pt-game-what{font-size:1.1em;font-weight:600}",
+  ".pt-game-code{display:inline-flex;align-items:center;gap:10px;border:1.5px dashed color-mix(in srgb,var(--accent,#9b5de5) 60%,transparent);border-radius:12px;padding:8px 14px;background:color-mix(in srgb,var(--accent,#9b5de5) 8%,transparent);color:inherit;font:inherit;cursor:pointer}.pt-game-code b{letter-spacing:.08em;font-size:1.15em}.pt-game-code-label,.pt-game-copy{font-size:.75em;opacity:.7}.pt-game-note{margin:0;font-size:.85em;opacity:.75}",
+  "@keyframes pt-game-in{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}",
+  ".pt-mem{display:grid;gap:12px}.pt-mem-bar{display:flex;justify-content:space-between;gap:12px;font-size:.9em;opacity:.85}.pt-mem-grid{display:grid;grid-template-columns:repeat(var(--pt-mem-cols,4),minmax(0,1fr));gap:10px;max-width:520px;width:100%;margin-inline:auto}",
+  ".pt-mem-card{aspect-ratio:3/4;border:0;padding:0;background:none;cursor:pointer;perspective:700px;border-radius:14px}.pt-mem-card:focus-visible{outline:2px solid var(--accent,#9b5de5);outline-offset:3px}.pt-mem-card:disabled{cursor:default}",
+  ".pt-mem-inner{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.2,.8,.2,1)}.pt-mem-card[data-up=true] .pt-mem-inner{transform:rotateY(180deg)}",
+  ".pt-mem-back,.pt-mem-front{position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;backface-visibility:hidden;border-radius:14px}",
+  ".pt-mem-back{background:linear-gradient(135deg,var(--accent,#9b5de5),color-mix(in srgb,var(--accent,#9b5de5) 55%,#000));box-shadow:inset 0 0 0 3px #fff3}",
+  ".pt-mem-front{transform:rotateY(180deg);background:var(--surface,#fff);color:var(--accent,#9b5de5);box-shadow:0 4px 14px #0002;font-size:2em}.pt-mem-front img{width:100%;height:100%;object-fit:cover;border-radius:inherit}.pt-mem-front svg{width:44%;height:44%}",
+  ".pt-mem-card[data-up=true]:disabled .pt-mem-front{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#9b5de5) 50%,transparent)}",
+  ".pt-mem-tiles .pt-mem-card,.pt-mem-tiles .pt-mem-back,.pt-mem-tiles .pt-mem-front{border-radius:6px}.pt-mem-tiles .pt-mem-card{aspect-ratio:1}.pt-mem-round .pt-mem-card{aspect-ratio:1;border-radius:50%}.pt-mem-round .pt-mem-back,.pt-mem-round .pt-mem-front{border-radius:50%}",
+  ".pt-mem-lost{display:grid;gap:8px;justify-items:center;text-align:center}.pt-mem-lost p{margin:0}",
+  "@media (prefers-reduced-motion:reduce){.pt-mem-inner{transition:none}.pt-game-prize{animation:none}}",
+  // The games stage (GameView.tsx): the canvas under the score bar, the start and end screens and a phone's buttons.
+  ".pt-gs{position:relative;width:100%;overflow:hidden;border-radius:16px;background:var(--surface,#f4f4f6);color:var(--text,#111);outline:none;-webkit-user-select:none;user-select:none}.pt-gs-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}",
+  ".pt-gs-hud{position:absolute;inset-inline:10px;top:8px;display:flex;flex-wrap:wrap;gap:clamp(4px,1.4vw,10px);align-items:center;font-weight:600;font-size:clamp(12px,2.2vw,16px);pointer-events:none}.pt-gs-hud>span,.pt-gs-sound{background:color-mix(in srgb,var(--bg,#fff) 82%,transparent);color:var(--text,#111);border-radius:999px;padding:3px clamp(6px,1.6vw,10px)}.pt-gs-sound{pointer-events:auto;margin-inline-start:auto;border:0;cursor:pointer;font:inherit}",
+  ".pt-gs-screen{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px;text-align:center;background:color-mix(in srgb,var(--bg,#fff) 74%,transparent);color:var(--text,#111);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}.pt-gs-title{font-weight:800;font-size:clamp(20px,4vw,34px);line-height:1.2}.pt-gs-help{max-width:460px;margin:0;font-size:clamp(13px,2vw,16px)}",
+  ".pt-gs-go{border:0;border-radius:999px;padding:12px 28px;font:inherit;font-weight:700;cursor:pointer;background:var(--accent,#9b5de5);color:var(--accent-contrast,#fff)}.pt-gs-go:disabled{opacity:.7;cursor:default}.pt-gs-go:focus-visible,.pt-gs-sound:focus-visible{outline:3px solid var(--text,#111);outline-offset:2px}.pt-gs-paused{position:absolute;inset:auto 0 12px;text-align:center;font-weight:600;pointer-events:none}",
+  ".pt-gs-pad{display:flex;gap:8px;margin-top:8px}.pt-gs-pad button{width:60px;height:52px;border-radius:16px;border:0;font-size:22px;background:color-mix(in srgb,var(--bg,#fff) 72%,transparent);color:var(--text,#111);touch-action:none;-webkit-user-select:none;user-select:none}.pt-gs-jump{margin-inline-start:auto}.pt-gs-acts{display:flex;gap:8px;align-items:center;margin-inline-start:auto}.pt-gs-pad .pt-gs-act{width:58px;height:58px;border-radius:50%}",
+  ".pt-gs-hp{display:inline-block;vertical-align:middle;width:clamp(56px,12vw,110px);height:9px;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--text,#111) 18%,transparent)}.pt-gs-hp>i{display:block;height:100%;border-radius:inherit;background:var(--accent,#9b5de5);transition:width .2s}.pt-gs-icon{display:inline-block;vertical-align:-3px;object-fit:contain}.pt-gs-hud>.pt-gs-bag{display:flex;gap:4px;padding:2px 4px}.pt-gs-bag>span{padding:2px 6px}.pt-gs-bag button{pointer-events:auto;border:0;border-radius:999px;padding:2px 8px;font:inherit;cursor:pointer;background:color-mix(in srgb,var(--text,#111) 8%,transparent);color:inherit}.pt-gs-bag button:focus-visible{outline:3px solid var(--text,#111);outline-offset:1px}.pt-gs-bag small{font-size:.75em;margin-inline-start:2px}",
+  ".pt-gs-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.pt-gs-ghost{background:color-mix(in srgb,var(--text,#111) 10%,transparent);color:var(--text,#111)}.pt-gs-stars{font-size:clamp(24px,5vw,40px);letter-spacing:4px;color:var(--accent,#9b5de5);line-height:1}",
+  ".pt-gs-mapscreen{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:clamp(4px,1.4vw,12px);padding:clamp(6px,1.6vw,16px)}.pt-gs-mapscreen .pt-gs-title{font-size:clamp(16px,3.2vw,30px)}.pt-gs-mapscreen .pt-gs-help{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.pt-gs-mapscreen .pt-gs-go{padding:clamp(6px,1.4vw,12px) clamp(14px,3vw,28px)}.pt-gs-map{flex:1 1 auto;width:100%;min-height:58px;max-height:200px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}.pt-gs-map-in{position:relative;height:100%;margin-inline:auto}.pt-gs-map-path{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.pt-gs-map-path polyline{stroke:color-mix(in srgb,var(--text,#111) 30%,transparent);stroke-width:3;stroke-dasharray:6 7;stroke-linecap:round}",
+  ".pt-gs-node{position:absolute;transform:translate(-50%,-50%);width:48px;height:48px;border-radius:50%;border:0;display:grid;place-content:center;gap:0;font:inherit;font-weight:800;cursor:pointer;background:var(--accent,#9b5de5);color:var(--accent-contrast,#fff);box-shadow:0 2px 0 color-mix(in srgb,var(--text,#111) 25%,transparent)}.pt-gs-node small{font-size:9px;letter-spacing:0;line-height:1}.pt-gs-node:disabled{cursor:default;background:color-mix(in srgb,var(--text,#111) 14%,var(--bg,#fff));color:var(--text,#111)}.pt-gs-node[aria-pressed=true]{outline:3px solid var(--text,#111);outline-offset:2px}.pt-gs-node:focus-visible{outline:3px solid var(--text,#111);outline-offset:3px}",
+  ".pt-gs-walker{position:absolute;transform:translate(-50%,-120%);font-size:30px;line-height:1;pointer-events:none;transition:left .35s ease,top .35s ease}@media (prefers-reduced-motion:reduce){.pt-gs-walker{transition:none}}@media (max-width:600px){.pt-gs-mapscreen .pt-gs-help{display:none}.pt-gs-node{width:34px;height:34px;font-size:13px}.pt-gs-node small{font-size:7px}.pt-gs-walker{font-size:20px}.pt-gs-map{min-height:64px}}",
+  ".pt-gs-stick{position:relative;flex:none;width:112px;height:112px;border-radius:50%;background:color-mix(in srgb,var(--text,#111) 7%,transparent);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--text,#111) 22%,transparent);touch-action:none;-webkit-user-select:none;user-select:none}.pt-gs-knob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:var(--accent,#9b5de5);opacity:.85;pointer-events:none}",
   ".pt-flipBox{position:relative;height:var(--pt-flip-h,300px);perspective:1200px;border-radius:18px;outline:none}.pt-flipBox:focus-visible{outline:2px solid var(--accent);outline-offset:3px}",
   ".pt-flip-inner{position:relative;width:100%;height:100%;border-radius:inherit;transition:transform .7s cubic-bezier(.2,.7,.2,1);transform-style:preserve-3d}",
   ".pt-flip-face{position:absolute;inset:0;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;border-radius:inherit;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden}",
@@ -1431,6 +1514,23 @@ export const BASE_CSS = [
   ".pt-icon{display:inline-flex;align-items:center;gap:8px;color:var(--accent)}",
   // A section's edges: a band along its top or bottom, under its content (or over it, `front`).
   ".pt-has-edges{position:relative;isolation:isolate}",
+  // Words' effects from the theme library (wordFx.ts, TreeMotion): a split-flap's letters; words drawn in particles keep their own words unseen.
+  ".pt-flap{display:inline-block;transform-origin:50% 0}.pt-fx-dots-on,.pt-fx-dots-on *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}",
+  // The theme library's scroll tricks (scrollTricksLib.ts): a tunnel in depth; a timeline's line, its things lit as they're reached.
+  "[data-pt-depth]{position:relative;min-height:100vh;overflow:hidden;perspective:900px}[data-pt-depth]>.pt-inner{position:absolute;inset:0;transform-style:preserve-3d}[data-pt-depth]>[data-tree-node],[data-pt-depth]>.pt-inner>[data-tree-node]{position:absolute;left:50%;top:50%;will-change:translate,opacity}",
+  "[data-pt-timeline]{position:relative;padding-inline-start:40px}[data-pt-timeline]::before{content:\"\";position:absolute;inset-block:0;inset-inline-start:14px;width:2px;border-radius:2px;background:color-mix(in srgb,currentColor 14%,transparent)}.pt-tl-line{position:absolute;inset-block:0;inset-inline-start:14px;width:2px;border-radius:2px;background:var(--accent,currentColor);transform-origin:top;pointer-events:none}[data-pt-timeline]>[data-tree-node],[data-pt-timeline]>.pt-inner>[data-tree-node]{opacity:.35;transition:opacity .5s}[data-pt-timeline] .pt-tl-on{opacity:1}",
+  // The theme library's 3D pieces (Space3D.tsx): what a box holds on a ring, a helix, a cube, in a book or a phone.
+  "[data-pt-space]{position:relative;perspective:1200px;min-height:var(--pt-space-h,420px);touch-action:pan-y;user-select:none}[data-pt-space][data-pt-space-drag]{cursor:grabbing}[data-pt-space]>[data-pt-space-on]{position:absolute;left:50%;top:50%;margin:0;flex:none;max-width:none;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform}[data-pt-space=ring]>[data-pt-space-on],[data-pt-space=helix]>[data-pt-space-on]{backface-visibility:visible;-webkit-backface-visibility:visible}[data-pt-space=ring],[data-pt-space=helix],[data-pt-space=cube]{cursor:grab}[data-pt-space=cube]>[data-pt-space-on]{overflow:hidden}[data-pt-space=book]>[data-pt-space-on]{top:20px;transform-origin:0 50%;overflow:hidden;cursor:pointer;box-shadow:0 20px 40px -20px rgba(0,0,0,.5)}[data-pt-space=book][data-pt-space-rtl]>[data-pt-space-on]{left:auto;right:50%;transform-origin:100% 50%}[data-pt-space=book]:focus-visible{outline:2px solid var(--pt-accent,currentColor);outline-offset:4px}[data-pt-space=phone]>[data-pt-space-on]{overflow:hidden;border-radius:2rem;z-index:0;transition:opacity .35s}",
+  ".pt-space-gear{display:none}[data-pt-space=phone]>.pt-space-gear{display:block;position:absolute;left:50%;top:50%;z-index:1;width:240px;height:490px;transform-style:preserve-3d;pointer-events:none}.pt-phone-front,.pt-phone-back,.pt-phone-side{position:absolute;backface-visibility:hidden;-webkit-backface-visibility:hidden}.pt-phone-front{inset:0;border:7px solid #18181b;border-radius:2.6rem;transform:translateZ(8px)}.pt-phone-front::before{content:\"\";position:absolute;top:8px;left:50%;width:80px;height:20px;margin-left:-40px;border-radius:999px;background:#000}.pt-phone-back{inset:0;border-radius:2.6rem;background:linear-gradient(135deg,#f5ecd9,#b9ab98 55%,#77695a);transform:rotateY(180deg) translateZ(8px)}.pt-phone-side{top:20px;width:16px;height:450px;border-radius:999px;background:linear-gradient(#a1a1aa,#e4e4e7,#71717a)}.pt-phone-side[data-side=start]{left:-8px;transform:rotateY(-90deg)}.pt-phone-side[data-side=end]{right:-8px;transform:rotateY(90deg)}",
+  // The theme library's pointer tricks (PointerParts.tsx): a picture's flashlight, a section's trail of pictures.
+  ".pt-flash{position:absolute;inset:0;z-index:1;pointer-events:none;-webkit-mask-image:radial-gradient(circle var(--pt-fl-r,170px) at var(--pt-fl-x,50%) var(--pt-fl-y,50%),#000 35%,transparent 100%);mask-image:radial-gradient(circle var(--pt-fl-r,170px) at var(--pt-fl-x,50%) var(--pt-fl-y,50%),#000 35%,transparent 100%)}.pt-flash img{display:block;width:100%;height:100%;object-fit:cover}",
+  ".pt-trail{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}.pt-trail-tile{position:absolute;object-fit:cover;border-radius:16px;box-shadow:0 20px 40px rgba(0,0,0,.25);transform:translate(-50%,-50%) rotate(var(--pt-tr,0deg));animation:pt-trail 1.1s cubic-bezier(.2,.8,.2,1) forwards}@keyframes pt-trail{0%{opacity:0;transform:translate(-50%,-50%) scale(0) rotate(calc(var(--pt-tr,0deg) - 20deg))}18%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(var(--pt-tr,0deg))}75%{opacity:1}100%{opacity:0;transform:translate(-50%,-30%) scale(.6) rotate(var(--pt-tr,0deg))}}",
+  // A section's WebGL background (ShaderView): behind its content, its grain and veil over the colours.
+  // A WebGL scene the owner built (GlSceneView.tsx): a box of its height, or a section's background.
+  ".pt-gl{overflow:hidden;border-radius:inherit}.pt-gl-box{position:relative;width:100%;height:var(--pt-gl-h,480px);background:#07070d}.pt-gl-bg{position:absolute;inset:0;z-index:-1;pointer-events:none}",
+  ".pt-gl-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.pt-gl-box[data-gl-drag] .pt-gl-canvas{cursor:grab;touch-action:pan-y}.pt-gl-box[data-gl-drag] .pt-gl-canvas:active{cursor:grabbing}",
+  ".pt-gl-grain,.pt-gl-vignette,.pt-gl-veil{position:absolute;inset:0;z-index:1;pointer-events:none}.pt-gl-grain{mix-blend-mode:overlay;background-size:160px}.pt-gl-vignette{background:radial-gradient(ellipse at center,transparent 45%,#000 100%)}.pt-gl-veil{background:#000}",
+  ".pt-shader{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;border-radius:inherit}.pt-shader-grain,.pt-shader-veil{position:absolute;inset:0;z-index:1}.pt-shader-grain{mix-blend-mode:overlay;background-size:160px}.pt-shader-veil{background:#000}",
   ".pt-edge{position:absolute;inset-inline:0;height:var(--pt-eh);line-height:0;pointer-events:none;z-index:-1}",
   ".pt-edge svg{display:block;width:100%;height:100%}",
   ".pt-edge-top{top:-1px;transform:scaleY(-1)}.pt-edge-bottom{bottom:-1px}",
@@ -1438,7 +1538,8 @@ export const BASE_CSS = [
   ".pt-edge-front{z-index:2}",
   `@media (max-width:${PHONE_MAX}px){.pt-edge{height:var(--pt-ehp,var(--pt-eh))}}`,
   ".pt-icon>svg{width:var(--pt-isz,24px);height:var(--pt-isz,24px);flex:none}",
-  ".pt-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 22px;border-radius:999px;font-weight:600;text-decoration:none;cursor:pointer;transition:filter .2s ease,background-color .2s ease}",
+  // A theme may give buttons its own shape (app/server-themes.css: --pt-btn-radius, -shadow, -clip); a button's own wins.
+  ".pt-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 22px;border-radius:var(--pt-btn-radius,999px);box-shadow:var(--pt-btn-shadow,none);clip-path:var(--pt-btn-clip,none);font-weight:600;text-decoration:none;cursor:pointer;transition:filter .2s ease,background-color .2s ease}",
   ".pt-btn-solid{background:var(--accent);color:var(--accent-contrast,#fff)}",
   // Formatted words (RichWords.tsx): their blocks apart, lists and quotes drawn (the page's reset takes them off).
   ".pt-rich :is(p,ul,ol,blockquote,h3,h4,hr)+:is(p,ul,ol,blockquote,h3,h4,hr){margin-top:.75em}",
@@ -1448,7 +1549,7 @@ export const BASE_CSS = [
   ".pt-rich code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;padding:.05em .35em;border-radius:4px;background:rgba(127,127,127,.15)}",
   ".pt-rich a{color:inherit;text-decoration:underline;text-underline-offset:3px}.pt-rich hr{border:0;border-top:1px solid currentColor;opacity:.25}",
   ".pt-btn-outline{border:1px solid currentColor;color:var(--accent)}",
-  ".pt-btn-link{min-height:0;padding:0;color:var(--pt-link,var(--accent));text-decoration:underline;text-underline-offset:4px}",
+  ".pt-btn-link{min-height:0;padding:0;box-shadow:none;clip-path:none;color:var(--pt-link,var(--accent));text-decoration:underline;text-underline-offset:4px}",
   ".pt-btn:hover{filter:brightness(1.06)}",
   ".pt-btn:focus-visible,.pt-tile:focus-visible{outline:2px solid var(--accent);outline-offset:3px}",
   ".pt-block-title{margin:0 0 20px;font-family:var(--pt-font-heading);font-size:28px;line-height:1.2}",

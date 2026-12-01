@@ -31,7 +31,7 @@ export const TONE_CLASS: Record<(typeof STATUS_INFO)[OrderStatus]["tone"], strin
   ship: "bg-accent-500/15 text-accent-200 border-accent-400/30",
   done: "bg-white/[0.07] text-white/75 border-white/15",
   bad: "bg-red-500/12 text-red-300 border-red-400/30",
-  muted: "bg-white/[0.05] text-white/55 border-white/10",
+  muted: "bg-white/5 text-white/55 border-white/10",
 };
 
 export function statusLabel(s?: string | null) {
@@ -108,7 +108,7 @@ export type OrderLike = {
   createdAt: string;
   /** The language the shopper ordered in (ar/en/he); old orders have none. */
   locale?: string | null;
-  items?: Array<{ productTitle: string; quantity: number; unitPrice?: number | string; lineSubtotal?: number | string; lineTotal?: number | string; colorName?: string | null; sizeName?: string | null; imageUrl?: string | null; sku?: string | null }>;
+  items?: Array<{ productTitle: string; quantity: number; unitPrice?: number | string; lineSubtotal?: number | string; lineTotal?: number | string; colorName?: string | null; sizeName?: string | null; imageUrl?: string | null; sku?: string | null; details?: Array<{ label: string; value: string }> | null }>;
   variant?: { item?: { colorName?: string | null; product?: { title?: string } | null; images?: Array<{ url: string }> } | null; size?: { name?: string } | null; sku?: string } | null;
 };
 

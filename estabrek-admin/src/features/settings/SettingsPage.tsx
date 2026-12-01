@@ -29,10 +29,15 @@ import {
 } from "./settingsCentre";
 import { StoreIdentityCard } from "./StoreIdentityCard";
 import { PRODUCT_PICTURE_FX_OPTIONS, readProductPictureFx, type ProductPictureFx } from "./productPictureFx";
+import { ProductDepthsPanel } from "./ProductDepthsPanel";
+import { ProductColoursPanel } from "./ProductColoursPanel";
 import { StoreLanguagesCard } from "./StoreLanguagesCard";
+import { CheckoutTermsCard } from "./CheckoutTermsCard";
+import { MailchimpCard } from "./MailchimpCard";
 import { StoreAppCard } from "./StoreAppCard";
 import { PersonaPicker } from "../../components/PersonaPicker";
 import { say } from "../../studio/say";
+import { wearsRose } from "../../studio/storeThemes";
 import { personaById } from "../../../../estabrek-storefront/src/lib/personas";
 import { miniBagById } from "../../../../estabrek-storefront/src/lib/miniBagDesigns";
 import { MiniBagPicker } from "./MiniBagPicker";
@@ -386,6 +391,8 @@ type StorefrontConfig = {
   // Search & Discovery  
   voiceSearchEnabled: boolean;
   imageSearchEnabled: boolean;
+  /** «تسوّق باللون»: the shop's page that finds products by a colour (its link in the shop). */
+  colourShopEnabled: boolean;
   aiRecommendationsEnabled: boolean;
   searchSuggestionsEnabled: boolean;
   searchHistoryEnabled: boolean;
@@ -511,6 +518,7 @@ function normalizeStorefront(v: any): StorefrontConfig {
     // Search & Discovery
     voiceSearchEnabled: o.voiceSearchEnabled !== false,
     imageSearchEnabled: o.imageSearchEnabled !== false,
+    colourShopEnabled: o.colourShopEnabled !== false,
     aiRecommendationsEnabled: o.aiRecommendationsEnabled !== false,
     searchSuggestionsEnabled: o.searchSuggestionsEnabled !== false,
     searchHistoryEnabled: o.searchHistoryEnabled !== false,
@@ -870,8 +878,9 @@ export default function SettingsPage() {
   const actions = useSettingsActions();
 
   const settings = q.data ?? null;
-  // The store's own theme (admin → ثيمات المتجر): the Rose design's colours don't reach its shop.
-  const ownStoreTheme = Boolean(((settings?.header as { storeTheme?: { id?: unknown } } | null | undefined)?.storeTheme)?.id);
+  // Every store wears a theme (its own pick, else its kind's) and takes its colours from it; only the rose
+  // design (the store that picked it) uses these two colours and its home's scenes.
+  const ownStoreTheme = !wearsRose(settings?.header);
 
   const [siteName, setSiteName] = useState<string>("");
   const [logoUrl, setLogoUrl] = useState<string>("");
@@ -1402,7 +1411,7 @@ export default function SettingsPage() {
             {isImageIcon ? (
               <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
                 {/* eslint-disable-next-line jsx-a11y/alt-text */}
-                <img src={iconValue} className="h-5 w-5 rounded object-contain" />
+                <img src={iconValue} className="h-5 w-5 rounded-sm object-contain" />
                 <span className="text-xs text-white/60">معاينة أيقونة الصورة</span>
               </div>
             ) : null}
@@ -1551,7 +1560,7 @@ export default function SettingsPage() {
             <div className="mt-4"><StoreIdentityCard /></div>
             <div className="mt-4"><StoreLanguagesCard /></div>
             </SettingsSection>
-            <SettingsSection id="checkout" tab="checkout" keywords="دفع واتساب whatsapp stripe paypal طلب">
+            <SettingsSection id="checkout" tab="checkout" keywords="دفع واتساب whatsapp stripe paypal طلب شروط terms">
             <Card>
               <CardHeader title="إدارة الدفع" subtitle="بوابات الدفع وإعدادات تحويل الدفع." />
               <CardContent>
@@ -1663,6 +1672,7 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
+            <div className="mt-4"><CheckoutTermsCard /></div>
             </SettingsSection>
             <SettingsSection id="safe-mode" tab="advanced" keywords="امان ايقاف safe">
               <SafeModeCard value={safeMode} onChange={setSafeMode} />
@@ -1672,7 +1682,7 @@ export default function SettingsPage() {
               <CardHeader title="CSS مخصص" subtitle="يُطبق على واجهة المتجر العامة." />
               <CardContent>
                 <textarea
-                  className="min-h-[160px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 focus:border-white/20"
+                  className="min-h-[160px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 focus:border-white/20"
                   value={customCss}
                   onChange={(e) => setCustomCss(e.target.value)}
                   placeholder="/* اكتب CSS هنا */"
@@ -1681,7 +1691,7 @@ export default function SettingsPage() {
             </Card>
             </SettingsSection>
 
-            <SettingsSection id="announcement" tab="rose" note="يظهر أعلى تصميم روز." keywords="اعلان شريط announcement">
+            <SettingsSection id="announcement" tab="rose" note="يظهر أعلى المتجر." keywords="اعلان شريط announcement">
             <Card>
               <CardHeader title="الشريط العلوي العام" subtitle="يظهر أعلى الموقع في الواجهة العامة." />
               <CardContent>
@@ -2126,7 +2136,7 @@ export default function SettingsPage() {
                       <label className="mb-2 block text-sm font-medium">JSON الهيدر (متقدم)</label>
                       <textarea
                         className={
-                          "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 " +
+                          "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 " +
                           (errors.headerJson ? "border-red-400/40 focus:border-red-300/50" : "border-white/10 focus:border-white/20")
                         }
                         value={headerJsonDraft}
@@ -2157,7 +2167,7 @@ export default function SettingsPage() {
             </Card>
             </SettingsSection>
 
-            <SettingsSection id="footer" tab="rose" note="يستخدم تصميم روز من هنا: تفعيل الفوتر، النبذة، ورابط إنستغرام. باقي الخيارات للتصميم القديم." keywords="فوتر footer نبذة انستغرام instagram">
+            <SettingsSection id="footer" tab="rose" note="المتجر بياخد من هون: تفعيل الفوتر، النبذة، ورابط إنستغرام. باقي الخيارات للتصميم القديم." keywords="فوتر footer نبذة انستغرام instagram نشرة newsletter mailchimp">
             <Card>
               <CardHeader title="الفوتر" subtitle="روابط، نبذة، ونشرة بريدية." />
               <CardContent>
@@ -2202,7 +2212,7 @@ export default function SettingsPage() {
                       <div>
                         <label className="mb-2 block text-sm font-medium">النص</label>
                         <textarea
-                          className="min-h-[120px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 focus:border-white/20"
+                          className="min-h-[120px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 focus:border-white/20"
                           value={footerCfg.about.text}
                           onChange={(e) => setFooterCfg((p) => ({ ...p, about: { ...p.about, text: e.target.value } }))}
                           placeholder="اكتب نبذة قصيرة..."
@@ -2405,6 +2415,8 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
+                <div className="mt-4"><MailchimpCard /></div>
+
                 <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
                   <div className="mb-3 text-sm font-semibold">روابط السوشال</div>
                   <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -2531,7 +2543,7 @@ export default function SettingsPage() {
                     <label className="mb-2 block text-sm font-medium">JSON الفوتر (متقدم)</label>
                     <textarea
                       className={
-                        "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 " +
+                        "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 " +
                         (errors.footerJson ? "border-red-400/40 focus:border-red-300/50" : "border-white/10 focus:border-white/20")
                       }
                       value={footerJsonDraft}
@@ -2562,7 +2574,7 @@ export default function SettingsPage() {
             </SettingsSection>
 
             {/* Storefront UI Settings */}
-            <SettingsSection id="storefront" tab="rose" note="يستخدم تصميم روز من هنا: الحركة مع التمرير والـParallax، المساعد (روز) والدردشة، زر واتساب، البحث بالصوت، أدوات الإمكانية، والمعروض مؤخراً. باقي الخيارات للتصميم القديم." keywords="حركة تمرير scroll واتساب روز">
+            <SettingsSection id="storefront" tab="rose" note="المتجر بياخد من هون: الحركة مع التمرير والـParallax، الدردشة، زر واتساب، البحث بالصوت، أدوات الإمكانية، والمعروض مؤخراً. باقي الخيارات للتصميم القديم." keywords="حركة تمرير scroll واتساب">
             <Card>
               <CardHeader title="إعدادات واجهة المتجر" subtitle="تحكم في ميزات وتأثيرات الواجهة الأمامية" />
               <CardContent>
@@ -2717,6 +2729,7 @@ export default function SettingsPage() {
                         data-testid="settings-product-picture-fx"
                       />
                     </div>
+                    {storefrontCfg.productPictureFx === "3d" ? <ProductDepthsPanel /> : null}
                     {storefrontCfg.productPictureFx !== "none" ? (
                       <p className="mt-2 text-xs leading-5 text-white/50" data-testid="settings-product-picture-fx-hint">
                         التأثير بياخد مكان التقريب لما الماوس على الصورة، والكبسة لسا بتفتح الصور بحجم كبير. بيرسمه كرت الشاشة (WebGL): الصورة بتضل متل ما هي للي طالب حركة أقل بجهازه، ولمتصفح ما بيدعمه، ولصورة من موقع ما بيسمح نقرا ألوانها (هدول بيضل معهم التقريب).
@@ -2742,6 +2755,11 @@ export default function SettingsPage() {
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, imageSearchEnabled: v }))}
                       />
                       <Toggle
+                        label="تسوّق باللون 🎨"
+                        checked={storefrontCfg.colourShopEnabled}
+                        onChange={(v) => setStorefrontCfg((p) => ({ ...p, colourShopEnabled: v }))}
+                      />
+                      <Toggle
                         label="التوصيات الذكية AI"
                         checked={storefrontCfg.aiRecommendationsEnabled}
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, aiRecommendationsEnabled: v }))}
@@ -2757,6 +2775,7 @@ export default function SettingsPage() {
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, searchHistoryEnabled: v }))}
                       />
                     </div>
+                    {storefrontCfg.colourShopEnabled ? <ProductColoursPanel /> : null}
                   </div>
 
                   {/* Chat & Support */}
@@ -3105,7 +3124,7 @@ export default function SettingsPage() {
                     {/* A store on its own theme takes every colour from it (the shop ignores these two there). */}
                     {ownStoreTheme ? (
                       <p className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-6 text-amber-100" data-testid="settings-colours-from-theme">
-                        {say("متجرك على ثيم خاص فيه: ألوان الأزرار وشريط التمرير والإشعارات وأزرار الشات بتيجي من الثيم. اللونين هون بيمشوا بس على تصميم روز. لتغيير ألوان متجرك روح على ثيمات المتجر.|Your store is on its own theme: the buttons, the scroll bar, the notices and the chat buttons take its colours. These two colours only apply to the Rose design. To change your store’s colours, go to Store themes.|החנות שלך בערכת נושא משלה: הכפתורים, פס הגלילה, ההודעות וכפתורי הצ׳אט לוקחים את הצבעים שלה. שני הצבעים כאן חלים רק על עיצוב רוז. כדי לשנות את צבעי החנות, עברו לערכות הנושא.")}{" "}
+                        {say("متجرك على ثيم خاص فيه: ألوان الأزرار وشريط التمرير والإشعارات وأزرار الشات بتيجي من الثيم. اللونين هون ما بيمشوا على ثيم متجرك. لتغيير ألوان متجرك روح على ثيمات المتجر.|Your store is on its own theme: the buttons, the scroll bar, the notices and the chat buttons take its colours. These two colours don't apply to your store's theme. To change your store’s colours, go to Store themes.|החנות שלך בערכת נושא משלה: הכפתורים, פס הגלילה, ההודעות וכפתורי הצ׳אט לוקחים את הצבעים שלה. שני הצבעים כאן לא חלים על ערכת הנושא של החנות. כדי לשנות את צבעי החנות, עברו לערכות הנושא.")}{" "}
                         <a href="/admin/themes" className="underline">
                           {say("ثيمات المتجر ←|Store themes →|ערכות נושא ←")}
                         </a>
@@ -3154,7 +3173,7 @@ export default function SettingsPage() {
                         checked={storefrontCfg.colorBlend}
                         onChange={(v) => setStorefrontCfg((p) => ({ ...p, colorBlend: v }))}
                       />
-                      <div className="md:col-span-2 grid gap-2" data-testid="settings-color-scenes">
+                      <div className="md:col-span-2 grid gap-2" data-testid="settings-color-scenes" style={ownStoreTheme ? { display: "none" } : undefined}>
                         <div className="text-sm font-semibold">المشاهد اللي بتلبّس الصفحة لونها وهي عالشاشة</div>
                         <div className="text-xs opacity-70">
                           النصوص والأزرار بتضل مقروءة مع أي لون: المتجر بيظبّط التباين لحاله.
@@ -3298,7 +3317,7 @@ export default function SettingsPage() {
                 <label className="mb-2 block text-sm font-medium">Scripts في &lt;head&gt; (JSON Array)</label>
                 <textarea
                   className={
-                    "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 " +
+                    "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 " +
                     (errors.scriptsHead ? "border-red-400/40 focus:border-red-300/50" : "border-white/10 focus:border-white/20")
                   }
                   value={scriptsHeadText}
@@ -3315,7 +3334,7 @@ export default function SettingsPage() {
                 <label className="mb-2 block text-sm font-medium">Scripts قبل &lt;/body&gt; (JSON Array)</label>
                 <textarea
                   className={
-                    "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-none focus:ring-2 focus:ring-white/10 " +
+                    "min-h-[220px] w-full rounded-xl border bg-white/5 p-3 text-sm outline-hidden focus:ring-2 focus:ring-white/10 " +
                     (errors.scriptsBody ? "border-red-400/40 focus:border-red-300/50" : "border-white/10 focus:border-white/20")
                   }
                   value={scriptsBodyText}
@@ -3342,7 +3361,7 @@ export default function SettingsPage() {
               <SettingsHistoryCard />
             </SettingsSection>
 
-            <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-20 -mx-1 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-surface-950/90 p-3 backdrop-blur">
+            <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 z-20 -mx-1 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-surface-950/90 p-3 backdrop-blur-sm">
               <span className="text-xs text-white/55">الحفظ يشمل كل الأقسام، وتُحفظ نسخة من الإعدادات السابقة في «السجل».</span>
               <Button variant="primary" onClick={onSave} disabled={!canSave} isLoading={actions.updateSettings.isPending}>
                 حفظ

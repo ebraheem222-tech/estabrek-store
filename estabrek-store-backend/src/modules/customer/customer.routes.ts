@@ -3,10 +3,14 @@ import { z } from "zod";
 import { asyncHandler } from "../../utils/async.js";
 import { validate } from "../../utils/validate.js";
 import { authenticateCustomer, requireCustomerAccounts } from "../../middleware/customerAuth.js";
+import { invoiceHtml, loadInvoice } from "../../lib/invoice.js";
+import { gameAccountsOf, issueLinkCode, unlinkGame } from "../../lib/gameLink.js";
 import {
   addToWishlist,
   createAddress,
   deleteAddress,
+  discordLogin,
+  discordStart,
   getMe,
   getWishlist,
   googleLogin,
@@ -18,6 +22,9 @@ import {
   refreshLogin,
   removeFromWishlist,
   startLogin,
+  steamLink,
+  steamStart,
+  steamUnlink,
   updateAddress,
   updateMe,
   verifyLogin,
@@ -53,6 +60,19 @@ r.post("/auth/google", validate({ body: z.object({ credential: z.string().min(20
   res.json(await googleLogin(req.body.credential, ctxOf(req)));
 }));
 
+// Discord (sign in) and Steam (link) for a game server's players (lib/socialSignIn.ts); each off until the owner sets it up.
+// The shop's own routes send the shopper there and take them back; only those callbacks are accepted.
+const Back = z.string().trim().max(200).optional();
+r.post("/auth/discord/start", validate({ body: z.object({ redirectUri: z.string().trim().url().max(300), back: Back }) }), asyncHandler(async (req, res) => {
+  res.json(await discordStart(req.body.redirectUri, req.body.back ?? "/"));
+}));
+r.post("/auth/discord", validate({ body: z.object({ code: z.string().trim().min(10).max(200), state: z.string().min(20).max(2000) }) }), asyncHandler(async (req, res) => {
+  res.json(await discordLogin(req.body.code, req.body.state, ctxOf(req)));
+}));
+r.post("/auth/steam", validate({ body: z.object({ params: z.record(z.string().max(80), z.string().max(2000)).refine((p) => Object.keys(p).length <= 20, "Too many"), state: z.string().min(20).max(2000) }) }), asyncHandler(async (req, res) => {
+  res.json(await steamLink(req.body.params, req.body.state));
+}));
+
 r.post("/auth/refresh", validate({ body: z.object({ refreshToken: Token }) }), asyncHandler(async (req, res) => {
   res.json(await refreshLogin(req.body.refreshToken, ctxOf(req)));
 }));
@@ -68,6 +88,26 @@ me.use(authenticateCustomer);
 
 me.get("/", asyncHandler(async (req, res) => {
   res.json(await getMe(req.customer!.id));
+}));
+
+// Their Steam account: linked (sent to Steam and back), or unlinked.
+me.post("/steam/start", validate({ body: z.object({ returnTo: z.string().trim().url().max(300), back: z.string().trim().max(200).optional() }) }), asyncHandler(async (req, res) => {
+  res.json(await steamStart(req.customer!.id, req.body.returnTo, req.body.back ?? "/"));
+}));
+// «إستبرق لينك» (lib/gameLink.ts): their game accounts and whether this store has a game server; a code to type in
+// the game (/link 482913); a game account let go.
+me.get("/game-link", asyncHandler(async (req, res) => {
+  res.json(await gameAccountsOf(req.customer!.id));
+}));
+me.post("/game-link", asyncHandler(async (req, res) => {
+  res.json(await issueLinkCode(req.customer!.id));
+}));
+me.delete("/game-link/:game", validate({ params: z.object({ game: z.enum(["fivem", "minecraft"]) }) }), asyncHandler(async (req, res) => {
+  await unlinkGame(req.customer!.id, req.params.game as "fivem" | "minecraft");
+  res.json(await gameAccountsOf(req.customer!.id));
+}));
+me.delete("/steam", asyncHandler(async (req, res) => {
+  res.json(await steamUnlink(req.customer!.id));
 }));
 
 me.patch(
@@ -94,6 +134,14 @@ me.post("/logout-everywhere", asyncHandler(async (req, res) => {
 
 me.get("/orders", asyncHandler(async (req, res) => {
   res.json({ orders: await myOrders(req.customer!.id) });
+}));
+
+// GET /v1/customer/me/orders/:id/invoice — her own order's invoice page (lib/invoice.ts), in her order's language.
+me.get("/orders/:id/invoice", asyncHandler(async (req, res) => {
+  const found = await loadInvoice({ id: String(req.params.id), userId: req.customer!.id });
+  if (!found) return res.status(404).json({ error: "NOT_FOUND" });
+  const lang = typeof req.query.lang === "string" ? req.query.lang : found.order.locale ?? "ar";
+  res.json({ html: invoiceHtml(found.order, found.site, { baseUrl: `${req.protocol}://${req.get("host")}`, lang }) });
 }));
 
 me.get("/wishlist", asyncHandler(async (req, res) => {

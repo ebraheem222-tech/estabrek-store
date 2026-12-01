@@ -35,11 +35,12 @@ export const TREE_LIMITS = { depth: 12, nodes: 2000, children: 300, bytes: 512 *
 export const NODE_TYPES = [
   "page", "section", "grid", "stack", "columns", "cell", "deck", "scrollScene",
   "heading", "text", "image", "button", "video", "slider", "svg", "product360", "spacer", "divider", "icon",
-  "lottie", "rive", "model3d", "instrument", "chart", "clock", "filterGallery",
+  "lottie", "rive", "model3d", "instrument", "chart", "clock", "filterGallery", "gameStatus", "serverList", "tebexPackages", "leaderboard", "wipeCountdown", "streamers",
   "accordion", "testimonials", "pricing", "schedule", "comparison", "team", "logos", "alert", "marquee",
   "tabs", "countdown", "beforeAfter", "hotspots", "map", "popup", "search", "menu", "showcase",
-  "toc", "flipBox", "share", "progress", "headline", "storyBar",
+  "toc", "flipBox", "share", "progress", "headline", "storyBar", "scratchCard", "memoryGame", "glScene", "game", "giftCard", "configurator", "bookingCalendar",
   "products", "categories", "form", "shop", "cartItems", "cartSummary", "cartCheckout", "roseBlock", "legacy", "block", "component", "collectionList", "productDetail",
+  "lib",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
@@ -51,7 +52,8 @@ export const COLUMNS_LIMITS = { cells: 4, nested: 2 } as const;
 export const SLIDER_LIMITS = { slides: 12, minSeconds: 2, maxSeconds: 30 } as const;
 /** Nodes that sit straight under the page, and only there. */
 // A popup sits on the page like a section and holds content like one; it shows over the page when its moment comes.
-export const PAGE_LEVEL_TYPES: ReadonlySet<NodeType> = new Set(["section", "roseBlock", "legacy", "block", "popup"]);
+// A theme library piece (lib) is a whole section of its own (or a whole website), so it sits on the page too.
+export const PAGE_LEVEL_TYPES: ReadonlySet<NodeType> = new Set(["section", "roseBlock", "legacy", "block", "popup", "lib"]);
 /**
  * An old section or a rose scene can hold objects placed freely over it (words, a picture,
  * a drawing…): the shop draws them on a layer over the section, in sight through a tall scene.
@@ -63,8 +65,12 @@ export const OVERLAY_LIMIT = 40;
 export const ICON_NAMES = ["heart", "star", "truck", "shield", "gift", "phone", "whatsapp", "mail", "check", "sparkle", "bag", "return"] as const;
 /** An icon from the editor's library ("lucide:heart", "ph-duotone:gift"): it carries its own drawing. */
 export const ICON_REF = /^(lucide|tabler|tabler-filled|ph-(regular|thin|light|bold|fill|duotone)):[a-z0-9][a-z0-9-]{0,60}$/;
-/** Theme colours (the shop maps them to its CSS variables); anything else must be a hex colour. */
-export const COLOR_TOKENS = ["text", "muted", "accent", "accent-soft", "accent-contrast", "bg", "surface", "border", "white", "black", "transparent"] as const;
+/**
+ * Theme colours (the shop maps them to its CSS variables); anything else must be a hex colour. deep, on-deep and
+ * deep-pop: the deepest band (a «night» section, a game site's opening), its words and what stands out on it; in a
+ * dark theme a night under its page rather than its (light) text colour.
+ */
+export const COLOR_TOKENS = ["text", "muted", "accent", "accent-soft", "accent-contrast", "bg", "surface", "border", "white", "black", "transparent", "deep", "on-deep", "deep-pop"] as const;
 
 const LANGS = ["ar", "en", "he"] as const;
 /** How a colour layer mixes with what's under it. */
@@ -91,6 +97,8 @@ const local = (max: number) =>
 
 const NO_ODD_CHARS = /^[^\s<>"'`\\]+$/;
 /** Links: a page of the shop, an anchor, https/http, mail or phone. Never javascript:/data:. */
+/** A store coupon's code, as the owner wrote it in «الخصومات» (letters, digits, - and _). */
+const COUPON_CODE = z.string().regex(/^[A-Za-z0-9_-]{2,32}$/);
 const href = z
   .string()
   .trim()
@@ -135,6 +143,20 @@ export const HEADLINE_SHAPES = ["circle", "underline", "curly", "double", "strik
  */
 export const NodeWhen = z.object({ from: MOMENT.optional(), until: MOMENT.optional() })
   .refine((w) => !w.from || !w.until || Date.parse(w.from) < Date.parse(w.until), { message: "It ends before it starts", path: ["until"] });
+
+/** A whole site's setting, by its key (lib/siteSettings.ts). */
+export const SETTING_KEY = /^[a-z][a-zA-Z0-9]{0,30}$/;
+/**
+ * A whole site's element that shows only while one of its site's settings is a value (props.showIf, on any kind
+ * but the page): a switch on (`is` true, the default) or off, a choice's option, a number. Worked out on the
+ * server with the site's public settings (lib/siteSettings.ts); the shop never sees the mark.
+ */
+export const NodeShowIf = z.object({ setting: z.string().regex(SETTING_KEY, "A setting's key"), is: z.union([z.boolean(), z.number().finite(), z.string().max(40)]).optional() }).strict();
+/** A whole site's element whose words are one of its site's settings (props.fromSetting): its text, a button's label. */
+export const NodeFromSetting = z.object({ text: z.string().regex(SETTING_KEY, "A setting's key").optional(), label: z.string().regex(SETTING_KEY, "A setting's key").optional(), href: z.string().regex(SETTING_KEY, "A setting's key").optional() }).strict()
+  .refine((f) => !!f.text || !!f.label || !!f.href, "It names a setting");
+/** A link a setting may give an element (props.fromSetting.href): the same safe links an element may hold itself. */
+export const isSafeHref = (v: unknown): v is string => typeof v === "string" && v.length <= 500 && NO_ODD_CHARS.test(v) && /^(\/(?!\/)|#|https?:\/\/|mailto:|tel:)/i.test(v.trim());
 
 /** How a motion speeds up and slows down (also a state change's). */
 // "fall" speeds up as it goes (a fall; a world baked into keyframes uses it), the rest slow down as they arrive or glide.
@@ -364,6 +386,8 @@ export const ENTER_KINDS = [
   "fade", "up", "down", "start", "end", "zoom-in", "zoom-out", "blur", "flip-x", "flip-y", "turn",
   "wipe-start", "wipe-end", "wipe-up", "wipe-down", "wipe-center", "circle", "words", "draw",
   "letters", "lines", "scramble", "typewriter", "count",
+  // From the theme library: a split-flap board's letters flipping to their own.
+  "flap",
 ] as const;
 // "type" types its words, waits and takes them back, again and again.
 export const LOOP_KINDS = ["float", "pulse", "spin", "wobble", "swing", "breathe", "bounce", "morph", "dash", "type"] as const;
@@ -371,7 +395,8 @@ export const LOOP_KINDS = ["float", "pulse", "spin", "wobble", "swing", "breathe
 // "sideways" holds it while what it holds slides along its row with the scroll (a horizontal gallery);
 // "count" counts its number up as it crosses the screen; "orbit" sends what it holds around a circle, along
 // an arc or a wave with the scroll; "draw" draws its lines with the scroll.
-export const SCROLL_KINDS = ["parallax", "keys", "words", "pin", "sideways", "count", "orbit", "draw"] as const;
+// From the theme library: "fan", "drift", "depth", "through", "timeline" (the shop's pageTree/scrollTricksLib.ts).
+export const SCROLL_KINDS = ["parallax", "keys", "words", "pin", "sideways", "count", "orbit", "draw", "fan", "drift", "depth", "through", "timeline"] as const;
 /** The way "orbit" sends what it holds: around a circle, along an arc (a rainbow), or along a wave. */
 export const ORBIT_SHAPES = ["circle", "arc", "wave"] as const;
 // Then plays once as the mouse comes over it, a light following the mouse, a ripple where it's pressed, springy ones.
@@ -380,9 +405,13 @@ export const HOVER_KINDS = [
   "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "flip", "spin", "pop",
   "spotlight", "ripple", "spring", "jelly",
 ] as const;
-export const FX_KINDS = ["shine", "gradient", "grain"] as const;
+// From the theme library, for words: letters that answer the pointer ("proximity"), words drawn in particles ("particles").
+export const FX_KINDS = ["shine", "gradient", "grain", "proximity", "particles"] as const;
 /** A picture's live effects (the shop's shared/pictureFx.ts PICTURE_FX). */
 export const PICTURE_FX = ["ripple", "liquid", "shift", "reveal"] as const;
+/** A picture in 3D (shared/photo3d.ts): drawn as a mesh or points, turned by the pointer, the scroll or itself. */
+export const PHOTO3D_LOOKS = ["mesh", "points"] as const;
+export const PHOTO3D_MOVES = ["pointer", "scroll", "auto", "dolly", "dive"] as const;
 /** A moment of a scroll animation, added to the element's own look (opacity as it is). */
 const MotionKeys = z.object({
   rx: z.number().finite().min(-180).max(180).optional(),
@@ -537,6 +566,8 @@ const PartLooks = z.record(z.string().regex(PART_TARGET), LookEntry).refine(r =>
  * a colour or gradient of their own, their own place over it (inset px from top, end, bottom, start;
  * minus = beyond its edges), corners, see-through, mixing, blur and frame. Behind its content unless `front`.
  */
+/** How a layer's own picture comes toward the viewer (the shop's pageTree/pieces.ts LAYER_POPS). */
+export const LAYER_POPS = ["hover", "scroll"] as const;
 const PieceLayer = z.object({
   bg: color.optional(),
   to: color.optional(),
@@ -553,6 +584,9 @@ const PieceLayer = z.object({
   blur: px(0, 60).optional(),
   border: z.object({ width: px(0, 20), color, style: z.enum(["solid", "dashed", "dotted"]).optional() }).optional(),
   front: z.boolean().optional(),
+  // A picture of its own (a thing cut out of the element's picture) and how it comes toward the viewer.
+  image: src.optional(),
+  pop: z.enum(LAYER_POPS).optional(),
 });
 export const NodeLayers = z.object({ before: PieceLayer.optional(), after: PieceLayer.optional() });
 
@@ -586,7 +620,9 @@ export const TriggerAction = z.discriminatedUnion("act", [
   z.object({ act: z.literal("visible"), target: triggerTarget, value: z.enum(["show", "hide", "toggle"]) }),
   z.object({ act: z.literal("scrollTo"), target: triggerTarget, offset: px(-400, 400).optional() }),
   z.object({ act: z.literal("scene"), target: triggerTarget, at: pct }), // a scroll scene, scrolled to its moment
-  z.object({ act: z.literal("link"), href, newTab: z.boolean().optional() }),
+  // `to`: a recipe variable holding the address instead (a payment's link a function answered: {{order_link}}), taken
+  // only when it is a safe one at that moment (a path on the shop, or an https address).
+  z.object({ act: z.literal("link"), href: href.optional(), to: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]{0,23}$/, "A name of letters, digits and _").optional(), newTab: z.boolean().optional() }),
   z.object({ act: z.literal("popup"), target: triggerTarget, value: z.enum(["open", "close"]) }),
   z.object({ act: z.literal("video"), target: triggerTarget, value: z.enum(["play", "pause", "toggle", "restart", "mute", "unmute"]) }),
   z.object({ act: z.literal("burst"), kind: z.enum(BURSTS), color: color.optional(), amount: z.number().int().min(5).max(200).optional() }),
@@ -689,6 +725,41 @@ export const NodeTriggers = z.array(NodeTrigger).max(8);
 
 /* ------------------------------------------------------------- each type */
 
+/** A section's WebGL background from the theme library (the shop's pageTree/shader.ts SHADER_KIND_LIST, same order). */
+export const SHADER_KINDS = [
+  "aurora", "plasma", "ocean", "ink", "caustic", "chrome", "hole", "portal", "synth", "terrain", "rift",
+  "sun", "mesh", "dither", "bubbles", "cells", "kaleido", "mandel", "oil", "raymarch", "tunnel", "gem",
+  // Physics and generative canvases (the shop's pageTree/fxEngines.ts).
+  "cloth", "murmuration", "sand", "magnetic", "newton", "flow", "arcs", "constellation", "galaxy", "koi", "field", "goo", "earth", "solar",
+] as const;
+
+/**
+ * A WebGL scene the owner builds in the editor (the shop's pageTree/glScene.ts, the same lists in the same order):
+ * up to four layers of particles, each holding forms it may morph between or moving in a flow, over a background.
+ */
+export const GL_FORMS = [
+  "sphere", "ball", "cube", "torus", "knot", "helix", "galaxy", "rings", "wave", "grid", "cylinder", "cone",
+  "heart", "star", "cloud", "globe", "spiral", "text", "image",
+  "lissajous", "mobius", "klein", "supershape", "gyroid", "hopf", "sierpinski", "fern", "rose", "blob",
+] as const;
+export const GL_FLOWS = [
+  "rain", "snow", "rise", "warp", "fountain", "fireworks", "vortex", "flow", "orbit", "fireflies",
+  "lorenz", "aizawa", "thomas", "flock", "gravity", "pendulum", "charge", "cloth", "pond",
+] as const;
+export const GL_SPRITES = ["soft", "dot", "ring", "square", "star", "spark", "plus", "heart", "glyph", "streak"] as const;
+export const GL_COLOURING = ["one", "blend", "three", "rainbow", "random", "picture"] as const;
+export const GL_FONTS = ["page", "sans", "serif", "mono", "display"] as const;
+export const GL_PICTURE_MODES = ["pixels", "edges", "stipple", "blobs", "features", "palette"] as const;
+export const GL_BGS = ["none", "color", "gradient", "radial", "shader"] as const;
+export const GL_POINTER = ["none", "repel", "attract", "swirl", "bulge", "gravity"] as const;
+export const GL_CLICK = ["none", "burst", "shock", "next"] as const;
+export const GL_SCROLL = ["none", "spin", "zoom", "scatter", "rise"] as const;
+export const GL_MORPH_BY = ["auto", "scroll", "click", "hover"] as const;
+const GL_SHAPES = [...GL_FORMS, ...GL_FLOWS] as const;
+/** The shaders a scene may stand on: the WebGL ones (the physics canvases stay section backgrounds). */
+const GL_BG_SHADERS = SHADER_KINDS.slice(0, SHADER_KINDS.indexOf("cloth")) as unknown as readonly [string, ...string[]];
+const within = (min: number, max: number) => z.number().finite().min(min).max(max);
+
 /** A section's drawn background (the shop's pageTree/scene.ts SCENE_KINDS, same order). */
 export const SCENE_KINDS = [
   "constellation", "orbs", "waves", "grid", "starfield", "ribbons", "snow", "fireworks", "matrix",
@@ -748,8 +819,389 @@ const FormField = z
  */
 const FormSend = z.discriminatedUnion("to", [
   z.object({ to: z.literal("fn"), fn: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,40}$/, "A function's address").optional(), as: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]{0,23}$/, "A name of letters, digits and _").optional() }).strict(),
-  z.object({ to: z.literal("table"), table: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,40}$/, "A table's address").optional() }).strict(),
+  // `set`: values the row always gets beside what was typed (one application form for each job: { kind: "police" }).
+  z.object({ to: z.literal("table"), table: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,40}$/, "A table's address").optional(), set: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]{0,30}$/, "A field's id"), z.union([z.string().max(80), z.number().finite(), z.boolean()])).refine((s) => Object.keys(s).length <= 6, "6 values at most").optional() }).strict(),
 ]);
+
+/** One layer of a WebGL scene: its forms (a flow alone), words or a picture for them, and how its particles look and move. */
+const GlLayer = z.object({
+  shapes: z.array(z.enum(GL_SHAPES)).min(1).max(4).refine((list) => list.length === 1 || !list.some((x) => (GL_FLOWS as readonly string[]).includes(x)), "A flow moves alone"),
+  text: local(40).optional(),
+  font: z.enum(GL_FONTS).optional(),
+  weight: z.number().int().min(300).max(900).optional(),
+  image: src.optional(),
+  depthMap: src.optional(),
+  count: z.number().int().min(50).max(30000).optional(),
+  size: within(0.5, 40).optional(),
+  vary: within(0, 1).optional(),
+  sprite: z.enum(GL_SPRITES).optional(),
+  glyphs: z.string().max(256).refine((v) => Array.from(v).length <= 64 && !/[<>]/.test(v), "64 characters at most").optional(),
+  colouring: z.enum(GL_COLOURING).optional(),
+  c1: color.optional(), c2: color.optional(), c3: color.optional(),
+  opacity: within(0.05, 1).optional(),
+  glow: z.boolean().optional(),
+  scale: within(0.1, 3).optional(),
+  x: within(-1, 1).optional(), y: within(-1, 1).optional(), depth: within(0, 2).optional(),
+  speed: within(0, 4).optional(),
+  wander: within(0, 1).optional(), wave: within(0, 1).optional(), twinkle: within(0, 1).optional(), pulse: within(0, 1).optional(),
+  spin: within(-2, 2).optional(),
+  links: within(0, 1).optional(),
+  relief: within(0, 1).optional(),
+  pictureModes: z.array(z.enum(GL_PICTURE_MODES)).max(4).optional(),
+  strokes: within(0, 1).optional(),
+}).strict();
+/** A WebGL scene: its background, its layers (60,000 particles at most in all), camera, pointer, press, scroll, morph and finish. */
+const GL_SCENE = {
+  bg: z.object({ kind: z.enum(GL_BGS), c1: color.optional(), c2: color.optional(), c3: color.optional(), c4: color.optional(), shader: z.enum(GL_BG_SHADERS).optional(), speed: within(0, 3).optional(), rainbow: z.boolean().optional() }).strict().optional(),
+  layers: z.array(GlLayer).max(4).refine((list) => list.reduce((n, l) => n + (l.count ?? 3000), 0) <= 60000, "60,000 particles at most in all").optional(),
+  camera: z.object({ spin: within(-2, 2), tilt: within(-80, 80), zoom: within(0.3, 3), depth: within(0, 1), drag: z.boolean(), focus: within(-1, 1), blur: within(0, 1) }).partial().strict().optional(),
+  pointer: z.object({ mode: z.enum(GL_POINTER), radius: within(0.05, 0.8), strength: within(0, 3) }).partial().strict().optional(),
+  click: z.enum(GL_CLICK).optional(),
+  scroll: z.enum(GL_SCROLL).optional(),
+  morph: z.object({ by: z.enum(GL_MORPH_BY), hold: within(0.3, 15), time: within(0.2, 6) }).partial().strict().optional(),
+  trails: within(0, 0.95).optional(),
+  bloom: within(0, 1).optional(),
+  chroma: within(0, 1).optional(),
+  grain: within(0, 0.4).optional(),
+  vignette: within(0, 1).optional(),
+  veil: within(0, 0.85).optional(),
+};
+export const GlSceneSpec = z.object(GL_SCENE).strict();
+
+/* ---- The games stage (G0 of docs/game-engine-plan.ar.md; the shop's pageTree/gameSpec.ts reads it the same way) */
+const GAME_ID = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
+const GAME_TAG = z.string().regex(/^[a-z][a-z0-9-]{0,15}$/);
+/** What a rule names: one thing (its id) or every thing with a tag ("#tag"). */
+const GAME_WHO = z.string().regex(/^([a-z][a-z0-9-]{0,23}|#[a-z][a-z0-9-]{0,15})$/);
+const gnum = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
+const gint = (lo: number, hi: number) => z.number().int().min(lo).max(hi);
+/** The keys a game can use: the arrows, Space, Enter; M1: Shift, the letters and the digits. */
+// M5a: "Click", the pointer pressed on the stage.
+const GAME_KEY = z.enum(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Shift", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), "Click"] as [string, ...string[]]);
+/** A frame (M1): a picture's address, or an emoji. */
+const GamePic = src.or(z.string().min(1).max(8).regex(/^[^<>"'`\\/]+$/));
+/** A sprite sheet (G1): cols × rows frames, each state a run of them ([first, how many]), at fps. */
+const GameSheet = z.object({
+  cols: gint(1, 16), rows: gint(1, 16), fps: gint(1, 30).optional(),
+  anims: z.object(Object.fromEntries(["idle", "run", "jump", "fall"].map((a) => [a, z.tuple([gint(0, 255), gint(1, 256)]).optional()]))).strict().optional(),
+}).strict();
+/** Pictures for each state (M1): each state (a plain name) its pictures, their speed, once or over and over. */
+const GameFrames = z.object({
+  states: z.record(GAME_TAG, z.object({ pics: z.array(GamePic).max(8), fps: gnum(1, 30).optional(), once: z.boolean().optional() }).strict()).refine((s) => Object.keys(s).length <= 12, "At most 12 states"),
+  mirror: z.boolean().optional(),
+}).strict();
+/** M2: a part of a picture (x, y, width, height, each 0…1 of it, inside it): a tile cut from a sheet of tiles. */
+const GameCrop = z.tuple([gnum(0, 1), gnum(0, 1), gnum(0.001, 1), gnum(0.001, 1)]).refine(([x, y, w, h]) => x + w <= 1.0001 && y + h <= 1.0001, "A part of the picture inside it");
+const GameLook = z.object({ kind: z.enum(["box", "circle", "image", "emoji", "text", "sprite", "frames"]), color: color.optional(), src: src.optional(), emoji: z.string().min(1).max(8).optional(), text: local(40).optional(), sheet: GameSheet.optional(), frames: GameFrames.optional(), crop: GameCrop.optional() }).strict()
+  .refine((l) => l.kind !== "frames" || Boolean(l.frames), { message: "Pictures for each state need their pictures", path: ["frames"] })
+  .refine((l) => !l.crop || l.kind === "image", { message: "Only a picture has a part of it shown", path: ["crop"] });
+/** M4: a value a variable holds or a rule compares (a number, yes/no, short words), how it compares, and a variable (the
+ *  game's or a thing's: a name the game doesn't keep for itself, its kind, start, most; the game's may show with an icon). */
+const GAME_VALUE = z.union([gnum(-99999, 99999), z.boolean(), z.string().max(40).regex(/^[^<>]*$/)]);
+const GAME_OP = z.enum(["=", "!=", ">", "<", ">=", "<="]);
+const GAME_BUILT_INS = ["score", "lives", "level", "time", "hp"];
+const GameVar = z.object({
+  name: GAME_TAG.refine((n) => !GAME_BUILT_INS.includes(n), "That name is the game's own (score, lives, level, time, hp)"),
+  kind: z.enum(["number", "text", "flag"]).optional(), start: GAME_VALUE.optional(), max: gnum(0, 99999).optional(), show: z.boolean().optional(), icon: GamePic.optional(),
+}).strict();
+const uniqueNames = (list: Array<{ name: string }>) => new Set(list.map((x) => x.name)).size === list.length;
+/** M4: a kind of thing the bag holds: its name, icon, most, the key that uses it, whether using it keeps it. */
+const GameItem = z.object({ name: GAME_TAG, icon: GamePic.optional(), max: gint(1, 99).optional(), key: GAME_KEY.or(z.literal("")).optional(), keep: z.boolean().optional() }).strict();
+/** M4: a rule's condition: a value compared (the game's, the first's or second's, the bag's count), a chance, a stomp. */
+const GameCond = z.discriminatedUnion("test", [
+  z.object({ test: z.literal("is"), of: z.enum(["game", "self", "other", "bag"]).optional(), name: GAME_TAG, op: GAME_OP.optional(), value: GAME_VALUE }).strict(),
+  z.object({ test: z.literal("chance"), percent: gnum(0, 100) }).strict(),
+  z.object({ test: z.literal("above") }).strict(),
+]);
+/** An action of a thing (M1): its name, key, touch button and its icon, its wait, how long its pictures show, its move. */
+const GameAction = z.object({
+  name: GAME_TAG, key: GAME_KEY.optional(), button: z.boolean().optional(), icon: z.string().min(1).max(4).regex(/^[^<>"'`]+$/).optional(),
+  cooldown: gnum(0, 30).optional(), pose: gnum(0, 5).optional(), move: z.enum(["", "jump", "dash"]).optional(), power: gnum(0, 3000).optional(),
+  // M5a: done again while its key is held.
+  hold: z.boolean().optional(),
+}).strict();
+/** M5a: a thing that shoots by itself: a template at the nearest of `at` in range, every so often, at a speed. */
+const GameTurret = z.object({ what: GAME_ID, at: GAME_WHO, every: gnum(0.05, 30).optional(), speed: gnum(50, 3000).optional(), range: gnum(20, 4000).optional(), lead: z.boolean().optional(), turn: z.boolean().optional() }).strict();
+const GAME_SPOT = z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]);
+/** M5a: waves of things: each a few parts (a template, how many, one every so many seconds, where), after a delay. */
+const GameWaves = z.object({
+  list: z.array(z.object({ parts: z.array(z.object({ what: GAME_ID, count: gint(1, 50).optional(), every: gnum(0.1, 30).optional(), at: GAME_SPOT.optional() }).strict()).min(1).max(4), delay: gnum(0, 120).optional() }).strict()).min(1).max(20),
+  auto: z.boolean().optional(), loop: z.boolean().optional(), harder: gnum(0, 2).optional(),
+}).strict();
+/**
+ * M5b: a board of pieces: lines of a kind made by swapping neighbours ("match": its pieces templates), or a picture's
+ * pieces swapped or slid into place (else numbered ones); its cells, where it is, its moves and points.
+ */
+const GameBoard = z.object({
+  mode: z.enum(["match", "swap", "slide"]).optional(),
+  cols: gint(2, 10).optional(), rows: gint(2, 10).optional(), cell: gint(24, 160).optional(), x: gnum(-2000, 4000).optional(), y: gnum(-2000, 4000).optional(),
+  pieces: z.array(GAME_ID).max(8).optional(), picture: src.or(z.literal("")).optional(),
+  min: gint(3, 5).optional(), moves: gint(0, 999).optional(), points: gint(0, 999).optional(),
+  color: color.optional(),
+}).strict();
+/** The tile map (G1): its kinds by letter (solid, one-way, tags, or a thing put in its cells), and its rows; G1b: the
+ *  levels after the first (maps of the same size), and "maze" (each level's walls made from the seed). */
+const GameMap = z.array(z.string().max(200)).max(60);
+const GameTiles = z.object({
+  size: gint(16, 128), cols: gint(1, 200), rows: gint(1, 60),
+  map: GameMap,
+  levels: z.array(GameMap).max(49).optional(),
+  // G1b: a maze; M3: levels made of pieces (`piece` columns wide) of the drawn maps, `count` of them.
+  gen: z.enum(["maze", "mix"]).optional(),
+  piece: gint(2, 40).optional(),
+  count: gint(1, 50).optional(),
+  // M2: up to 24 kinds; an autotile kind's nine parts of its picture (three by three, read across).
+  kinds: z.record(z.string().regex(/^[!-~]$/).refine((c) => c !== ".", "“.” is an empty cell"), z.object({ look: GameLook, solid: z.boolean().optional(), oneWay: z.boolean().optional(), tags: z.array(GAME_TAG).max(4).optional(), thing: GAME_ID.optional(), height: gnum(0, 1000).optional(), auto: z.array(GameCrop).length(9).optional() }).strict()
+    .refine((k) => !k.auto || (k.look.kind === "image" && !k.thing), { message: "An autotile kind is a picture's nine parts", path: ["auto"] })).refine((k) => Object.keys(k).length <= 24, "At most 24 kinds of tile"),
+}).strict();
+const GameLayer = z.object({ kind: z.enum(["color", "gradient", "image"]), color: color.optional(), color2: color.optional(), src: src.optional(), factor: gnum(0, 1).optional(), y: gnum(0, 1).optional(), h: gnum(0.05, 1).optional() }).strict();
+const GameThing = z.object({
+  id: GAME_ID,
+  look: GameLook,
+  x: gnum(-2000, 4000), y: gnum(-2000, 4000), w: gnum(4, 2000), h: gnum(4, 2000),
+  template: z.boolean().optional(),
+  body: z.enum(["none", "static", "dynamic", "kinematic", "rigid"]).optional(),
+  gravity: gnum(0, 3).optional(),
+  bounce: gnum(0, 1).optional(),
+  solid: z.boolean().optional(),
+  vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional(),
+  control: z.enum(["none", "leftRight", "fourWay", "platform", "pointer", "drag", "sling", "car", "walk", "grid"]).optional(),
+  speed: gnum(0, 2000).optional(),
+  jump: gnum(0, 3000).optional(),
+  behave: z.enum(["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"]).optional(),
+  tags: z.array(GAME_TAG).max(4).optional(),
+  life: gnum(0, 120).optional(),
+  keepIn: z.boolean().optional(),
+  // G1b: how far it sees; the way it goes round (points after its start, from it).
+  sight: gnum(0, 3000).optional(),
+  path: z.object({ points: z.array(z.tuple([gnum(-8000, 8000), gnum(-8000, 8000)])).min(1).max(12), loop: z.boolean().optional(), smooth: z.boolean().optional() }).strict().optional(),
+  // G2: a thing's shape (M2: its outline's points in its box, -0.5…0.5, up to 32, going in and out) and material.
+  shape: z.enum(["box", "circle", "poly"]).optional(),
+  points: z.array(z.tuple([gnum(-0.5, 0.5), gnum(-0.5, 0.5)])).min(3).max(32).optional(),
+  density: gnum(0.05, 50).optional(),
+  friction: gnum(0, 2).optional(),
+  drag: gnum(0, 20).optional(),
+  spinLock: z.boolean().optional(),
+  fast: z.boolean().optional(),
+  // G3: what it leaves behind as it moves, and its look's effect.
+  trail: z.enum(["", "sparkle", "smoke", "fire", "bubbles"]).optional(),
+  fx: z.enum(["", "glow", "pulse", "wobble", "rainbow"]).optional(),
+  // G4a: its shape in 3D (a model needs its file), its height, how high it floats, how metal and rough.
+  d3: z.object({ shape: z.enum(["auto", "box", "ball", "cylinder", "cone", "card", "model"]).optional(), height: gnum(0, 2000).optional(), lift: gnum(-500, 2000).optional(), src: src.optional(), metal: gnum(0, 1).optional(), rough: gnum(0, 1).optional() }).strict()
+    .refine((d) => d.shape !== "model" || Boolean(d.src), { message: "A model needs its file (.glb)", path: ["src"] }).optional(),
+  // M1: its actions (each name once), and which player moves it.
+  actions: z.array(GameAction).max(8).refine((a) => new Set(a.map((x) => x.name)).size === a.length, "Each action needs its own name").optional(),
+  player: z.union([z.literal(1), z.literal(2)]).optional(),
+  // M4: its own variables (each name once), its health, how long it's safe after a hit, its knock back, its bar, its end.
+  vars: z.array(GameVar).max(6).refine(uniqueNames, "Each variable needs its own name").optional(),
+  hp: gint(0, 999).optional(),
+  guard: gnum(0, 5).optional(),
+  knock: gnum(0, 2000).optional(),
+  bar: z.boolean().optional(),
+  hpOut: z.enum(["auto", "destroy", "life", "lose", "none"]).optional(),
+  turret: GameTurret.optional(),
+  // M5b: pushed a cell along by a thing that goes cell by cell.
+  push: z.boolean().optional(),
+}).strict().refine((t) => t.shape !== "poly" || (t.points?.length ?? 0) >= 3, { message: "An outline needs three points or more", path: ["points"] });
+const GameWhen = z.discriminatedUnion("on", [
+  z.object({ on: z.literal("start") }).strict(),
+  z.object({ on: z.literal("every"), seconds: gnum(0.2, 60) }).strict(),
+  z.object({ on: z.literal("hit"), a: GAME_WHO, b: GAME_WHO }).strict(),
+  z.object({ on: z.literal("out"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("tap"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("key"), key: GAME_KEY }).strict(),
+  z.object({ on: z.literal("score"), at: gint(-9999, 99999) }).strict(),
+  z.object({ on: z.literal("time"), at: gnum(0, 600) }).strict(),
+  z.object({ on: z.literal("see"), a: GAME_WHO, b: GAME_WHO }).strict(),
+  z.object({ on: z.literal("level"), at: gint(0, 50) }).strict(),
+  z.object({ on: z.literal("shot"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("rest"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("break"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("beat"), every: gnum(0.25, 16), offset: gnum(0, 16).optional() }).strict(),
+  z.object({ on: z.literal("press"), key: GAME_KEY, a: GAME_WHO, b: GAME_WHO }).strict(),
+  z.object({ on: z.literal("tip"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("action"), who: GAME_WHO, name: GAME_TAG }).strict(),
+  // M4: a variable comes to a value (the game's, or the bag's count), a kind in the bag used, a thing hurt, its health out.
+  z.object({ on: z.literal("var"), of: z.enum(["game", "bag"]).optional(), name: GAME_TAG, op: GAME_OP.optional(), value: GAME_VALUE }).strict(),
+  z.object({ on: z.literal("use"), item: GAME_TAG }).strict(),
+  z.object({ on: z.literal("hurt"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("down"), who: GAME_WHO }).strict(),
+  // M5a: a wave begins (0: each), is cleared, or the last is cleared.
+  z.object({ on: z.literal("wave"), ev: z.enum(["start", "clear", "done"]).optional(), at: gint(0, 20).optional() }).strict(),
+  // M5b: a step taken, every one of a kind on its marks, a line on the board, the board solved, out of moves.
+  z.object({ on: z.literal("step"), who: GAME_WHO }).strict(),
+  z.object({ on: z.literal("placed"), what: GAME_WHO, at: GAME_WHO }).strict(),
+  z.object({ on: z.literal("board"), ev: z.enum(["match", "solved", "out"]).optional(), what: GAME_WHO.or(z.literal("")).optional(), count: gint(3, 10).optional() }).strict(),
+]);
+const GAME_SELF = z.enum(["self", "other"]);
+const GAME_VAR_OF = z.enum(["game", "self", "other"]);
+const GameAct = z.discriminatedUnion("act", [
+  z.object({ act: z.literal("spawn"), what: GAME_ID, at: z.enum(["top", "bottom", "left", "right", "random", "floorRight", "floorLeft", "self", "other", "center", "own", "front"]).optional(), vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional() }).strict(),
+  z.object({ act: z.literal("destroy"), who: z.enum(["self", "other", "both"]).optional() }).strict(),
+  z.object({ act: z.literal("score"), add: gint(-999, 999) }).strict(),
+  z.object({ act: z.literal("lives"), add: gint(-9, 9) }).strict(),
+  z.object({ act: z.literal("win") }).strict(),
+  z.object({ act: z.literal("lose") }).strict(),
+  z.object({ act: z.literal("speed"), who: GAME_SELF.optional(), vx: gnum(-3000, 3000).optional(), vy: gnum(-3000, 3000).optional() }).strict(),
+  z.object({ act: z.literal("faster"), by: gnum(0.5, 2) }).strict(),
+  z.object({ act: z.literal("shake") }).strict(),
+  z.object({ act: z.literal("sound"), kind: z.enum(["click", "pop", "chime", "whoosh", "success", "hit", "coin", "jump", "laser", "boom", "power", "blip"]) }).strict(),
+  z.object({ act: z.literal("burst"), who: GAME_SELF.optional() }).strict(),
+  z.object({ act: z.literal("next") }).strict(),
+  z.object({ act: z.literal("retry") }).strict(),
+  z.object({ act: z.literal("home"), who: GAME_SELF.optional() }).strict(),
+  z.object({ act: z.literal("explode"), who: GAME_SELF.optional(), radius: gnum(40, 1000).optional(), power: gnum(100, 5000).optional() }).strict(),
+  z.object({ act: z.literal("cut"), who: GAME_SELF.optional() }).strict(),
+  z.object({ act: z.literal("note"), instrument: z.enum(["piano", "bell", "pluck", "bass", "drum"]).optional(), scale: z.enum(["major", "minor", "pentatonic", "blues"]).optional(), step: gint(-2, 20).optional() }).strict(),
+  z.object({ act: z.literal("confetti") }).strict(),
+  z.object({ act: z.literal("flash"), who: GAME_SELF.optional() }).strict(),
+  z.object({ act: z.literal("pose"), who: GAME_SELF.optional(), state: GAME_TAG, time: gnum(0.1, 10).optional() }).strict(),
+  z.object({ act: z.literal("dash"), who: GAME_SELF.optional(), power: gnum(0, 3000).optional() }).strict(),
+  // M4: variables set, added to, a die; the bag; damage and health back; a wait before the rest.
+  z.object({ act: z.literal("set"), of: GAME_VAR_OF.optional(), name: GAME_TAG, value: GAME_VALUE }).strict(),
+  z.object({ act: z.literal("add"), of: GAME_VAR_OF.optional(), name: GAME_TAG, by: gnum(-99999, 99999).optional() }).strict(),
+  z.object({ act: z.literal("roll"), of: GAME_VAR_OF.optional(), name: GAME_TAG, lo: gint(-9999, 9999).optional(), hi: gint(-9999, 9999).optional() }).strict(),
+  z.object({ act: z.literal("give"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
+  z.object({ act: z.literal("take"), item: GAME_TAG, n: gint(1, 99).optional() }).strict(),
+  z.object({ act: z.literal("damage"), who: GAME_SELF.optional(), amount: gint(1, 999).optional(), knock: z.boolean().optional() }).strict(),
+  z.object({ act: z.literal("heal"), who: GAME_SELF.optional(), amount: gint(1, 999).optional() }).strict(),
+  z.object({ act: z.literal("wait"), seconds: gnum(0.05, 60) }).strict(),
+  // M3: the player in the rule starts again from here.
+  z.object({ act: z.literal("checkpoint") }).strict(),
+  // M5a: a shot (toward the pointer, the nearest target, the way it faces, the player), and the next wave now.
+  z.object({ act: z.literal("shoot"), what: GAME_ID, aim: z.enum(["pointer", "nearest", "facing", "player"]).optional(), target: GAME_WHO.or(z.literal("")).optional(), speed: gnum(50, 3000).optional(), count: gint(1, 9).optional(), spread: gnum(0, 180).optional() }).strict(),
+  z.object({ act: z.literal("wave") }).strict(),
+  // M5b: the last step taken back; the board mixed again.
+  z.object({ act: z.literal("undo") }).strict(),
+  z.object({ act: z.literal("shuffle") }).strict(),
+]);
+/** M3: a level's own settings (each left out: the game's): its name, clock, ground, music's mood, weather, its stars. */
+const GameLevel = z.object({
+  name: local(40).optional(), time: gint(0, 600).optional(), bg: color.optional(),
+  mood: z.enum(["", "lively", "calm", "spooky", "arcade"]).optional(),
+  weather: z.enum(["", "snow", "rain", "stars", "leaves", "bubbles"]).optional(),
+  stars: z.object({ by: z.enum(["score", "time", "moves"]).optional(), two: gnum(0, 99999).optional(), three: gnum(0, 99999).optional() }).strict().optional(),
+}).strict();
+/** A joint (G2b): a and b (another thing in the world, or "" for the world), anchors, length, a spring's stiffness,
+ *  limits (a pin's degrees, a slider's pixels), a slider's axis, a motor (always or on a key), the force that breaks it. */
+const GameJoint = z.object({
+  kind: z.enum(["pin", "weld", "spring", "rope", "slider"]),
+  a: GAME_ID, b: GAME_ID.or(z.literal("")).optional(),
+  ax: gnum(-2000, 2000).optional(), ay: gnum(-2000, 2000).optional(), bx: gnum(-8000, 8000).optional(), by: gnum(-8000, 8000).optional(),
+  length: gnum(0, 4000).optional(), stiffness: gnum(0.1, 1000).optional(), damping: gnum(0, 100).optional(),
+  limits: z.tuple([gnum(-4000, 4000), gnum(-4000, 4000)]).optional(),
+  axis: gnum(-360, 360).optional(),
+  motor: z.object({ speed: gnum(-3600, 3600), key: GAME_KEY.or(z.literal("")).optional(), power: gnum(1, 1000).optional() }).strict().optional(),
+  breakAt: gnum(0, 100000).optional(),
+  collide: z.boolean().optional(),
+}).strict();
+/** A game: its world, its things (some templates for rules to make), its rules, lives, clock, the score that wins, its words and prize. */
+const GameSpecSchema = z.object({
+  w: gint(320, 1920).optional(), h: gint(240, 1920).optional(),
+  ww: gint(320, 8000).optional(), wh: gint(240, 8000).optional(),
+  tiles: GameTiles.optional(),
+  camera: z.object({ follow: GAME_WHO.or(z.literal("")).optional(), lerp: gnum(0.02, 1).optional() }).strict().optional(),
+  layers: z.array(GameLayer).max(4).optional(),
+  transition: z.enum(["fade", "wipe", "circle", "none"]).optional(),
+  // G3: the weather across the world, an effect over the whole picture, music made for a mood.
+  weather: z.enum(["", "snow", "rain", "stars", "leaves", "bubbles"]).optional(),
+  post: z.enum(["", "vignette", "crt", "pixel", "mono", "dream"]).optional(),
+  music: z.object({ mood: z.enum(["", "lively", "calm", "spooky", "arcade"]).optional(), tempo: gint(60, 180).optional(), volume: gnum(0, 1).optional() }).strict().optional(),
+  // G4a: the 3D view.
+  view3d: z.object({ mode: z.enum(["", "ground", "wall"]).optional(), camera: z.enum(["follow", "top", "angle", "fixed"]).optional(), tilt: gnum(10, 89).optional(), distance: gnum(0.3, 3).optional(), light: z.enum(["day", "sunset", "night", "studio"]).optional(), shadows: z.boolean().optional(), fog: z.boolean().optional(), physics: z.boolean().optional(), gravity: gnum(200, 6000).optional() }).strict().optional(),
+  bg: color.optional(),
+  gravity: gnum(0, 4000).optional(),
+  edges: z.enum(["walls", "sides", "floor", "open"]).optional(),
+  things: z.array(GameThing).max(40),
+  joints: z.array(GameJoint).max(40).optional(),
+  // M4: a rule's conditions (all must hold) and what it does else.
+  rules: z.array(z.object({ when: GameWhen, if: z.array(GameCond).max(4).optional(), do: z.array(GameAct).min(1).max(8), else: z.array(GameAct).max(8).optional() }).strict()).max(40).optional(),
+  // M4: the game's variables and the kinds of thing its bag holds (each name once).
+  vars: z.array(GameVar).max(12).refine(uniqueNames, "Each variable needs its own name").optional(),
+  items: z.array(GameItem).max(8).refine(uniqueNames, "Each kind in the bag needs its own name").optional(),
+  // M3: each level's own settings, and a map of the levels to pick from.
+  levels: z.array(GameLevel).max(50).optional(),
+  select: z.boolean().optional(),
+  waves: GameWaves.optional(),
+  board: GameBoard.optional(),
+  lives: gint(0, 9).optional(),
+  time: gint(0, 600).optional(),
+  timeWins: z.boolean().optional(),
+  winScore: gint(0, 99999).optional(),
+  seed: gint(1, 2 ** 31 - 1).optional(),
+  coupon: COUPON_CODE.optional(),
+  once: z.boolean().optional(),
+  words: z.object({ title: local(80), start: local(40), win: local(80), lose: local(80), again: local(40), prize: local(120), help: local(300) }).partial().strict().optional(),
+}).strict().superRefine((g, ctx) => {
+  // A rule's names are the game's own things and tags, and what it makes is one of its templates.
+  const ids = new Set(g.things.map((t) => t.id));
+  const templates = new Set(g.things.filter((t) => t.template).map((t) => t.id));
+  const kinds = g.tiles?.kinds ?? {};
+  // A rule names things' tags and the tile map's.
+  const tags = new Set([...g.things.flatMap((t) => t.tags ?? []), ...Object.values(kinds).flatMap((k) => k.tags ?? [])]);
+  const items = new Set((g.items ?? []).map((x) => x.name));
+  if (ids.size !== g.things.length) ctx.addIssue({ code: "custom", message: "Two things share a name", path: ["things"] });
+  if (g.tiles) {
+    const t = g.tiles;
+    // Each level's map (the first is `map`) in its rows and columns, every letter a kind of tile.
+    [t.map, ...(t.levels ?? [])].forEach((m, i) => {
+      const path = i === 0 ? ["tiles", "map"] : ["tiles", "levels", i - 1];
+      if (m.length > t.rows || m.some((r) => r.length > t.cols)) ctx.addIssue({ code: "custom", message: "The map is bigger than its rows and columns", path });
+      const bad = [...new Set(m.join("").replace(/\./g, ""))].filter((c) => !kinds[c]);
+      if (bad.length) ctx.addIssue({ code: "custom", message: `No kind of tile for “${bad.join("")}”`, path });
+    });
+    // A kind puts a template's copy in each cell, or is where a thing in the world starts.
+    for (const [c, k] of Object.entries(kinds)) if (k.thing && !ids.has(k.thing)) ctx.addIssue({ code: "custom", message: `Tile “${c}” puts “${k.thing}”, which the game hasn't`, path: ["tiles", "kinds", c] });
+    if (t.gen === "maze" && !Object.values(kinds).some((k) => k.solid)) ctx.addIssue({ code: "custom", message: "A maze needs a solid kind of tile for its walls", path: ["tiles", "gen"] });
+  }
+  if (!g.things.some((t) => !t.template) && !g.tiles?.map.some((r) => /[^.]/.test(r)) && !g.board) ctx.addIssue({ code: "custom", message: "Nothing is in the world at the start", path: ["things"] });
+  const known = (who: string) => (who.startsWith("#") ? tags.has(who.slice(1)) : ids.has(who));
+  // M5a: a turret shoots a template at things the game has; a wave makes templates.
+  g.things.forEach((t, i) => {
+    if (!t.turret) return;
+    if (!templates.has(t.turret.what)) ctx.addIssue({ code: "custom", message: `“${t.turret.what}” isn't a template`, path: ["things", i, "turret", "what"] });
+    if (!known(t.turret.at)) ctx.addIssue({ code: "custom", message: `No thing or tag “${t.turret.at}”`, path: ["things", i, "turret", "at"] });
+  });
+  (g.waves?.list ?? []).forEach((w, i) => w.parts.forEach((p, j) => { if (!templates.has(p.what)) ctx.addIssue({ code: "custom", message: `“${p.what}” isn't a template`, path: ["waves", "list", i, "parts", j] }); }));
+  // M5b: a board's pieces are templates, each once; one that matches needs two kinds at least, and three cells each way.
+  if (g.board) {
+    const b = g.board, pieces = b.pieces ?? [];
+    pieces.forEach((p, j) => { if (!templates.has(p)) ctx.addIssue({ code: "custom", message: `“${p}” isn't a template`, path: ["board", "pieces", j] }); });
+    if (new Set(pieces).size !== pieces.length) ctx.addIssue({ code: "custom", message: "Each kind of piece once", path: ["board", "pieces"] });
+    if ((b.mode ?? "match") === "match" && pieces.length < 2) ctx.addIssue({ code: "custom", message: "A board that matches needs two kinds of piece or more", path: ["board", "pieces"] });
+    if ((b.mode ?? "match") === "match" && ((b.cols ?? 7) < 3 || (b.rows ?? 7) < 3)) ctx.addIssue({ code: "custom", message: "A board that matches is three cells or more each way", path: ["board"] });
+  }
+  // A joint holds things in the world (not templates), two different ones; a motor turns a pin or pushes a slider.
+  const inWorld = new Set(g.things.filter((t) => !t.template).map((t) => t.id));
+  (g.joints ?? []).forEach((j, i) => {
+    for (const id of [j.a, j.b]) if (id && !inWorld.has(id)) ctx.addIssue({ code: "custom", message: `“${id}” isn't a thing in the world (a joint can't hold a template)`, path: ["joints", i] });
+    if (j.a === j.b) ctx.addIssue({ code: "custom", message: "A joint joins two different things", path: ["joints", i] });
+    if (j.motor && j.kind !== "pin" && j.kind !== "slider") ctx.addIssue({ code: "custom", message: "Only a pin or a slider has a motor", path: ["joints", i, "motor"] });
+    if (j.limits && j.kind === "pin" && j.limits.some((v) => Math.abs(v) > 360)) ctx.addIssue({ code: "custom", message: "A pin's limits are degrees, -360…360", path: ["joints", i, "limits"] });
+  });
+  (g.rules ?? []).forEach((r, i) => {
+    const w = r.when as { a?: string; b?: string; who?: string };
+    if (r.when.on === "level" && r.when.at > (g.tiles?.gen === "mix" ? g.tiles.count ?? 1 + (g.tiles.levels?.length ?? 0) : 1 + (g.tiles?.levels?.length ?? 0))) ctx.addIssue({ code: "custom", message: `There's no level ${r.when.at}`, path: ["rules", i, "when"] });
+    for (const who of [w.a, w.b, w.who]) if (who !== undefined && !known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
+    // What it makes (M5a: or shoots) is one of the templates; a shot at the nearest names who.
+    r.do.forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "do", j] }); });
+    (r.else ?? []).forEach((a, j) => { if ((a.act === "spawn" || a.act === "shoot") && !templates.has(a.what)) ctx.addIssue({ code: "custom", message: `“${a.what}” isn't a template`, path: ["rules", i, "else", j] }); });
+    [...r.do, ...(r.else ?? [])].forEach((a) => { if (a.act === "shoot" && a.target && !known(a.target)) ctx.addIssue({ code: "custom", message: `No thing or tag “${a.target}”`, path: ["rules", i] }); });
+    if (r.when.on === "wave" && (r.when.at ?? 0) > (g.waves?.list.length ?? 0)) ctx.addIssue({ code: "custom", message: `There's no wave ${r.when.at}`, path: ["rules", i, "when"] });
+    // M5b: what's placed and where; a board's rule needs a board (and what it names, the game's).
+    if (r.when.on === "placed") for (const who of [r.when.what, r.when.at]) if (!known(who)) ctx.addIssue({ code: "custom", message: `No thing or tag “${who}”`, path: ["rules", i, "when"] });
+    if (r.when.on === "board" && !g.board) ctx.addIssue({ code: "custom", message: "The game has no board", path: ["rules", i, "when"] });
+    if (r.when.on === "board" && r.when.what && !known(r.when.what)) ctx.addIssue({ code: "custom", message: `No thing or tag “${r.when.what}”`, path: ["rules", i, "when"] });
+    // M4: an "else" goes with conditions; the bag's kinds a rule names are the game's.
+    if (r.else?.length && !r.if?.length) ctx.addIssue({ code: "custom", message: "“Else” needs a condition", path: ["rules", i, "else"] });
+    const bagNames = [
+      ...(r.when.on === "use" ? [r.when.item] : r.when.on === "var" && r.when.of === "bag" ? [r.when.name] : []),
+      ...(r.if ?? []).flatMap((c) => (c.test === "is" && c.of === "bag" ? [c.name] : [])),
+      ...[...r.do, ...(r.else ?? [])].flatMap((a) => (a.act === "give" || a.act === "take" ? [a.item] : [])),
+    ];
+    for (const n of bagNames) if (!items.has(n)) ctx.addIssue({ code: "custom", message: `The bag holds no “${n}”`, path: ["rules", i] });
+  });
+});
 
 export const NODE_PROPS: Record<NodeType, z.ZodType> = {
   // `smooth`: the page scrolls smoothly (Lenis), for whoever hasn't asked their device for less motion.
@@ -761,6 +1213,7 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     tag: z.enum(["section", "header", "footer", "aside"]).optional(),
     anchor: z.string().trim().regex(/^[A-Za-z][\w-]{0,40}$/).optional(),
     contained: z.boolean().optional(), // the content keeps to the page width
+    bleed: z.boolean().optional(), // its ground spans the whole screen on the store (the page drops its side margins)
     edges: NodeEdges.optional(),
     particles: z.object({ kind: z.enum(PARTICLES), color: color.optional(), amount: z.number().min(0.2).max(3).optional(), speed: z.number().min(0.2).max(3).optional() }).optional(),
     scene: z.object({
@@ -770,6 +1223,21 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
       speed: z.number().finite().min(0).max(3).default(1),
       intensity: z.number().finite().min(0).max(2).default(1),
       interactive: z.boolean().default(false),
+    }).optional(),
+    // Pictures left along the pointer's way over it (the theme library's cursor trail): up to eight, and their size.
+    trail: z.object({ images: z.array(src).min(1).max(8), size: z.number().int().min(80).max(280).optional() }).optional(),
+    // A WebGL background from the theme library: its colours (unset: the shader's own), a rainbow one drawn in
+    // the colours instead (rainbow false), its speed, following the pointer, film grain, a veil for the words on it.
+    // A WebGL scene the owner built (particles in forms and flows), behind its content.
+    gl: GlSceneSpec.optional(),
+    shader: z.object({
+      kind: z.enum(SHADER_KINDS),
+      bg: color.optional(), c1: color.optional(), c2: color.optional(), c3: color.optional(),
+      rainbow: z.boolean().optional(),
+      speed: z.number().finite().min(0).max(3).optional(),
+      mouse: z.boolean().optional(),
+      grain: z.number().finite().min(0).max(0.4).optional(),
+      veil: z.number().finite().min(0).max(0.85).optional(),
     }).optional(),
     // Held on the screen while the page scrolls, then the section after it slides up over it from below
     // (a curtain): `hold` = screens it stays first; `under` = what it does while it's covered; `phone`
@@ -823,6 +1291,8 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
   text: z.object({ text: local(5000), rich: z.boolean().optional(), curve: Curve.optional() }),
   image: z.object({
     src, alt: local(200).optional(), href: href.optional(),
+    // A second picture seen through a light that follows the pointer (the theme library's flashlight).
+    flash: z.object({ src, radius: z.number().min(60).max(400).optional() }).optional(),
     // Its link opens in a new tab; it loads at once and first (a picture at the top of the page) instead of waiting
     // until it's near the screen.
     newTab: z.boolean().optional(),
@@ -844,6 +1314,16 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     // A live effect on it, drawn by the graphics card in the shop (shared/pictureFx.ts): rings of water, a flow
     // or a colour split under the pointer, or a soft reveal when it scrolls into view; and how strong.
     glfx: z.object({ kind: z.enum(PICTURE_FX), strength: z.number().min(0.1).max(1).optional() }).strict().optional(),
+    // In 3D, lifted by a depth picture made in the editor (white = near): a mesh or points, how deep, how far it
+    // turns and with what, and how much a light that follows the pointer shapes it.
+    photo3d: z.object({
+      map: src,
+      look: z.enum(PHOTO3D_LOOKS).optional(),
+      move: z.enum(PHOTO3D_MOVES).optional(),
+      depth: z.number().finite().min(0.1).max(1).optional(),
+      turn: z.number().finite().min(0.1).max(1).optional(),
+      light: z.number().finite().min(0).max(1).optional(),
+    }).strict().optional(),
   }),
   button: z.object({ label: local(120), href, variant: z.enum(["solid", "outline", "link"]).default("solid"), newTab: z.boolean().optional(), rich: z.boolean().optional() }),
   video: z.object({
@@ -863,6 +1343,8 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     preload: z.enum(["none", "metadata", "auto"]).optional(),
     // The player's own download button is hidden.
     noDownload: z.boolean().optional(),
+    // A live effect on it, as a picture's (`image.glfx`): the shop draws it on its frames as it plays.
+    glfx: z.object({ kind: z.enum(PICTURE_FX), strength: z.number().min(0.1).max(1).optional() }).strict().optional(),
   }),
   // A picture or an MP4 clip on each slide, with its words and an optional link. No autoplay = it waits to be turned.
   // A product's 360° view (a scan linked to it, lib/productSpins.ts): that colour's, else the one for every colour.
@@ -876,6 +1358,27 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     loop: z.boolean().optional(),
     speed: z.number().min(0.1).max(4).optional(),
     label: local(120).optional(),
+  }),
+  // A piece of the owner's theme library (the shop's src/library, docs/themes-library-plan.ar.md): which item, the
+  // owner's own words for its texts (the library's text → theirs, in each language), the store's name for its
+  // made-up one, and its colours (a colour as the library wrote it, 6 digits → the owner's; a Tailwind colour
+  // family it uses → one colour, or "theme" for the store theme's accent).
+  lib: z.object({
+    item: z.string().trim().regex(/^[a-z][a-z0-9-]{1,60}$/, "A library item's id"),
+    words: z.record(z.string().min(1).max(400), local(600)).refine((w) => Object.keys(w).length <= 600, "At most 600 words").optional(),
+    brand: local(80).optional(),
+    colours: z.record(z.string().regex(/^[0-9a-f]{6}$/), z.string().trim().regex(/^#[0-9a-f]{6}$/i)).refine((c) => Object.keys(c).length <= 200, "At most 200 colours").optional(),
+    families: z
+      .record(
+        z.string().regex(/^(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)$/, "One of Tailwind's colour families"),
+        z.union([z.string().trim().regex(/^#[0-9a-f]{6}$/i), z.literal("theme")]),
+      )
+      .optional(),
+    // Its direction: as the library made it (left to right), or turned for a right-to-left page.
+    dir: z.enum(["ltr", "rtl"]).optional(),
+    // The size of its words (1 as the library made them), and of the big words it draws on a canvas.
+    textSize: z.number().min(0.5).max(2).optional(),
+    drawnSize: z.number().min(0.5).max(2).optional(),
   }),
   rive: z.object({
     src: src.refine((v) => /\.riv([?#]|$)/i.test(v), "A Rive file ends in .riv").optional(),
@@ -985,7 +1488,38 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     glfx: z.object({ kind: z.enum(["ripple", "liquid", "shift"]), strength: z.number().min(0.1).max(1).optional() }).strict().optional(),
   }),
   instrument: z.object({ kind: z.enum(["piano", "guitar"]).default("piano"), label: local(160).optional(), sound: z.boolean().optional(), volume: z.number().finite().min(0).max(1).optional(), octave: z.number().int().min(2).max(6).optional(), octaves: z.number().int().min(1).max(2).optional(), frets: z.number().int().min(4).max(12).optional(), sustain: z.number().finite().min(.1).max(3).optional(), waveform: z.enum(["sine", "triangle", "sawtooth"]).optional(), theme: z.enum(["dark", "light"]).optional(), showNotes: z.boolean().optional(), melody: z.enum(["scale", "arpeggio", "chords", "jingle", "wish", "silent"]).optional(), playlist: z.array(z.enum(["scale", "arpeggio", "chords", "jingle", "wish", "silent"])).min(1).max(6).optional(), showPlayer: z.boolean().optional(), tempo: z.number().int().min(40).max(200).optional(), repeat: z.boolean().optional() }),
-  chart: z.object({ kind: z.enum(["bar", "line", "donut"]).default("bar"), label: local(160).optional(), items: z.array(z.object({ label: local(80), value: z.number().finite().min(0).max(1000000), color: color.optional() })).min(1).max(24), showValues: z.boolean().optional() }),
+  // A chart of the owner's own values (the shop's pageTree/ChartView.tsx, the new kinds in ChartKinds.tsx, plan 3.7):
+  // sunburst and bars3d group items (`group`: the inner ring, a row of bars); a sankey item flows from its label to `to`;
+  // flights go from the `hub` city to each item's `city` (pageTree/chartMaths.ts CITIES); live counts a table's rows
+  // added each minute, hour or day, the `last` few of them (GET /v1/data/<table>/per/<every>), and needs no items.
+  chart: z.object({
+    kind: z.enum(["bar", "line", "donut", "sunburst", "sankey", "flights", "bars3d", "live"]).default("bar"),
+    label: local(160).optional(),
+    items: z.array(z.object({ label: local(80), value: z.number().finite().min(0).max(1000000), color: color.optional(), group: local(80).optional(), to: local(80).optional(), city: z.string().regex(/^[a-z][a-z-]{1,30}$/).optional() })).min(1).max(40),
+    showValues: z.boolean().optional(),
+    unit: local(16).optional(),
+    hub: z.string().regex(/^[a-z][a-z-]{1,30}$/).optional(),
+    table: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional(),
+    every: z.enum(["minute", "hour", "day"]).optional(),
+    last: z.number().int().min(6).max(60).optional(),
+  }),
+  // A whole game server site's live status (lib/gameSites.ts fills it as the page is served; the shop asks again every
+  // minute): up or down, players, name and map, the last 24 hours, and a way in (the game's own link, or the address to copy).
+  gameStatus: z.object({ join: local(40).optional(), copy: local(40).optional(), chart: z.boolean().optional(), size: z.enum(["big", "small"]).optional() }),
+  // A network's or a community's own servers (sites wave G7b; lib/gameSites.ts fills them with the status): each one up
+  // or down, its players, what it is, and a way in (its own address, or the main one and what to type there).
+  serverList: z.object({ join: local(40).optional(), copy: local(40).optional(), empty: local(200).optional(), columns: z.number().int().min(1).max(4).optional(), size: z.enum(["big", "small"]).optional() }),
+  // A game server site's packages on its Tebex webstore (lib/tebex.ts fills them as the page is served): each with its
+  // price, and a button to it on the webstore, where the player pays (the site never takes the payment).
+  tebexPackages: z.object({ buy: local(40).optional(), all: local(60).optional(), empty: local(200).optional(), note: local(200).optional(), columns: z.number().int().min(1).max(4).optional() }),
+  // A game server site's ranking on one of its boards (lib/ranking.ts fills it as the page is served): the best players
+  // today, this week, this month or of all time, each window a tab.
+  leaderboard: z.object({ board: z.string().trim().regex(/^[a-z0-9_-]{1,40}$/i), windows: z.array(z.enum(["day", "week", "month", "all"])).min(1).max(4).optional(), size: z.number().int().min(3).max(50).optional(), empty: local(200).optional(), day: local(30).optional(), week: local(30).optional(), month: local(30).optional(), all: local(30).optional() }),
+  // A game server site's next wipe (lib/wipes.ts fills it from the site's schedule as the page is served): a countdown,
+  // the schedule in words, when the last one was, and the owner's note.
+  wipeCountdown: z.object({ title: local(80).optional(), done: local(80).optional(), none: local(200).optional(), size: z.enum(["big", "small"]).optional() }),
+  // A game server site's streamers (lib/twitch.ts fills them as the page is served): the live first, with their stream.
+  streamers: z.object({ live: local(30).optional(), watch: local(40).optional(), channel: local(40).optional(), empty: local(200).optional(), columns: z.number().int().min(1).max(4).optional(), onlyLive: z.boolean().optional() }),
   clock: z.object({ label: local(160).optional(), timezone: z.string().trim().max(80).refine(value => { try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; } }).default("UTC"), format: z.enum(["12", "24"]).optional(), seconds: z.boolean().optional(), date: z.boolean().optional() }),
   spacer: z.object({ size: px(0, 400).default(32) }),
   divider: none,
@@ -1207,6 +1741,75 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     thickness: z.number().int().min(2).max(12).optional(),
     label: local(80).optional(),
   }),
+  // A WebGL scene the owner builds: particles that hold forms (words, a picture, a globe…) and morph between them, or
+  // move in a flow (rain, fireworks…), over a background (`gl`, as a section's background holds one); a box `height` px
+  // tall, named `label` for screen readers.
+  glScene: z.object({ gl: GlSceneSpec, height: z.number().int().min(160).max(1400).optional(), label: local(120).optional() }),
+  // A game on the page: the games stage (G0), an owner's or a ready one.
+  game: z.object({ game: GameSpecSchema, label: local(120).optional() }),
+  // A prize under a cover the shopper scratches away (a button does it from the keyboard), with a `coupon` code the
+  // bag then puts in by itself; `once`: already scratched stays revealed on the next visit.
+  scratchCard: z.object({
+    title: local(120).optional(),
+    text: local(300).optional(),
+    prize: local(120),
+    coupon: COUPON_CODE.optional(),
+    coverText: local(40).optional(),
+    look: z.enum(["silver", "gold", "brand", "pink"]).optional(),
+    cover: z.string().max(40).optional(),
+    height: z.number().int().min(140).max(480).optional(),
+    once: z.boolean().optional(),
+    save: z.boolean().optional(),
+  }),
+  // Cards turned two at a time; finding all the pairs (within `moves`, if set) wins `prize` and its `coupon` code.
+  // Each pair shows an icon of the page tree's or a picture.
+  memoryGame: z.object({
+    title: local(120).optional(),
+    text: local(300).optional(),
+    prize: local(120).optional(),
+    coupon: COUPON_CODE.optional(),
+    faces: z.array(z.union([z.object({ icon: z.enum(ICON_NAMES) }).strict(), z.object({ src }).strict()])).min(2).max(8),
+    moves: z.number().int().min(2).max(60).optional(),
+    look: z.enum(["cards", "tiles", "round"]).optional(),
+    once: z.boolean().optional(),
+    save: z.boolean().optional(),
+  }),
+  // One of the store's products (`product`, its address) sold as a gift card: its sizes are the amounts; the shopper
+  // writes to, from and a message, kept with the line in the order.
+  giftCard: z.object({
+    title: local(120).optional(),
+    text: local(300).optional(),
+    product: z.string().regex(/^[\w-]{1,120}$/).optional(),
+    look: z.enum(["rose", "night", "gold", "brand"]).optional(),
+    picture: src.optional(),
+    button: local(40).optional(),
+  }),
+  // One of the store's products with its colours and sizes, and up to 4 parts of the owner's (a name and up to 8
+  // options: a colour, or a picture laid over the product's); her choices go with the line to the order.
+  configurator: z.object({
+    title: local(120).optional(),
+    text: local(300).optional(),
+    product: z.string().regex(/^[\w-]{1,120}$/).optional(),
+    parts: z.array(z.object({
+      name: local(40),
+      options: z.array(z.object({ name: local(40), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), src: src.optional() })).min(1).max(8),
+    })).max(4).optional(),
+    button: local(40).optional(),
+  }),
+  // A service of the store's (`product`) booked for a day and a time: open weekdays (0 Sunday … 6), opening and
+  // closing time, a time every so many minutes, so many days ahead, days off; one order holds each time.
+  bookingCalendar: z.object({
+    title: local(120).optional(),
+    text: local(300).optional(),
+    product: z.string().regex(/^[\w-]{1,120}$/).optional(),
+    days: z.array(z.number().int().min(0).max(6)).min(1).max(7).refine((l) => new Set(l).size === l.length, "A day twice").optional(),
+    from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    every: z.number().int().min(10).max(240).optional(),
+    ahead: z.number().int().min(1).max(120).optional(),
+    closed: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(60).optional(),
+    button: local(40).optional(),
+  }).refine((b) => !b.from || !b.to || b.from < b.to, "Opening comes before closing"),
   // The store's story circles (admin → القصص): all the live ones in the owner's order, or only `reels` (their ids);
   // each opens full screen. Round, rounded squares or tall cards, three sizes, their names under them or not.
   storyBar: z.object({
@@ -1236,6 +1839,8 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     reverse: z.boolean().optional(),
     pause: z.boolean().optional(),
     separator: z.string().trim().max(4).optional(),
+    // Runs faster the faster the page scrolls, and turns round when it scrolls up (the theme library's).
+    velocity: z.boolean().optional(),
   }),
   roseBlock: z.object({ block: z.enum(["seasons", "stories", "instagram", "particles", "world", "rooms"]) }),
   legacy: z.object({ sectionId: id }),
@@ -1250,6 +1855,8 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     collectionId: id,
     limit: z.number().int().min(1).max(48).optional(),
     sort: z.enum(["newest", "oldest", "order", "title"]).optional(),
+    // By the table's own fields before `sort` (lib/collectionTree.ts listSortBy): the coming events by their day, then their hour.
+    sortBy: z.array(z.object({ field: z.string().regex(/^[a-z][a-zA-Z0-9]{0,30}$/), dir: z.enum(["asc", "desc"]).optional() }).strict()).min(1).max(2).optional(),
     columns: z.number().int().min(1).max(6).optional(),
     empty: local(300).optional(),
     // Whose rows: none = the published ones, drawn with the page. Else the list is read in the visitor's browser
@@ -1277,6 +1884,20 @@ for (const t of NODE_TYPES) {
   if (t === "page" || t === "legacy" || t === "roseBlock" || t === "block") continue;
   NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ cursorText: local(24).optional(), bind: NodeBind.optional(), styleId: STYLE_REF.optional(), edges: NodeEdges.optional(), interactions: InteractionPolicy.optional(), triggers: NodeTriggers.optional(), layers: NodeLayers.optional(), ...(["page", "shop", "products"].includes(t) ? { cardDesign: CardDesign.nullable().optional() } : {}) });
 }
+
+/**
+ * What a box holds laid out in 3D (the shop's pageTree/spaceSpec.ts, from the theme library's 3D pieces): on a ring, up
+ * a helix, on a cube's faces, as a book's pages or a phone's screens. `speed` turns it by itself (0: only by hand,
+ * below 0 the other way), `drag` lets a visitor turn it, `tilt` leans a ring or a cube.
+ */
+export const SPACE_KINDS = ["ring", "helix", "cube", "book", "phone"] as const;
+const Space3d = z.object({
+  kind: z.enum(SPACE_KINDS),
+  speed: z.number().finite().min(-3).max(3).optional(),
+  drag: z.boolean().optional(),
+  tilt: z.number().finite().min(-30).max(30).optional(),
+}).strict();
+for (const t of ["stack", "grid", "cell"] as const) NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ space: Space3d.optional() });
 
 /**
  * An element's own speed settings (the editor's speed per element, docs/cms-big-engine-plan.ar.md J), on any kind
@@ -1469,6 +2090,15 @@ export function checkTree(input: unknown): TreeCheck {
       if (type === "page") add(`${path}.props.when`, "The page itself always shows");
       else if (!when.success) for (const i of when.error.issues) add(`${path}.props.when${i.path.map((p) => `.${String(p)}`).join("")}`, i.message);
       else if (when.data.from || when.data.until) node.props.when = when.data;
+    }
+    // A whole site's marks: shown by one of its settings, words from one (the same on every kind but the page).
+    for (const [prop, schema] of [["showIf", NodeShowIf], ["fromSetting", NodeFromSetting]] as const) {
+      const markRaw = isObject(raw.props) ? (raw.props as Record<string, unknown>)[prop] : undefined;
+      if (markRaw === undefined || markRaw === null) continue;
+      const mark = schema.safeParse(markRaw);
+      if (type === "page") add(`${path}.props.${prop}`, "The page itself always shows");
+      else if (!mark.success) for (const i of mark.error.issues) add(`${path}.props.${prop}${i.path.map((p) => `.${String(p)}`).join("")}`, i.message);
+      else node.props[prop] = mark.data;
     }
     // Its own CSS: what the editor made from it must stay on this element (lib/cssCode.ts).
     const codeRaw = isObject(raw.props) ? (raw.props as Record<string, unknown>).code : undefined;

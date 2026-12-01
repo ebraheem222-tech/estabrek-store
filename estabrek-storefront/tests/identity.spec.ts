@@ -71,7 +71,8 @@ test("another store: its own name everywhere, nothing of Estabrek", async ({ pag
     }
   }
   await open(page, "/cart", "ar");
-  await expect(page.locator("main")).toContainText("الحقيبة فارغة حالياً.");
+  // A store on any theme but the rose design has a cart, not a bag (lib/words.plain.ts).
+  await expect(page.locator("main")).toContainText("السلة فارغة حالياً.");
   await open(page, "/", "ar");
   await expect(page.locator(".atelier-brand .brand-arabic").first()).toHaveText("نور");
   await expect(page.locator(".atelier-brand .brand-english").first()).toHaveText("ALL TECH IN ONE PLACE");
@@ -83,6 +84,53 @@ test("another store: its own name everywhere, nothing of Estabrek", async ({ pag
   await expect(page.locator(".hero-mascot, .rose-companion")).toHaveCount(0);
   await open(page, "/", "en");
   await expect(page.locator(".atelier-brand .brand-arabic").first()).toHaveText("Noor");
+});
+
+// Another hijab shop on the platform: it sells what Estabrek sells, but Estabrek's design (its film, its
+// guide, its words) is Estabrek's own theme. With no theme picked it wears its kind's library theme.
+const LAMA = {
+  name: { ar: "متجر لمى", en: "Lama Store", he: "" },
+  shortName: { ar: "لمى", en: "Lama", he: "" },
+  tagline: { ar: "", en: "", he: "" },
+  about: { ar: "", en: "", he: "" },
+  industry: "fashion",
+  audience: "women",
+  legalName: "",
+};
+
+test("another hijab shop: its kind's theme, nothing of Estabrek's design or guide", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.request.post(`${API}/__test/identity`, { data: LAMA });
+  await settle(page);
+  for (const path of ["/", "/shop", "/search?q=x", "/about", "/contact", "/cart", "/request"]) {
+    await open(page, path, "ar");
+    await expect(page.locator("html"), path).toHaveAttribute("data-store-theme", "runway-3d");
+    await expect(page.locator(".hero-mascot, .rose-companion, .rose-film"), path).toHaveCount(0);
+    const all = (await everything(page))
+      .replaceAll("hello@estabrek.test", "")
+      .replaceAll("حملة استبرق", "")
+      // The mock's home has its owner's own hero title (a line of its own); the rose design's lines end otherwise.
+      .replace(/^أناقة تليق بكِ$/gm, "");
+    expect(all, path).not.toMatch(/استبرق|estabrek|رزان|أناقة تليق بكِ|عالم الأقمشة|متجر للحجاب والملابس المحتشمة/i);
+    // The clothes shop's words in the shop's own lines: a cart, not a bag; no looks or fabrics. (The mock's
+    // products and their fabric filter are its owner's words, so the pages listing them are checked line by line.)
+    // (A fashion theme from the library speaks of looks in its own copy: that's the picked theme's voice.)
+    if (["/about", "/contact", "/cart", "/request"].includes(path)) expect(all, path).not.toMatch(/حقيب|القماش|عباية|حجاب/);
+    else expect(all, path).not.toMatch(/طرق أخرى لاكتشاف|اكتبي اسم القطعة، اللون أو القماش|للحقيبة|الحقيبة/);
+  }
+  // Its home's title is its own name, without Estabrek's line.
+  await open(page, "/", "ar");
+  expect(await page.title()).toBe("متجر لمى");
+  // The sharing picture isn't Estabrek's hijab campaign.
+  await expect(page.locator('meta[property="og:image"][content*="hijab-campaign"]')).toHaveCount(0);
+  // Nor can an address show it: a preview of the rose design (or of no theme at all) is its owner's alone.
+  for (const query of ["?storeTheme=rose", "?storeTheme=no-such-theme"]) {
+    await open(page, `/${query}`, "ar");
+    await page.waitForTimeout(1500);
+    await expect(page.locator("html"), query).toHaveAttribute("data-store-theme", "runway-3d");
+    await expect(page.locator(".rose-film, .hero-mascot"), query).toHaveCount(0);
+    await expect(page.locator(".th-home").first(), query).toBeVisible();
+  }
 });
 
 test("Estabrek itself is unchanged", async ({ page }) => {

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { AppError, NotFound } from "../../utils/httpError.js";
 
@@ -35,6 +36,9 @@ type DeepInput = {
     shipsFrom: string | null;
     deliveryMinDays: number | null;
     deliveryMaxDays: number | null;
+    wallWidthCm: number | null;
+    wallHeightCm: number | null;
+    wallFrame: string | null;
     redeemNote: string | null;
     isProtected: boolean;
     licenceHours: number | null;
@@ -242,7 +246,11 @@ export async function updateProductDeep(productId: string, input: DeepInput, ctx
 
       // images
       for (const im of it.images ?? []) {
+        const depthUrl = (im as { depthUrl?: string | null }).depthUrl;
         if (im.id) {
+          // A picture changed in place loses the depth of the one before (unless a new one comes with it).
+          // A picture changed in place loses what was read from the one before (unless new ones come with it).
+          await tx.productItemImage.updateMany({ where: { id: im.id, NOT: { url: im.url } }, data: { ...(depthUrl === undefined ? { depthUrl: null } : {}), ...((im as any).palette === undefined ? { palette: Prisma.DbNull, dominantColorHex: null } : {}) } });
           await tx.productItemImage.update({
             where: { id: im.id },
             data: {
@@ -251,8 +259,10 @@ export async function updateProductDeep(productId: string, input: DeepInput, ctx
               position: im.position ?? 0,
               isPrimary: im.isPrimary ?? false,
               view: (im as any).view ?? null,
-              dominantColorHex: (im as any).dominantColorHex ?? null,
-              palette: (im as any).palette ?? null,
+              // Its colours, read from it, stay unless the save brings its own.
+              ...((im as any).dominantColorHex !== undefined ? { dominantColorHex: (im as any).dominantColorHex } : {}),
+              ...((im as any).palette !== undefined ? { palette: (im as any).palette ?? Prisma.DbNull } : {}),
+              ...(depthUrl !== undefined ? { depthUrl } : {}),
             },
           });
         } else {
@@ -266,6 +276,7 @@ export async function updateProductDeep(productId: string, input: DeepInput, ctx
               view: (im as any).view ?? null,
               dominantColorHex: (im as any).dominantColorHex ?? null,
               palette: (im as any).palette ?? null,
+              depthUrl: depthUrl ?? null,
             },
           });
         }

@@ -8,10 +8,12 @@ import AuthLayout from "../layouts/AuthLayout";
 import type { AdminPermission } from "../lib/authz";
 import { useAuth } from "../hooks/useAuth";
 import { firstAllowedPath } from "../layouts/adminNav";
+import { server } from "../config/env";
 
 // features pages
 const LoginPage = lazy(() => import("../features/auth/LoginPage"));
 const FirstRunPage = lazy(() => import("../features/auth/FirstRunPage"));
+const ConnectPage = lazy(() => import("../features/connect/ConnectPage"));
 const TwoFactorPage = lazy(() => import("../features/auth/TwoFactorPage"));
 const ForgotPasswordPage = lazy(() => import("../features/auth/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("../features/auth/ResetPasswordPage"));
@@ -66,6 +68,7 @@ const StoriesPage = lazy(() => import("../features/stories/StoriesPage"));
 const AiPage = lazy(() => import("../features/ai/AiPage"));
 const SocialPostsPage = lazy(() => import("../features/ai/SocialPostsPage"));
 const SeoDoctorPage = lazy(() => import("../features/ai/SeoDoctorPage"));
+const AiEvalPage = lazy(() => import("../features/ai/AiEvalPage"));
 const TrafficPage = lazy(() => import("../features/system/TrafficPage"));
 const CachePage = lazy(() => import("../features/system/CachePage"));
 const SpeedMonitorPage = lazy(() => import("../features/system/SpeedMonitorPage"));
@@ -99,11 +102,13 @@ const ConnectionsPage = lazy(() => import("../features/connections/ConnectionsPa
 const WebhooksPage = lazy(() => import("../features/webhooks/WebhooksPage"));
 const MyFeaturesPage = lazy(() => import("../features/myFeatures/MyFeaturesPage"));
 const FeaturePage = lazy(() => import("../features/myFeatures/FeaturePage"));
+const SitePanelPage = lazy(() => import("../features/sitePanels/SitePanelPage"));
 const GalleryPage = lazy(() => import("../features/myFeatures/GalleryPage"));
 const SitesPage = lazy(() => import("../features/myFeatures/SitesPage"));
 const StudioPage = lazy(() => import("../studio/StudioPage"));
 const SetupWizard = lazy(() => import("../features/setup/SetupWizard"));
 const ThemesPage = lazy(() => import("../features/themes/ThemesPage"));
+const LibraryPage = lazy(() => import("../features/library/LibraryPage"));
 
 const ReviewsPage = lazy(() => import("../features/ugc/ReviewsPage"));
 const CommentsPage = lazy(() => import("../features/ugc/CommentsPage"));
@@ -137,6 +142,26 @@ export default function AppRouter() {
     </ProtectedRoute>
   );
 
+  // An admin put up before its server (no address in its build, none linked in this browser): nothing to sign
+  // in to, so every page opens the linking of the database, the server and the rest (features/connect).
+  if (server.from === "none") {
+    return (
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/connect"
+            element={
+              <AuthLayout>
+                <ConnectPage />
+              </AuthLayout>
+            }
+          />
+          <Route path="*" element={<Navigate to="/connect" replace />} />
+        </Routes>
+      </BrowserRouter>
+    );
+  }
+
   return (
     <BrowserRouter>
       <Routes>
@@ -155,6 +180,15 @@ export default function AppRouter() {
           element={
             <AuthLayout>
               <FirstRunPage />
+            </AuthLayout>
+          }
+        />
+        {/* The admin's server: linked here when it was put up first, or what its built address answers. */}
+        <Route
+          path="/connect"
+          element={
+            <AuthLayout>
+              <ConnectPage />
             </AuthLayout>
           }
         />
@@ -287,6 +321,8 @@ export default function AppRouter() {
           <Route path="settings" element={withPermissions(<SettingsPage />, ["settings:read"])} />
           <Route path="visual-controls" element={withPermissions(<VisualControlsPage />, ["settings:read"])} />
           <Route path="themes" element={withPermissions(<ThemesPage />, ["settings:read"])} />
+          {/* The owner's theme library: whole websites and sections, a page made of any of them (docs/themes-library-plan.ar.md). */}
+          <Route path="library" element={withPermissions(<ErrorBoundary title="Library"><LibraryPage /></ErrorBoundary>, ["pages:read"])} />
           <Route path="features" element={withPermissions(<FeaturesPage />, ["settings:read"])} />
           <Route path="razan" element={withPermissions(<RazanPage />, ["settings:read"])} />
           <Route path="quiz" element={withPermissions(<QuizPage />, ["settings:read"])} />
@@ -294,6 +330,7 @@ export default function AppRouter() {
           <Route path="ai" element={withPermissions(<AiPage />, ["settings:read"])} />
           <Route path="ai/social" element={withPermissions(<SocialPostsPage />, ["catalog:read"])} />
           <Route path="ai/seo" element={withPermissions(<SeoDoctorPage />, ["catalog:read"])} />
+          <Route path="ai/eval" element={withPermissions(<AiEvalPage />, ["settings:read"])} />
           <Route path="chatbot" element={withPermissions(<ChatbotPage />, ["chatbot:read"])} />
           <Route path="media" element={withPermissions(<MediaCenterPage />, ["media:read"])} />
           <Route path="media/videos" element={withPermissions(<VideosPage />, ["media:read"])} />
@@ -357,6 +394,8 @@ export default function AppRouter() {
           <Route path="my-features/gallery" element={withPermissions(<ErrorBoundary title="Gallery"><GalleryPage /></ErrorBoundary>, ["features:read"])} />
           <Route path="my-features/sites" element={withPermissions(<ErrorBoundary title="Whole sites"><SitesPage /></ErrorBoundary>, ["features:read"])} />
           <Route path="my-features/:id" element={withPermissions(<ErrorBoundary title="My features"><FeaturePage /></ErrorBoundary>, ["features:read"])} />
+          {/* A whole site's own pages (sites wave 1.2): open to every member; the server sends each only the parts they may read. */}
+          <Route path="site/:featureId/:page" element={<ErrorBoundary title="Site"><SitePanelPage /></ErrorBoundary>} />
           {/* Pages are edited in the new editor; the old editor's addresses open the page there. */}
           <Route path="pages/:id" element={withPermissions(<OpenInStudio />, ["pages:read"])} />
           <Route path="pages/:id/classic" element={withPermissions(<OpenInStudio />, ["pages:read"])} />

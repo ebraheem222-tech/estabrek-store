@@ -1,6 +1,6 @@
 // src/features/auth/LoginPage.tsx
 import React, { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Input } from "../../components/ui/Input";
 import { Button } from "../../components/ui/Button";
 import { getApiErrorMessage } from "../../api/http";
@@ -11,6 +11,7 @@ import { firstAllowedPath } from "../../layouts/adminNav";
 import * as AuthAPI from "../../api/auth.api";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { tr } from "@/lib/words";
+import { say } from "../../studio/say";
 
 type Mode = "email" | "phone";
 
@@ -56,6 +57,10 @@ export default function LoginPage() {
   useEffect(() => {
     if (firstRun.data?.needed) nav(`/welcome${location.search}`, { replace: true });
   }, [firstRun.data, nav, location.search]);
+  // No answer at all, or one that isn't a store's server (its address is wrong): no sign-in can work, so say what to do.
+  const noServer =
+    (firstRun.isError && !(firstRun.error as { response?: unknown } | null)?.response) ||
+    (firstRun.isSuccess && typeof (firstRun.data as { needed?: unknown } | undefined)?.needed !== "boolean");
 
   const phoneStart = useMutation({ mutationFn: AuthAPI.phoneStart });
   const phoneVerify = useMutation({ mutationFn: AuthAPI.phoneVerify });
@@ -144,7 +149,7 @@ export default function LoginPage() {
       <div className="relative glass rounded-3xl p-8 shadow-elevated">
         {/* Logo */}
         <div className="flex justify-center mb-8">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-accent-500 to-accent-600 flex items-center justify-center shadow-glow">
+          <div className="w-14 h-14 rounded-2xl bg-linear-to-br from-accent-500 to-accent-600 flex items-center justify-center shadow-glow">
             <span className="text-white font-bold text-2xl">E</span>
           </div>
         </div>
@@ -163,6 +168,15 @@ export default function LoginPage() {
         {loginReason === "expired" && (
           <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-200">
             {tr("انتهت الجلسة. يرجى تسجيل الدخول من جديد.", "Your session ended. Please sign in again.")}
+          </div>
+        )}
+
+        {noServer && (
+          <div className="mb-4 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-200" role="alert" data-testid="login-no-server">
+            {say("السيرفر ما عم يرد، فالدخول مش رح يزبط هلق.|The server isn't answering, so signing in can't work now.|השרת לא עונה, אז הכניסה לא יכולה לעבוד עכשיו.")}{" "}
+            <Link to="/connect" className="font-medium underline">
+              {say("شو لازم أعمل؟|What do I do?|מה לעשות?")}
+            </Link>
           </div>
         )}
 
@@ -239,7 +253,7 @@ export default function LoginPage() {
               {tr("تسجيل الدخول", "Sign in")}
             </Button>
 
-            <div className="mt-2 p-4 rounded-xl bg-white/[0.02] border border-white/[0.04]">
+            <div className="mt-2 p-4 rounded-xl bg-white/2 border border-white/4">
               <p className="text-xs text-white/40 text-center">
                 {tr("للتجربة:", "For testing:")}
               </p>

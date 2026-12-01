@@ -10,6 +10,7 @@ import {
   catalogItemLabel,
   formatMoney,
   getProductImageBlurDataUrl,
+  getProductImageDepthUrl,
   getProductPrimaryImage,
   getVariantCompareAtPrice,
   getVariantEffectivePrice,
@@ -49,10 +50,14 @@ import { RoseDeliveryCity } from "./RoseDeliveryCity";
 import { RoseCompleteLook } from "./RoseCompleteLook";
 import { useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
 import { usePictureFx } from "@/lib/usePictureFx";
+import { usePhoto3d } from "@/lib/usePhoto3d";
 import { StoreMark } from "@/store/storeIdentity";
 import { tr } from "@/lib/words";
+import { useStoreLook } from "@/store/storeLook";
 import { translatedTypeLabel } from "@/lib/localize";
 import type { Lang } from "@/lib/i18n";
+import { wallArtOf } from "../../../../shared/wallArt";
+import { WallViewButton, WallViewDialog } from "./WallView";
 
 type Crumb = { label: string; href: string };
 
@@ -63,6 +68,9 @@ type Crumb = { label: string; href: string };
  */
 export function RoseProduct({ product, crumbs, related }: { product: CatalogProduct; crumbs: Crumb[]; related: CatalogProduct[] }) {
   const { language: lang } = useLanguage();
+  // A store on a theme: the product's photo takes its theme's card shape (store-themes.css, "the product page").
+  const look = useStoreLook();
+  const themeCard = look.theme && !look.rose ? look.theme.card : undefined;
   const ar = lang === "ar";
   const items = useMemo(() => product.items ?? [], [product]);
   const [colorKey, setColorKey] = useState(() => (items[0] ? catalogItemKey(items[0], 0) : ""));
@@ -80,6 +88,13 @@ export function RoseProduct({ product, crumbs, related }: { product: CatalogProd
   // Its 360° view (made in the admin from a video): this colour's own, else the one for every colour.
   const spin = useMemo(() => spinFor(product.spins, item?.id), [product.spins, item?.id]);
   const [spinning, setSpinning] = useState(false);
+  // «شوفها على حيطك»: a piece for a wall, at its real size (a link with ?wall=1 opens it at once: the code a computer shows).
+  const wall = useMemo(() => wallArtOf(product), [product]);
+  const [walling, setWalling] = useState(false);
+  useEffect(() => {
+    if (wall && new URLSearchParams(window.location.search).get("wall") === "1") setWalling(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id]);
   const frame = useRef<HTMLDivElement>(null);
   const zoom = useRef<HTMLDivElement>(null);
   const { addItem } = useCart();
@@ -213,8 +228,14 @@ export function RoseProduct({ product, crumbs, related }: { product: CatalogProd
   // Admin → الإعدادات → صفحة المنتج: a live effect on the big picture under the pointer, in place of the zoom
   // (cinematic.css). It follows the picture shown: another photo, another colour.
   usePictureFx(zoom, pageCfg.productPictureFx, currentImage);
+  // …or the picture in 3D, lifted by its depth picture. Both cut the same way (the middle, not where Cloudinary
+  // finds the subject: on a grey depth picture it would find another place), so the depth sits on the picture.
+  const in3d = pageCfg.productPictureFx === "3d";
+  const cut = { w: 1200, h: 1500, c: "fill", g: in3d ? "center" : "auto" };
+  const depth = in3d ? getProductImageDepthUrl(product, currentImage) : null;
+  usePhoto3d(zoom, { on: in3d, picture: currentImage, depth: depth ? cldUrl(depth, { ...cut, w: 600, h: 750 }) : null });
   return (
-    <div className="rose-pdp">
+    <div className="rose-pdp" data-th-card={themeCard}>
       <nav className="rose-crumbs" aria-label={tr(lang, "مسار التصفح", "Breadcrumb")}>
         {crumbs.map((c, i) => (
           <span key={`${c.href}-${i}`}>
@@ -254,6 +275,7 @@ export function RoseProduct({ product, crumbs, related }: { product: CatalogProd
                 <span aria-hidden="true">⟲</span> 360°
               </button>
             ) : null}
+            {wall && currentImage ? <WallViewButton lang={lang} onOpen={() => setWalling(true)} /> : null}
             <div
               ref={zoom}
               className="rose-pdp-zoom"
@@ -267,7 +289,7 @@ export function RoseProduct({ product, crumbs, related }: { product: CatalogProd
               {currentImage ? (
                 <LqipImage
                   key={currentImage}
-                  src={cldUrl(currentImage, { w: 1200, h: 1500, c: "fill", g: "auto" })}
+                  src={cldUrl(currentImage, cut)}
                   alt={`${product.title}${item ? ` — ${catalogItemLabel(item, itemIndex)}` : ""}`}
                   fill
                   priority
@@ -281,6 +303,18 @@ export function RoseProduct({ product, crumbs, related }: { product: CatalogProd
             </div>
           </div>
           {spinning && spin ? <SpinDialog spin={spin} title={product.title} lang={lang} onClose={() => setSpinning(false)} /> : null}
+          {walling && wall && currentImage ? (
+            <WallViewDialog
+              art={wall}
+              picture={cldUrl(currentImage, { w: 1600, c: "limit" })}
+              title={product.title}
+              lang={lang}
+              sizes={sizes.filter((k) => k !== "default")}
+              size={sizeKey}
+              onSize={(key) => { setSizeKey(key); setStatus(null); }}
+              onClose={() => setWalling(false)}
+            />
+          ) : null}
           {viewer && (
             <RoseImageViewer
               images={images}

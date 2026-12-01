@@ -7,6 +7,7 @@ import { CartProvider } from "@/store/cart";
 import { WishlistProvider } from "@/store/wishlist";
 import { AccountProvider } from "@/store/account";
 import { SiteFeaturesProvider } from "@/store/siteFeatures";
+import { checkoutTermsOf } from "@/lib/checkoutTerms";
 import { RecentlyViewedProvider } from "@/store/recentlyViewed";
 import { ToastProvider } from "@/components/Toast";
 import { QuickViewProvider } from "@/components/QuickViewModal";
@@ -17,7 +18,7 @@ import { normalizeRequests } from "@/lib/requestsSettings";
 import { normalizeScarcity } from "@/lib/scarcity";
 import { identityOf, type StoreIdentity } from "@/lib/storeIdentity";
 import { NamesBridge, StoreIdentityProvider } from "@/store/storeIdentity";
-import { setArabicTone } from "@/lib/words";
+import { setArabicTone, setPlainWords } from "@/lib/words";
 import { LanguageProvider } from "@/components/cinematic/Language";
 import type { Lang, LangConfig } from "@/lib/i18n";
 import { StorefrontFeaturesProvider, type StorefrontSettings, useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
@@ -82,8 +83,10 @@ export default function Providers({
   children,
   initialStorefrontSettings,
   cinematic = false,
+  rose = false,
   accountsEnabled = false,
   stockAlertsEnabled = false,
+  checkoutTerms,
   razan,
   requests,
   delivery,
@@ -101,10 +104,14 @@ export default function Providers({
   /** The store's theme is on, in this mode: the page stays in it. */
   storeThemeMode?: "light" | "dark" | null;
   cinematic?: boolean;
+  /** The store wears the rose design (storeThemes roseDesignOn). */
+  rose?: boolean;
   /** Admin → Settings → حسابات الزبائن. */
   accountsEnabled?: boolean;
   /** Admin → المخزون → بانتظار التوفّر. */
   stockAlertsEnabled?: boolean;
+  /** Admin → إدارة الدفع → شروط المتجر (site.checkoutTerms). */
+  checkoutTerms?: unknown;
   /** Admin → رزان (header.razan). */
   razan?: unknown;
   /** Admin → الطلبات الخاصة (header.requests). */
@@ -140,8 +147,9 @@ export default function Providers({
       quiz: Boolean(quiz && typeof quiz === "object" && (quiz as { enabled?: unknown }).enabled === true),
       ai: aiFlags(ai),
       scarcity: normalizeScarcity(scarcity),
+      terms: checkoutTermsOf(checkoutTerms),
     }),
-    [stockAlertsEnabled, requests, delivery, quiz, ai, scarcity],
+    [stockAlertsEnabled, requests, delivery, quiz, ai, scarcity, checkoutTerms],
   );
 
   useEffect(() => {
@@ -151,6 +159,7 @@ export default function Providers({
   // The store's way of speaking Arabic (to her, to him, to everyone), before anything below speaks.
   const store = identity ?? identityOf(null);
   setArabicTone(store.audience);
+  setPlainWords(!rose);
 
   return (
     <LanguageProvider initial={lang} config={languages}>
@@ -164,7 +173,7 @@ export default function Providers({
         <WishlistProvider>
           <RecentlyViewedProvider>
             {/* Storefront Features (reads settings from API) */}
-            <StorefrontFeaturesProvider initialSettings={initialStorefrontSettings} cinematic={cinematic}>
+            <StorefrontFeaturesProvider initialSettings={initialStorefrontSettings} cinematic={cinematic} rose={rose}>
               <RouteProgress />
               <StorefrontToastProvider>
                 <QuickViewProvider>

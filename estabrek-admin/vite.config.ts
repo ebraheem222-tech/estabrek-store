@@ -28,6 +28,9 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+    // The shop's files the admin uses (estabrek-storefront/src/…) take the admin's own React, not the shop's copy
+    // (two Reacts in one page break hooks; Cloudflare's build has no shop packages at all).
+    dedupe: ["react", "react-dom"],
   },
   build: {
     rollupOptions: {
@@ -83,6 +86,11 @@ export default defineConfig({
 
             if (normalizedId.includes("/zod/")) {
               return "vendor-zod";
+            }
+
+            // Rapier (3.4 MB, its WebAssembly inside): its own chunk, loaded only when a game with rigid things is tried.
+            if (normalizedId.includes("/@dimforge/")) {
+              return "vendor-rapier";
             }
 
             return "vendor";

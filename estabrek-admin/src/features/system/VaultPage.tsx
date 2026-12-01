@@ -19,7 +19,7 @@ import { buildCommand, countdown, eventText, eventTone, launcherDownloadUrl, nex
 import { formatBytes } from "../catalog/composer/protectedText";
 
 const box = "rounded-2xl border border-white/10 bg-white/5 p-5";
-const field = "h-10 w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 text-sm";
+const field = "h-10 w-full rounded-xl border border-white/8 bg-white/3 px-3 text-sm";
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -111,7 +111,7 @@ export default function VaultPage() {
         )}
 
         {d.on && d.files.inDatabase > 0 && left && canWrite ? (
-          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.04] p-3 text-sm">
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-white/4 p-3 text-sm">
             <span className="text-white/70">في {d.files.inDatabase} ملف من قبل الخزنة لسا بقاعدة البيانات.</span>
             <Button size="sm" variant="secondary" isLoading={moveIn.isPending} onClick={() => moveIn.mutate()} data-testid="vault-move-in">
               دخّليهن الخزنة
@@ -124,7 +124,7 @@ export default function VaultPage() {
         <section className={box} data-testid="vault-events">
           <h2 className="mb-2 text-sm font-semibold">سجل الخزنة</h2>
           {events.data?.length ? (
-            <ul className="max-h-80 divide-y divide-white/[0.06] overflow-auto text-xs">
+            <ul className="max-h-80 divide-y divide-white/6 overflow-auto text-xs">
               {events.data.map((e, i) => (
                 <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
                   <span className={eventTone(e) === "bad" ? "text-red-300" : eventTone(e) === "info" ? "text-accent-200" : "text-white/75"}>{eventText(e)}</span>
@@ -174,7 +174,7 @@ function UnlockModal({ onClose, onOpened }: { onClose: () => void; onOpened: () 
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-white/55">الكود من التطبيق</span>
-          <input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={8} className={`${field} max-w-[10rem] text-center font-mono tracking-widest`} value={code} onChange={(e) => setCode(e.target.value)} aria-label="كود التحقق" />
+          <input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={8} className={`${field} max-w-40 text-center font-mono tracking-widest`} value={code} onChange={(e) => setCode(e.target.value)} aria-label="كود التحقق" />
         </label>
         <button type="submit" className="hidden" aria-hidden />
       </form>
@@ -217,7 +217,7 @@ function LauncherSection({ d, canWrite, onChange }: { d: VaultAPI.VaultState; ca
       </p>
 
       {current ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/[0.04] p-3 text-sm" data-testid="launcher-current">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/4 p-3 text-sm" data-testid="launcher-current">
           <span className="text-white/80">
             النسخة اللي بتنزل للزبونات: نسختك المرفوعة <bdi dir="ltr" className="font-semibold">{current.version}</bdi> · <bdi dir="ltr">{formatBytes(current.bytes)}</bdi> · {dateTime(current.createdAt)}
           </span>
@@ -260,7 +260,7 @@ function LauncherSection({ d, canWrite, onChange }: { d: VaultAPI.VaultState; ca
             </Button>
           </div>
           {others.length ? (
-            <ul className="mt-3 divide-y divide-white/[0.06]">
+            <ul className="mt-3 divide-y divide-white/6">
               {others.map((l) => (
                 <li key={l.id} className="flex items-center justify-between gap-2 py-1.5 text-white/55">
                   <span dir="ltr">{l.version}</span>

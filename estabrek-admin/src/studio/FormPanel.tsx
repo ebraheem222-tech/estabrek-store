@@ -90,8 +90,13 @@ export function CustomFormFields({ p, lang, busy, setProps }: { p: Record<string
           ) : (
             <Pick label={say("أي جدول|Which table|איזו טבלה")} value={send.table ?? ""} busy={busy} testId="form-table"
               options={[["", say("اختار…|Pick one…|לבחור…")], ...tables.map((t): [string, string] => [t.slug, `${t.name?.[lang as "ar"] || t.name?.ar || t.name?.en || t.slug} · ${t.slug}`])]}
-              onPick={(t) => setSend({ to: "table", ...(t ? { table: t } : {}) })} />
+              onPick={(t) => setSend({ to: "table", ...(t ? { table: t } : {}), ...(t && t === send.table && send.set ? { set: send.set } : {}) })} />
           )}
+          {send.set && Object.keys(send.set).length ? (
+            <p className={note} data-testid="form-set">
+              {say("بيبعت دايماً كمان:|It always sends too:|הוא תמיד שולח גם:")} <bdi dir="ltr">{Object.entries(send.set).map(([k, v]) => `${k} = ${String(v)}`).join(" · ")}</bdi>
+            </p>
+          ) : null}
           {send.table && api.data && !table ? <p className={warn} data-testid="form-table-gone">{say("هالجدول مش مفتوح للإضافة من المتجر هلأ. اختار غيره، أو افتحه من «الـ API والمفاتيح».|This table isn't open for the shop to add to now. Pick another, or open it in “API and keys”.|הטבלה הזו לא פתוחה כרגע להוספה מהחנות. לבחור אחרת, או לפתוח אותה ב«API ומפתחות».")}</p> : null}
           {table ? <p className={note} data-testid="form-who">{table.access.create === "customer"
             ? say("بس الزبون المسجّل دخوله بيضيف، والسطر بينكتب بإسمه. الزائر بينقاله يسجّل دخول.|Only a signed-in shopper adds, and the row is theirs. A guest is asked to sign in.|רק לקוח מחובר מוסיף, והשורה שלו. אורח מתבקש להתחבר.")
@@ -107,7 +112,7 @@ export function CustomFormFields({ p, lang, busy, setProps }: { p: Record<string
       <div className={part}>{say("الخانات|The fields|השדות")} <span className="text-white/70">{fields.length}/{FORM_MAX.fields}</span></div>
       <ol className="space-y-1.5">
         {fields.map((f, i) => (
-          <li key={i} className="space-y-1.5 rounded-lg bg-white/[0.04] p-2" data-testid={`form-field-${i}`}>
+          <li key={i} className="space-y-1.5 rounded-lg bg-white/4 p-2" data-testid={`form-field-${i}`}>
             <div className="flex items-end gap-1">
               <div className="flex-1"><Pick label={`${i + 1}. ${say("النوع|Kind|סוג")}`} value={f.kind} options={FORM_KINDS.map(([k, n]): [string, string] => [k, n()])} busy={busy} testId={`form-field-${i}-kind`}
                 onPick={(kind) => {

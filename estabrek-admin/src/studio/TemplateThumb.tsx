@@ -43,7 +43,7 @@ const SHADOWS: Obj = { sm: "0 2px 8px rgba(0,0,0,.10)", md: "0 8px 24px rgba(0,0
 /** A node's look as the drawing's CSS (exported for the tests). */
 export function css(n: PageTreeNode, c: ThumbColours, rtl = false): CSSProperties {
   const s = obj(obj(n.style).base);
-  const paint = (v: unknown): string | undefined => (typeof v !== "string" ? undefined : v.startsWith("#") ? v : v === "white" ? "#ffffff" : v === "black" ? "#000000" : v === "transparent" ? "transparent" : c[v as keyof ThumbColours]);
+  const paint = (v: unknown): string | undefined => (typeof v !== "string" ? undefined : v.startsWith("#") ? v : v === "white" ? "#ffffff" : v === "black" ? "#000000" : v === "transparent" ? "transparent" : v === "deep" ? c.text : v === "on-deep" ? c.bg : v === "deep-pop" ? c["accent-soft"] : c[v as keyof ThumbColours]);
   const out: CSSProperties = {};
   const pad = Array.isArray(s.pad) ? (s.pad as number[]) : null;
   if (pad) Object.assign(out, { paddingTop: pad[0], paddingInlineEnd: pad[1], paddingBottom: pad[2], paddingInlineStart: pad[3] });
@@ -189,6 +189,10 @@ function Node({ n, c, lang }: { n: PageTreeNode; c: ThumbColours; lang: Lang }):
     }
     case "icon":
       return <span style={{ display: "inline-grid", placeItems: "center", width: 48, height: 48, borderRadius: "50%", background: c["accent-soft"], color: c.accent, fontSize: 24, ...s }}>✦</span>;
+    case "game":
+      return <div style={{ width: "100%", aspectRatio: "16/9", borderRadius: 16, display: "grid", placeItems: "center", background: c.surface, color: c.accent, fontSize: 64, ...s }}>🎮</div>;
+    case "glScene":
+      return <div style={{ width: "100%", height: 220, borderRadius: 18, background: `radial-gradient(circle at 50% 50%, ${c.accent}55, #07070d 70%)`, ...s }} />;
     case "model3d":
       return <div style={{ width: "100%", aspectRatio: "1/1", borderRadius: 24, display: "grid", placeItems: "center", background: `radial-gradient(circle at 50% 45%, ${c["accent-soft"]}, transparent 65%)`, color: c.accent, fontSize: 160, ...s }}>◆</div>;
     case "products": {

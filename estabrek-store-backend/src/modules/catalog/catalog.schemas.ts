@@ -10,9 +10,27 @@ const Boolish = z.preprocess((v) => {
   return v;
 }, z.boolean());
 
+/**
+ * What the shopper wrote or chose for one line (a gift card's name and message, a configurator's parts): up to 6, a
+ * label and a value, trimmed; empty ones are dropped. Two lines of one variant with different details stay apart.
+ */
+export const LineDetails = z
+  .array(z.object({ label: z.string().trim().max(40), value: z.string().trim().max(300) }))
+  .max(6)
+  .transform((list) => list.filter((d) => d.label && d.value))
+  .transform((list) => (list.length ? list : undefined));
+
+/** The times already booked of a product (the booking calendar, plan 3.6c), between two days (at most 4 months). */
+export const BookingSlotsQuery = z.object({
+  product: z.string().regex(/^[\w-]{1,120}$/),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
 const CartItemBody = z.object({
   variantId: z.string().cuid(),
   quantity: z.number().int().min(1).default(1),
+  details: LineDetails.optional(),
 });
 
 
@@ -96,6 +114,8 @@ export const CreateOrderRequestBody = z
     source: z.string().trim().max(80).optional(),
     /** The shop's language when she ordered (her emails come in it). */
     lang: z.enum(["ar", "en", "he"]).optional(),
+    /** She ticked "I agree to the store's terms" (needed when the store asks for it). */
+    termsAccepted: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const hasItems = Array.isArray(v.items) && v.items.length > 0;

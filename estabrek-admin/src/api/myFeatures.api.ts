@@ -2,6 +2,7 @@
 // lib/featureGate.ts): a feature the owner built is a name over tables, functions and pages
 // made elsewhere in the studio, found together and switched off together.
 import { api } from "./http";
+import type { SiteChoices } from "../studio/templates/sites";
 
 type Local = Partial<Record<"ar" | "en" | "he", string>>;
 export type FeatureKind = "table" | "function" | "page";
@@ -11,7 +12,26 @@ export type TableAccess = { read: Who; create: Who; update: Who; delete: Who };
 export type FeatureLite = { id: string; name: string; note: string | null; enabled: boolean; updatedAt: string; counts: Record<FeatureKind, number> };
 export type FeatureTable = { id: string; slug: string; name: Local | null; fields: number; rows: number; api: TableAccess };
 export type FeatureFn = { id: string; name: string; note: string | null; enabled: boolean; published: boolean; changed: boolean; triggers: number; runs: number; lastRunAt: string | null };
-export type FeaturePage = { id: string; name: string; slug: string; status: "DRAFT" | "PUBLISHED" | "ARCHIVED"; hasDraft: boolean; /** The feature is off: the shop answers this page as one that isn't there. */ hidden?: boolean };
+export type FeaturePage = { id: string; /** Its key in the template the feature was installed from (none: added by hand). */ key?: string | null; name: string; slug: string; status: "DRAFT" | "PUBLISHED" | "ARCHIVED"; hasDraft: boolean; /** The feature is off: the shop answers this page as one that isn't there. */ hidden?: boolean };
+/** A whole site's setting as its file declares it (backend lib/siteSettings.ts; admin studio/templates/sites SiteSetting). */
+export type SiteSettingDecl = {
+  key: string;
+  kind: "toggle" | "number" | "text" | "words" | "choice" | "color";
+  label: Local;
+  note?: Local;
+  group?: Local;
+  public?: boolean;
+  default?: unknown;
+  min?: number;
+  max?: number;
+  whole?: boolean;
+  unit?: Local;
+  long?: boolean;
+  options?: Array<{ id: string; name: Local }>;
+};
+/** A whole site's settings: what each is, and its value now. */
+export type SiteSettingsView = { declared: SiteSettingDecl[]; values: Record<string, unknown> };
+
 export type Feature = {
   id: string;
   name: string;
@@ -19,12 +39,18 @@ export type Feature = {
   /** Off: its functions aren't started, its tables' API answers as closed, and its pages are hidden from the shop. */
   enabled: boolean;
   /** Made by installing a template: which one and its version. */
-  template?: { key: string; version: string; name: Local; installedAt: string; /** Upgraded since: when, and from which version. */ upgradedAt?: string; from?: string | null } | null;
+  template?: { key: string; version: string; name: Local; installedAt: string; /** Upgraded since: when, and from which version. */ upgradedAt?: string; from?: string | null; /** A whole site's install wizard choices (studio/templates/sites/choices.ts). */ site?: SiteChoices } | null;
   createdAt: string;
   updatedAt: string;
   tables: FeatureTable[];
   functions: FeatureFn[];
   pages: FeaturePage[];
+  /** A whole site's first page (`homeId`, null for anything else), and whether it is the store's home now, or which other site is. */
+  siteHome?: { homeId: string | null; on: boolean; other: { id: string; name: string } | null };
+  /** A whole site's settings (none: it declares none). */
+  settings?: SiteSettingsView | null;
+  /** A whole site's own pages in the admin's menu, as its file declares them (backend lib/sitePanel.ts). */
+  panel?: Array<{ key: string; name: Local; icon: "today" | "lists" | "settings" }>;
   /** What isn't in any feature yet. */
   free: { tables: Array<{ id: string; slug: string; name: Local | null }>; functions: Array<{ id: string; name: string }>; pages: Array<{ id: string; name: string; slug: string }> };
   limits: { features: number; items: number };
@@ -45,6 +71,10 @@ export async function createFeature(body: { name: string; note?: string }) {
 export async function saveFeature(id: string, body: { name?: string; note?: string | null; enabled?: boolean }) {
   return (await api.put(at(id), body)).data as Feature;
 }
+/** A whole site's settings changed: only the ones named, each checked against what its file declares (400: `details.problems` by key). */
+export async function saveFeatureSettings(id: string, values: Record<string, unknown>) {
+  return (await api.put(`${at(id)}/settings`, { values })).data as Feature;
+}
 /** Only the name goes: its tables, functions and pages stay where they were made. */
 export async function deleteFeature(id: string) {
   return (await api.delete(at(id))).data as { ok: true };
@@ -55,6 +85,18 @@ export async function addFeatureItem(id: string, kind: FeatureKind, refId: strin
 }
 export async function removeFeatureItem(id: string, kind: FeatureKind, refId: string) {
   return (await api.delete(`${at(id)}/items/${kind}/${encodeURIComponent(refId)}`)).data as Feature;
+}
+
+/* ---------------- A whole site as the store's home (backend modules/admin/siteHome.ts) ---------------- */
+
+export type SiteLink = { page: string; label: Local };
+/** Its first page at "/", the store's menus made of its pages (published ones only: `left` names the others). */
+export async function makeSiteHome(id: string, body: { header: SiteLink[]; footer: SiteLink[] }) {
+  return (await api.post(`${at(id)}/site-home`, body)).data as { home: string; menus: { header: number; footer: number }; left: string[]; already: boolean; feature: Feature };
+}
+/** The store's own home and menus back. */
+export async function undoSiteHome() {
+  return (await api.delete(`${BASE}/site-home`)).data as { ok: true; was: string | null };
 }
 
 /* ---------------- Templates (stage 4: lib/featureTemplate.ts, lib/featureInstall.ts on the server) ---------------- */

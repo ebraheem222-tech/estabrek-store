@@ -14,7 +14,7 @@ import { getApiErrorMessage } from "../../api/http";
 import { toast } from "../../lib/toast";
 import { useAuth } from "../../hooks/useAuth";
 import { listCategories } from "../../api/catalog.api";
-import { THEME_PRESETS } from "../../theme/presets";
+import { THEME_PRESETS } from "../../../../estabrek-storefront/src/theme/presets";
 import * as SellingAPI from "../../api/selling.api";
 import type { Campaign, RuleName, RuleSettings, Suggestion, SuggestionsPage } from "../../api/selling.api";
 import { NumberInput, Segmented, Toggle } from "../system/cacheParts";
@@ -38,7 +38,7 @@ import {
 import { tr } from "@/lib/words";
 
 type Tab = "suggestions" | "seasons" | "history";
-const field = "h-10 w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 text-sm disabled:opacity-60";
+const field = "h-10 w-full rounded-xl border border-white/8 bg-white/3 px-3 text-sm disabled:opacity-60";
 const themeName = (id: string) => THEME_PRESETS.find((p) => p.id === id)?.name ?? id;
 const onError = (e: unknown) => toast.error(tr("ما زبط", "That didn't work"), { description: getApiErrorMessage(e) });
 
@@ -278,7 +278,7 @@ function SeasonsTab() {
       ) : null}
       {!list.length && !draft ? (
         <Card>
-          <p className="text-sm text-white/60">{tr("ما في مواسم لسا. مثلاً: «رمضان» بثيم ذهبي وخصم 15% على العبايات، من أول رمضان لآخره، وبعدها كل شي بيرجع لحاله.", "No seasons yet. e.g. “Ramadan” with a gold theme and 15% off abayas, from the start of Ramadan to its end, then everything goes back by itself.")}</p>
+          <p className="text-sm text-white/60">{tr("ما في مواسم لسا. مثلاً: «العيد» بثيم ذهبي وخصم 15% على تصنيف من اختيارك، من أول يوم لآخر يوم، وبعدها كل شي بيرجع لحاله.", "No seasons yet. e.g. “Eid” with a gold theme and 15% off a category you pick, from its first day to its last, then everything goes back by itself.")}</p>
         </Card>
       ) : null}
       {list.map((c) => {

@@ -22,7 +22,7 @@ export type SettingsTabId = "brand" | "rose" | "menu" | "marketing" | "seo" | "a
 
 export const SETTINGS_TABS: { id: SettingsTabId; label: string }[] = [
   { id: "brand", label: "الهوية والتواصل" },
-  { id: "rose", label: "تصميم روز" },
+  { id: "rose", label: "واجهة المتجر" },
   { id: "menu", label: "القائمة" },
   { id: "marketing", label: "التسويق والتتبع" },
   { id: "seo", label: "محركات البحث" },
@@ -95,7 +95,7 @@ export function SettingsTabBar({
 }: ReturnType<typeof useSettingsCentre>) {
   const searching = query.trim().length > 0;
   return (
-    <div className="sticky top-0 z-20 -mx-1 space-y-3 rounded-2xl border border-white/10 bg-surface-950/90 p-3 backdrop-blur" data-testid="settings-tabs">
+    <div className="sticky top-0 z-20 -mx-1 space-y-3 rounded-2xl border border-white/10 bg-surface-950/90 p-3 backdrop-blur-sm" data-testid="settings-tabs">
       <div className="relative">
         <input
           type="search"
@@ -103,10 +103,10 @@ export function SettingsTabBar({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="ابحثي في الإعدادات… (مثلاً: واتساب، الشعار، Pixel)"
           aria-label="بحث في الإعدادات"
-          className="h-11 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm outline-none focus:border-white/25"
+          className="h-11 w-full rounded-xl border border-white/10 bg-white/5 px-4 text-sm outline-hidden focus:border-white/25"
         />
         {searching ? (
-          <span className="absolute end-3 top-1/2 -translate-y-1/2 text-xs text-white/55">
+          <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-white/55">
             {total ? `${total} نتيجة` : "لا نتائج"}
           </span>
         ) : null}
@@ -178,7 +178,7 @@ export function SettingsSection({
     <section ref={ref} hidden={!visible} data-settings-section={id} data-settings-tab={tab} className="space-y-3">
       {legacy ? (
         <div className="rounded-xl border border-amber-300/25 bg-amber-300/10 px-4 py-2 text-xs text-amber-100">
-          لا يؤثر على تصميم روز الحالي — هذه الإعدادات للتصميم القديم فقط.
+          لا يؤثر على تصميم متجرك الحالي — هذه الإعدادات للتصميم القديم فقط.
         </div>
       ) : null}
       {note ? <div className="rounded-xl border border-sky-300/20 bg-sky-300/10 px-4 py-2 text-xs text-sky-100">{note}</div> : null}
@@ -288,7 +288,7 @@ export function GooglePreview({ title, description, url }: { title: string; desc
   const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trim()}…` : s);
   return (
     // Google's own colours, fixed (the admin's light/dark skins remap white and grey classes).
-    <div className="rounded-xl p-4 text-start shadow-sm" dir="auto" data-testid="google-preview" style={{ background: "#ffffff", border: "1px solid #dadce0", fontFamily: "Arial, sans-serif" }}>
+    <div className="rounded-xl p-4 text-start shadow-xs" dir="auto" data-testid="google-preview" style={{ background: "#ffffff", border: "1px solid #dadce0", fontFamily: "Arial, sans-serif" }}>
       <div className="truncate text-xs" dir="ltr" style={{ color: "#202124" }}>{url}</div>
       <div className="mt-1 truncate text-lg leading-6" style={{ color: "#1a0dab" }}>{cut(title || "—", 60)}</div>
       <div className="mt-1 text-sm leading-5" style={{ color: "#4d5156" }}>{cut(description || "—", 160)}</div>
@@ -324,10 +324,10 @@ export function SeoCard({
             <div>
               <label className="mb-2 block text-sm font-medium text-white/80">الوصف</label>
               <textarea
-                className="min-h-[96px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-none focus:border-white/20"
+                className="min-h-[96px] w-full rounded-xl border border-white/10 bg-white/5 p-3 text-sm outline-hidden focus:border-white/20"
                 value={description}
                 onChange={(e) => onChange({ ...value, description: e.target.value })}
-                placeholder="حجاب، فساتين وأطقم محتشمة. توصيل لكل البلاد والدفع عند الاستلام."
+                placeholder="مثلاً: شو بتبيع أو شو بتقدّم، بجملة وحدة. توصيل لكل البلاد والدفع عند الاستلام."
               />
               <div className="mt-1 flex justify-between"><span className="text-xs text-white/45">الأفضل 120–160 حرفاً</span><Counter n={description.length} max={160} /></div>
             </div>

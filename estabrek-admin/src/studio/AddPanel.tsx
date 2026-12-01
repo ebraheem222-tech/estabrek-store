@@ -15,6 +15,8 @@ import { REFERENCE_SECTIONS } from "./referenceSections";
 import { LIVE_GROUPS, LIVE_SECTIONS } from "./liveSections";
 import { adminLang } from "../lib/lang";
 import { say } from "./say";
+import { LIB_ITEMS, LIB_KIND_NAME, libName, type LibKind } from "./library";
+import { libFilter } from "./LibraryBrowser";
 
 const GROUPS: Array<{ key: string; title: () => string; kinds: Array<[AddKind, () => string, string]> }> = [
   { key: "commerce", title: () => tr("المتجر والسلة", "Shop and cart"), kinds: [["shop", () => typeLabel("shop"), "▦"], ["cartItems", () => typeLabel("cartItems"), "▤"], ["cartSummary", () => typeLabel("cartSummary"), "Σ"], ["cartCheckout", () => typeLabel("cartCheckout"), "✓"]] },
@@ -42,6 +44,9 @@ const GROUPS: Array<{ key: string; title: () => string; kinds: Array<[AddKind, (
       ["ready-orbit", () => say("حلقة بتلف مع السكرول|Ring that turns with the scroll|טבעת שמסתובבת בגלילה"), "↻"],
       ["ready-counters", () => say("أرقام بتعدّ مع السكرول|Numbers that count with the scroll|מספרים שסופרים בגלילה"), "#"],
       ["ready-paint", () => say("قسم بيلوّن الصفحة كلها|Section that colours the whole page|מקטע שצובע את כל הדף"), "◐"],
+      ["ready-ring3d", () => say("حلقة كروت 3D بتلفّها بإيدك|3D ring of cards you turn by hand|טבעת קלפים בתלת ממד שמסובבים ביד"), "◎"],
+      ["ready-book3d", () => say("كتاب بتقلب صفحاته|A book whose pages turn|ספר שדפיו מתהפכים"), "📖"],
+      ["ready-phone3d", () => say("موبايل 3D بيلف مع السكرول|3D phone turning with the scroll|טלפון בתלת ממד שמסתובב בגלילה"), "▯"],
     ],
   },
   {
@@ -85,12 +90,19 @@ const GROUPS: Array<{ key: string; title: () => string; kinds: Array<[AddKind, (
     key: "more",
     title: () => tr("3D والمتجر", "3D and the store"),
     kinds: [
+      ["glScene", () => typeLabel("glScene"), "✨"],
+      ["game", () => typeLabel("game"), "🎮"],
       ["model3d", () => typeLabel("model3d"), "◆"],
       ["product360", () => typeLabel("product360"), "⟳"],
       ["columns", () => typeLabel("columns"), "▥"],
       ["stack", () => tr("حاوية للعناصر", "Container for objects"), "▣"],
       ["products", () => typeLabel("products"), "▦"],
       ["storyBar", () => typeLabel("storyBar"), "◎"],
+      ["scratchCard", () => typeLabel("scratchCard"), "🎟"],
+      ["memoryGame", () => typeLabel("memoryGame"), "🃏"],
+      ["giftCard", () => typeLabel("giftCard"), "🎁"],
+      ["configurator", () => typeLabel("configurator"), "🎨"],
+      ["bookingCalendar", () => typeLabel("bookingCalendar"), "📅"],
       ["categories", () => typeLabel("categories"), "▤"],
       ["form", () => typeLabel("form"), "✉"],
     ],
@@ -137,7 +149,7 @@ const WHERE: Array<[Where, () => string]> = [
   ["inside", () => tr("جوّاه / فوقه", "Inside / over it")],
 ];
 
-export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, onDragKind, onSplit, motionNode, motion, onMotion }: {
+export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, onDragKind, onSplit, motionNode, motion, onMotion, onBrowse }: {
   where: Where;
   /** Which places are open for the selection. */
   canWhere: Record<Where, boolean>;
@@ -155,13 +167,19 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
   motionNode: PageTreeNode | null;
   motion: Motion | undefined;
   onMotion: (p: MotionPreset) => void;
+  /** Opens the theme library to browse (LibraryBrowser). */
+  onBrowse?: () => void;
 }) {
   const [q, setQ] = useState("");
   const find = q.trim().toLowerCase();
   const groups = GROUPS.map(g => ({ ...g, kinds: find ? g.kinds.filter(([k, name]) => name().toLowerCase().includes(find) || k.toLowerCase().includes(find) || g.title().toLowerCase().includes(find)) : g.kinds })).filter(g => g.kinds.length);
+  // A search finds the theme library's pieces too (the first ones; the library shows them all).
+  const libFound = find.length >= 2 ? libFilter(LIB_ITEMS, "all", "", find) : [];
+  if (libFound.length) groups.unshift({ key: "library", title: () => say(`من المكتبة (${libFound.length})|From the library (${libFound.length})|מהספרייה (${libFound.length})`), kinds: libFound.slice(0, 16).map(i => [`lib:${i.id}` as LibKind, () => `${libName(i)} · ${say(LIB_KIND_NAME[i.kind] ?? i.kind)}`, i.kind === "site" ? "◈" : "❖"] as [AddKind, () => string, string]) });
+  const sites = LIB_ITEMS.filter(i => i.kind === "site").length;
   return (
     <div className="space-y-4" data-testid="studio-add-panel">
-      <div className="space-y-1.5 rounded-xl border border-white/[0.08] p-2">
+      <div className="space-y-1.5 rounded-xl border border-white/8 p-2">
         <div className="text-[11px] text-white/50">
           {tr("بينضاف", "Adds")} <span className="text-white/80">{target}</span>
         </div>
@@ -173,7 +191,7 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
               disabled={!canWhere[w]}
               aria-pressed={where === w}
               onClick={() => onWhere(w)}
-              className={`flex-1 rounded-lg px-1.5 py-1 text-[11px] disabled:opacity-30 ${where === w ? "bg-accent-500/30 text-white" : "bg-white/[0.06] text-white/70 hover:bg-white/[0.1]"}`}
+              className={`flex-1 rounded-lg px-1.5 py-1 text-[11px] disabled:opacity-30 ${where === w ? "bg-accent-500/30 text-white" : "bg-white/6 text-white/70 hover:bg-white/10"}`}
               data-where={w}
             >
               {name()}
@@ -183,7 +201,17 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
         <p className="text-[10px] leading-4 text-white/35">{tr("كبسة بتضيف هون، أو اسحب لأي مكان بالصفحة: بين قسمين، لجوّا خلية، أو فوق قسم.", "Click to add here, or drag anywhere on the page: between two sections, into a cell, or over a section.")}</p>
       </div>
 
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("دوّر على قسم أو عنصر…", "Find a section or element…")} aria-label={tr("دوّر على قسم أو عنصر", "Find a section or element")} className="w-full rounded-lg border border-white/[0.1] bg-surface-925 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35" data-testid="studio-add-search" />
+      {onBrowse ? (
+        <button type="button" disabled={busy} onClick={onBrowse} className="flex w-full items-center gap-2 rounded-xl border border-fuchsia-400/30 bg-linear-to-r from-fuchsia-500/15 to-cyan-500/10 px-3 py-2.5 text-start text-xs text-white hover:from-fuchsia-500/25 disabled:opacity-40" data-testid="studio-lib-browse">
+          <span className="text-base" aria-hidden="true">◈</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{say("مكتبة الثيمات|The theme library|ספריית העיצובים")}</span>
+            <span className="block text-[10px] text-white/55">{say(`${sites} موقع كامل و${LIB_ITEMS.length - sites} قسم، كلامها وألوانها إلك|${sites} whole websites and ${LIB_ITEMS.length - sites} sections, their words and colours yours|${sites} אתרים שלמים ו-${LIB_ITEMS.length - sites} מקטעים, המילים והצבעים שלך`)}</span>
+          </span>
+        </button>
+      ) : null}
+
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("دوّر على قسم أو عنصر…", "Find a section or element…")} aria-label={tr("دوّر على قسم أو عنصر", "Find a section or element")} className="w-full rounded-lg border border-white/10 bg-surface-925 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35" data-testid="studio-add-search" />
       {find && !groups.length ? <p className="text-[11px] text-white/45">{tr("ما في نتائج.", "No results.")}</p> : null}
 
       {groups.map((g) => (
@@ -205,7 +233,7 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
                   }}
                   onDragEnd={() => onDragKind(null)}
                   onClick={() => onAdd(k)}
-                  className="flex cursor-grab items-center gap-1.5 truncate rounded-lg border border-white/[0.08] px-2 py-2 text-start text-[11px] text-white/80 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-35"
+                  className="flex cursor-grab items-center gap-1.5 truncate rounded-lg border border-white/8 px-2 py-2 text-start text-[11px] text-white/80 hover:bg-white/6 disabled:cursor-not-allowed disabled:opacity-35"
                   data-testid="studio-add-item"
                   data-kind={k}
                   title={name()}
@@ -232,7 +260,7 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
             {presetsFor(motionNode.type, motionNode).map((p) => {
               const on = hasPreset(motion, p);
               return (
-                <button key={p.key} type="button" disabled={busy} aria-pressed={on} onClick={() => onMotion(p)} className={`truncate rounded-lg border px-2 py-1.5 text-start text-[11px] ${on ? "border-accent-400/70 bg-accent-500/15 text-white" : "border-white/[0.08] text-white/75 hover:bg-white/[0.05]"} disabled:opacity-40`} data-preset={p.key} title={p.label()}>
+                <button key={p.key} type="button" disabled={busy} aria-pressed={on} onClick={() => onMotion(p)} className={`truncate rounded-lg border px-2 py-1.5 text-start text-[11px] ${on ? "border-accent-400/70 bg-accent-500/15 text-white" : "border-white/8 text-white/75 hover:bg-white/5"} disabled:opacity-40`} data-preset={p.key} title={p.label()}>
                   {p.label()}
                 </button>
               );

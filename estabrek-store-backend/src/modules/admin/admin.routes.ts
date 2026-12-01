@@ -21,6 +21,7 @@ import coupons from "./coupons.controller.js";
 import paymentRequests from "./paymentRequests.controller.js";
 import chatbot from "./chatbot.controller.js";
 import stories from "./stories.controller.js";
+import mailchimp from "./mailchimp.controller.js";
 import staff, { activity } from "./staff.controller.js";
 import system from "./system.controller.js";
 import customers from "./customers.controller.js";
@@ -64,6 +65,7 @@ import shopperRoles from "./shopperRoles.controller.js";
 import dataApi from "./api.controller.js";
 import functions from "./functions.controller.js";
 import myFeatures from "./myFeatures.controller.js";
+import sitePanels from "./sitePanels.controller.js";
 import connections from "./connections.controller.js";
 import { requestsInbox, requestsSettings } from "./requests.controller.js";
 import { quizAdmin } from "./quiz.controller.js";
@@ -148,6 +150,8 @@ r.use("/connections", areaAccess({ read: "connections:read", write: "connections
 r.use("/webhooks", areaAccess({ read: "connections:read", write: "connections:write" }), webhooksOut);
 // ميزاتي (M): a feature the owner built: its tables, functions and pages under one name, on or off together.
 r.use("/my-features", areaAccess({ read: "features:read", write: "features:write" }), myFeatures);
+// A whole site's own pages (lib/sitePanel.ts): any member signed in; each part asks its own permissions.
+r.use("/site-panels", sitePanels);
 r.use("/catalog/products/:productId/files", areaAccess({ read: "catalog:read", write: "catalog:write" }), productFiles);
 // Codes sold one per piece (game keys, gift cards).
 r.use("/catalog/products/:productId/codes", areaAccess({ read: "catalog:read", write: "catalog:write" }), productCodes);
@@ -208,6 +212,8 @@ r.use("/history", areaAccess({ read: ["settings:read", "system:read", "pages:rea
 r.use("/chatbot", areaAccess({ read: "chatbot:read", write: "chatbot:write" }), chatbot);
 // The shop's story circles: content of the pages, so the pages' permissions.
 r.use("/stories", areaAccess({ read: "pages:read", write: "pages:write" }), stories);
+// The newsletter's Mailchimp connection (its key never comes back): the settings' permissions.
+r.use("/newsletter/mailchimp", areaAccess({ read: "settings:read", write: "settings:write" }), mailchimp);
 r.use("/staff", areaAccess({ read: "staff:read", write: "staff:write" }), staff);
 r.use("/activity", requirePermission("activity:read"), activity);
 r.use("/system/traffic", areaAccess({ read: "system:read", write: "system:write" }), traffic);

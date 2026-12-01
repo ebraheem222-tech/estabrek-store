@@ -51,6 +51,12 @@ export const TYPE_LABEL: Record<string, () => string> = {
   instrument: () => tr("آلة موسيقية", "Instrument"),
   chart: () => tr("رسم بياني", "Chart"),
   clock: () => tr("ساعة حية", "Live clock"),
+  gameStatus: () => say("حالة السيرفر|Server status|מצב השרת"),
+  serverList: () => say("السيرفرات|Servers|שרתים"),
+  tebexPackages: () => say("باقات Tebex|Tebex packages|חבילות Tebex"),
+  leaderboard: () => say("الترتيب|Ranking|דירוג"),
+  wipeCountdown: () => say("عدّاد المسح|Wipe countdown|ספירה למחיקה"),
+  streamers: () => say("الستريمرز|Streamers|סטרימרים"),
   svg: () => tr("رسمة", "Drawing"),
   product360: () => tr("منتج 360°", "Product 360°"),
   spacer: () => tr("مسافة", "Spacer"),
@@ -74,6 +80,7 @@ export const TYPE_LABEL: Record<string, () => string> = {
   hotspots: () => tr("صورة بنقاط", "Picture with points"),
   map: () => tr("خريطة", "Map"),
   popup: () => tr("نافذة منبثقة", "Popup"),
+  lib: () => say("قطعة من المكتبة|Library piece|פריט מהספרייה"),
   search: () => tr("خانة بحث", "Search box"),
   menu: () => tr("قائمة روابط", "Menu of links"),
   toc: () => say("فهرس الصفحة|Table of contents|תוכן העניינים"),
@@ -82,6 +89,13 @@ export const TYPE_LABEL: Record<string, () => string> = {
   progress: () => say("شريط القراءة|Reading bar|פס קריאה"),
   headline: () => say("عنوان متحرك|Moving headline|כותרת זזה"),
   storyBar: () => say("شريط القصص (ستوريز)|Story bar|פס סטוריז"),
+  game: () => say("مسرح لعبة|Game stage|במת משחק"),
+  glScene: () => say("مشهد WebGL (جزيئات وأشكال)|WebGL scene (particles and forms)|סצנת WebGL (חלקיקים וצורות)"),
+  scratchCard: () => say("بطاقة خدش بكوبون|Scratch card with a coupon|כרטיס גירוד עם קופון"),
+  memoryGame: () => say("لعبة ذاكرة بكوبون|Memory game with a coupon|משחק זיכרון עם קופון"),
+  giftCard: () => say("بطاقة هدية|Gift card|כרטיס מתנה"),
+  configurator: () => say("صمّمي المنتج|Product configurator|מעצב מוצר"),
+  bookingCalendar: () => say("تقويم الحجوزات|Booking calendar|יומן תורים"),
   products: () => tr("منتجات", "Products"),
   categories: () => tr("أقسام المتجر", "Store categories"),
   form: () => tr("نموذج", "Form"),
@@ -221,7 +235,7 @@ export type BridgeItem =
   | { kind: "slot"; owner?: string; sectionId: string; block?: string; path: string; edit: SlotEdit; media?: "image" | "video"; link?: string; within?: string; rect: Box }
   | { kind: "part"; owner: string; name: string; n: number; count: number; within?: string; rect: Box }
   | { kind: "auto"; owner: string; n: number; tag: string; label?: string; target?: string; within?: string; rect: Box }
-  | { kind: "detail"; owner: string; key: string; target: string; lookKind: "text" | "button" | "image" | "video" | "box"; text?: string; propPath?: string; propLine?: number; label?: string; name?: string; count: number; within?: string; rect: Box; geometry?: BridgeGeometry }
+  | { kind: "detail"; owner: string; key: string; target: string; lookKind: "text" | "button" | "image" | "video" | "box"; text?: string; propPath?: string; propLine?: number; label?: string; name?: string; count: number; within?: string; rect: Box; geometry?: BridgeGeometry; tag?: "canvas" | "svg"; words?: LibPartWord[] }
   | { kind: "block"; block: string; rect: Box };
 
 /** How a field is written: words in place (one line, or several), a list of lines in the panel, a picture or clip. */
@@ -238,7 +252,9 @@ export type Extra =
   | { kind: "part"; owner: string; name: string; n: number; count: number }
   | { kind: "auto"; owner: string; n: number; tag: string; label?: string; target?: string }
   | DetailExtra;
-export type DetailExtra = { kind: "detail"; owner: string; key: string; target: string; lookKind: "text" | "button" | "image" | "video" | "box"; text?: string; propPath?: string; propLine?: number; label?: string; name?: string; count: number };
+export type DetailExtra = { kind: "detail"; owner: string; key: string; target: string; lookKind: "text" | "button" | "image" | "video" | "box"; text?: string; propPath?: string; propLine?: number; label?: string; name?: string; count: number; tag?: "canvas" | "svg"; words?: LibPartWord[] };
+/** Inside a theme library piece: words a part shows or draws, as the library wrote them (the key of the owner's words) and as they show. */
+export type LibPartWord = { src: string; shown: string };
 export const slotId = (sectionId: string, path: string) => `slot:${sectionId}:${path}`;
 export const blockId = (index: TreeIndex, block: string) => (index.nodes.has(`rb-${block}`) ? `rb-${block}` : `block:${block}`);
 /** A field's id: its section's, or its scene's. */

@@ -46,12 +46,20 @@ function project(p: number[], eye: number[], target: number[], fov: number, box:
   return { x: box.x + box.width / 2 + (nx * box.width) / 2, y: box.y + box.height / 2 - (ny * box.height) / 2 };
 }
 
-test.describe("the rose stylesheet becomes themeable", () => {
-  const css = fs.readFileSync(path.resolve(process.cwd(), "src/app/cinematic.css"), "utf8");
+test.describe("the rose stylesheets become themeable", () => {
+  // cinematic.css and its companions (the inner pages, the cards and filters, the home's showpieces): every
+  // store's inner pages are drawn by them, so a theme's store must get its own colours in all of them.
+  const FILES = ["cinematic.css", "rose-inner.css", "rose-showcase.css", "rose-wonders.css"];
   const run = async () => {
     const postcss = require("postcss");
     const tokens = require("../postcss/theme-tokens.cjs");
-    return (await postcss([tokens()]).process(css, { from: path.resolve(process.cwd(), "src/app/cinematic.css") })).css as string;
+    expect(tokens.ROSE_STYLESHEETS).toEqual(FILES);
+    const out: string[] = [];
+    for (const name of FILES) {
+      const from = path.resolve(process.cwd(), "src/app", name);
+      out.push((await postcss([tokens()]).process(fs.readFileSync(from, "utf8"), { from })).css as string);
+    }
+    return out.join("\n");
   };
 
   test("every colour is a variable that falls back to itself, and the list of them is up to date", async () => {
@@ -65,6 +73,16 @@ test.describe("the rose stylesheet becomes themeable", () => {
     // No colour left outside a variable, none wrapped twice.
     expect(out.replace(/var\(--st-[0-9a-f]{6},#[0-9a-f]{3,6}\)/gi, "").match(/#[0-9a-f]{6}\b/gi) ?? []).toEqual([]);
     expect(out).not.toMatch(/var\(--st-[0-9a-f]{6},var\(/);
+    // The named white and black are colours too (a mix with "white" stayed light on a dark theme), except as
+    // light and shade in shadows, filters and masks.
+    const tokens = require("../postcss/theme-tokens.cjs");
+    expect(tokens.colours("color-mix(in srgb, var(--x) 70%, white)", "background")).toBe("color-mix(in srgb, var(--x) 70%, var(--st-ffffff,white))");
+    expect(tokens.colours("black", "color")).toBe("var(--st-000000,black)");
+    expect(tokens.colours("0 2px 6px black", "box-shadow")).toBe("0 2px 6px black");
+    expect(tokens.colours("white-space nowrap", "x")).toBe("white-space nowrap");
+    // In the stylesheets themselves: no plain white or black left as a colour outside shadows, filters and masks.
+    const plain = [...out.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([\w-]+)\s*:([^;{}]*)/g)].filter(([, prop, value]) => !/shadow|filter|mask/.test(prop) && /(^|[\s,(])(white|black)(?=$|[\s,)])/i.test(value.replace(/var\(--st-[0-9a-f]{6},(white|black)\)/gi, "")) && !/url\(/.test(value));
+    expect(plain.map(([d]) => d.slice(0, 80))).toEqual([]);
     const names = new Set(wraps.map((w) => w[1]));
     for (const n of names) expect(ROSE_COLOURS, `run node scripts/store-theme-colours.cjs (${n})`).toContain(n);
   });

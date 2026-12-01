@@ -1,4 +1,5 @@
 import React from "react";
+import { bleedTree } from "@/pageTree/tree";
 import Link from "next/link";
 import { getBootstrap, getPublicSettings, getPageBySlug } from "@/lib/api";
 import { renderCmsPageBySlug } from "@/cms/renderCmsPage";
@@ -55,8 +56,8 @@ const UsersIcon = () => (
   </svg>
 );
 
-export default async function AboutPage({ params }: { params: { lang: string } }) {
-  const lang = routeLang(params);
+export default async function AboutPage(props: { params: Promise<{ lang: string }> }) {
+  const lang = routeLang(await props.params);
   // Look up the CMS page alongside the settings instead of after them (one wait, not two).
   void getPageBySlug("/about", lang);
   const settings = await getPublicSettings().catch(() => null);
@@ -64,7 +65,9 @@ export default async function AboutPage({ params }: { params: { lang: string } }
   const breadcrumbsEnabled = storefrontCfg.breadcrumbsEnabled !== false;
   if (storefrontCfg.cmsOverrideAbout !== false) {
     const cms = await renderCmsPageBySlug("/about", undefined, { allowFallback: false, allowNotFound: false, lang });
-    if (cms) return <main id="main-content" tabIndex={-1} className={process.env.ESTABREK_HOME_MODE === "cms" ? "mx-auto max-w-6xl px-4 py-8" : undefined}>{cms}</main>;
+    // A page whose sections spread their ground over the whole screen (a premium theme's) drops the side margins.
+    const wide = bleedTree(((await getPageBySlug("/about", lang)) as { tree?: unknown } | null)?.tree);
+    if (cms) return <main id="main-content" tabIndex={-1} className={wide ? "cms-page-wide w-full" : process.env.ESTABREK_HOME_MODE === "cms" ? "mx-auto max-w-6xl px-4 py-8" : undefined} data-page-wide={wide ? "" : undefined}>{cms}</main>;
   }
 
   if (process.env.ESTABREK_HOME_MODE !== "cms") return <main id="main-content" tabIndex={-1}><RoseAbout /></main>;

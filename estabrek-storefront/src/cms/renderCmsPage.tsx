@@ -25,7 +25,7 @@ import ProductCard from "@/components/ProductCard";
 import { QuickAddButton } from "@/components/QuickAddButton";
 import FallbackHome from "@/components/FallbackHome";
 import { RoseCmsHome } from "@/components/cinematic/RoseCmsHome";
-import { storeThemeOf, themeById, applyCustom, customFromParam } from "@/storeThemes";
+import { roseDesignOn, roseOwned, storeThemeOf, themeById, applyCustom, customFromParam } from "@/storeThemes";
 import { kitFromParam, kitOfHeader, withKit } from "@/storeThemes/packs";
 import { ThemedHome } from "@/storeThemes/home/ThemedHome";
 import { stageOptionsOf } from "@/storeThemes/three/kinds";
@@ -39,7 +39,7 @@ import type { StorefrontPage } from "@/lib/types";
 import type { CatalogCategory } from "@/lib/catalog";
 import { langConfigOf, type Lang } from "@/lib/i18n";
 import { localizeCategories } from "@/lib/localize";
-import { asTree, siteStylesOf, treeNeeds } from "@/pageTree/tree";
+import { WIDE_PAGE_SCRIPT, asTree, bleedTree, siteStylesOf, treeNeeds } from "@/pageTree/tree";
 import { designTokensOf, tokenFamilies, tokensCss } from "@/pageTree/designTokens";
 import { bindStore, categoryValues, productValues } from "@/pageTree/storeBind";
 import { withStoreLogo } from "@/pageTree/storeLogo";
@@ -60,7 +60,7 @@ import { TreeTriggers } from "@/pageTree/TreeTriggers";
 // Elements' own speed settings at work, a script of its own (lazyParts.tsx).
 import { TreePerf, TreePhysics } from "@/pageTree/lazyParts";
 import { treeThemeVars, liveTreeThemeVars } from "@/storeThemes/css";
-import { cinematicEnabled, independentDesign, readThemeSnapshot } from "@/storeThemes/snapshot";
+import { cinematicEnabled, independentDesign, readThemeSnapshot, siteHomeOn } from "@/storeThemes/snapshot";
 import { commerceNeeds, commercePageValid } from "@/pageTree/commerce";
 import { CommerceCartProvider } from "@/pageTree/CommerceCart";
 
@@ -124,7 +124,8 @@ export async function renderCmsPageBySlug(
   const settings = await settingsPromise;
   const earlyHeader = (settings?.site as any)?.header ?? (await bootstrapPromise).site.header;
   const cinematic = cinematicEnabled(earlyHeader, process.env.ESTABREK_HOME_MODE);
-  let roseHome = slug === "/" && cinematic;
+  // A whole site made the home (siteHomeOn) is its own page at "/", not the store's home scenes.
+  let roseHome = slug === "/" && cinematic && !siteHomeOn(earlyHeader);
   const homeDataPromise = roseHome
     ? Promise.all([listCategories(), bootstrapPromise])
         .then(async ([cats, boot]) => {
@@ -160,7 +161,7 @@ export async function renderCmsPageBySlug(
       return null;
     }
     if (allowFallback) {
-      if (slug === "/") return <FallbackHome />;
+      if (slug === "/") return <FallbackHome lang={lang} />;
       if (slug === "/shop") return <FallbackShop />;
       if (slug === "/cart") {
         const settings = await getPublicSettings().catch(() => null);
@@ -190,11 +191,13 @@ export async function renderCmsPageBySlug(
   const savedTheme = storeThemeOf(settingsHeader);
   const previewId = options?.storeTheme !== undefined ? options.storeTheme : typeof searchParams?.storeTheme === "string" ? searchParams.storeTheme : undefined;
   const ownedTheme = readThemeSnapshot(settingsHeader?.storeTheme?.snapshot);
-  const baseTheme = previewId !== undefined ? (previewId === "rose" ? null : previewId === ownedTheme?.id ? ownedTheme : themeById(previewId)) : savedTheme?.theme ?? null;
+  // A preview of the rose design is its owner's alone; an id that is no theme changes nothing.
+  const previewed = previewId === undefined ? undefined : previewId === "rose" ? (roseOwned(settingsHeader) ? null : undefined) : previewId === ownedTheme?.id ? ownedTheme : themeById(previewId) ?? undefined;
+  const baseTheme = previewed !== undefined ? previewed : savedTheme?.theme ?? null;
   const previewCustom = typeof searchParams?.themeCustom === "string" ? customFromParam(searchParams.themeCustom) : null;
   const storeTheme = baseTheme ? applyCustom(baseTheme, previewCustom) : null;
   const previewMode = searchParams?.themeMode === "light" || searchParams?.themeMode === "dark" ? searchParams.themeMode : null;
-  const storeThemeMode = options?.storeThemeMode ?? previewMode ?? (previewId === undefined ? savedTheme?.mode ?? null : null);
+  const storeThemeMode = options?.storeThemeMode ?? previewMode ?? (previewed === undefined ? savedTheme?.mode ?? null : null);
 
   // The new CMS: a page saved as a tree (format 2). Its old sections keep their place
   // through `legacy` nodes and draw exactly as before; every other page-level node
@@ -564,6 +567,13 @@ export async function renderCmsPageBySlug(
   let lookMoves = "";
   if (tree && treeCtx) {
     const needs = treeNeeds(tree);
+    // The rose design's scenes (seasons, collection worlds, the Instagram row) show on its store alone: any
+    // other store's page leaves them out (TreeNodeView draws a rose block only with its data).
+    if (!roseDesignOn(settingsHeader)) {
+      needs.seasons = false;
+      needs.stories = false;
+      needs.instagram = false;
+    }
     if (needs.categories || needs.seasons || needs.stories) {
       const fetched: CatalogCategory[] = homeData ? [] : await listCategories(lang).catch((): CatalogCategory[] => []);
       const cats: CatalogCategory[] = homeData?.categories ?? (lang ? localizeCategories(fetched, lang) : fetched);
@@ -614,6 +624,9 @@ export async function renderCmsPageBySlug(
 
   const body = (
     <>
+      {/* A page whose sections spread their ground over the whole screen (a premium theme's): the layout's box
+          drops its side margins first (the layout doesn't read the home to know it). */}
+      {tree && bleedTree(tree) ? <script dangerouslySetInnerHTML={{ __html: WIDE_PAGE_SCRIPT }} /> : null}
       <span hidden aria-hidden="true" data-cms-page-id={page.id} data-cms-publication={page.publicationRevision ?? undefined} />
       {/* Page-level head scripts are injected in head.tsx */}
       <ScriptTags scripts={(page as any).headScripts} />

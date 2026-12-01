@@ -30,6 +30,10 @@ const site = {
       audience: "women",
       legalName: "",
     },
+    // Estabrek wears its own theme, the rose design (the migration 20261124090000_rose_theme writes it):
+    // it picked it (storeTheme) and owns it (privateThemes, so only it sees it in the admin's gallery).
+    storeTheme: { id: "rose" },
+    privateThemes: ["rose"],
     cmsNav: { enabled: false },
     storefront: {
       darkModeDefault: false,
@@ -127,6 +131,8 @@ let commerceCms = false;
 let invalidCommerceCart = false;
 let legacyCommerceCart = false;
 let visualPageProps = {}, visualShopProps = {};
+/** The first product's colours as written here (see /__test/wall). */
+let wallItems = null;
 function commercePage(kind) {
   const part = type => ({ id: `fixture-${type}`, type, props: {} });
   const children = kind === "shop" ? [{ ...part("shop"), props: { columns: 3, mobileColumns: 1, showFilters: true, showSearch: true } }]
@@ -437,12 +443,33 @@ const pictureFxDemo = { id: "picture-fx", slug: "/picture-fx", name: "Picture ef
       { id: "slides", type: "slider", props: { arrows: true, dots: true, loop: false, glfx: { kind: "ripple" }, slides: [
         { src: "/templates/fixture-subject.svg", kind: "image", alt: { en: "First" }, title: { en: "Words over the picture" } },
         { src: "/editorial/scarves.webp", kind: "image", alt: { en: "Second" } },
-        { src: "/templates/fixture.mp4", kind: "video" },
+        { src: "/editorial/rose-campaign-mobile.mp4", kind: "video" },
       ] }, style: { base: { width: "400px", height: "300px" } } },
     ] },
     { id: "gap", type: "section", props: {}, style: { base: { minHeight: "1600px" } }, children: [] },
     { id: "low", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], minHeight: "500px" } }, children: [
       fxPicture("reveal", "reveal", { width: "400px", height: "300px" }),
+    ] },
+  ] },
+} };
+// Clips with a live effect (pageTree/pictureFxRun.ts takes each new frame of them), the shop's own campaign clip in
+// boxes of its own proportions (480 × 854): one pressed to play, with its buttons; one playing by itself; two "on
+// Cloudinary" (video-fx.spec.ts answers them, once saying the shop may read them and once not); one far down the
+// page that comes out of a grain as it scrolls into view and plays. The shop's own lightening is off (a clip it
+// lightened would wait to be pressed).
+const FX_CLIP = "/editorial/rose-campaign-mobile.mp4";
+const fxClip = (id, kind, props = {}) => ({ id, type: "video", props: { src: FX_CLIP, muted: true, label: { en: id }, glfx: { kind }, ...props }, style: { base: { width: "270px", height: "480px" } } });
+const videoFxDemo = { id: "video-fx", slug: "/video-fx", name: "Clip effects", status: "PUBLISHED", format: 2, sections: [], tree: {
+  version: 1, root: { id: "page", type: "page", props: { perfAuto: false }, children: [
+    { id: "top", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], gap: 20 } }, children: [
+      fxClip("pressed", "shift", { controls: true, loop: true, preload: "auto" }),
+      fxClip("playing", "ripple", { autoplay: true, loop: true }),
+      fxClip("far-yes", "liquid", { src: "https://res.cloudinary.com/estabrek-test/video/upload/yes.mp4", autoplay: true, loop: true }),
+      fxClip("far-no", "liquid", { src: "https://res.cloudinary.com/estabrek-test/video/upload/no.mp4", autoplay: true, loop: true }),
+    ] },
+    { id: "gap", type: "section", props: {}, style: { base: { minHeight: "1600px" } }, children: [] },
+    { id: "low", type: "section", props: {}, style: { base: { pad: [20, 20, 20, 20], minHeight: "600px" } }, children: [
+      fxClip("reveal", "reveal", { playOn: "view", loop: true, preload: "auto" }),
     ] },
   ] },
 } };
@@ -485,6 +512,18 @@ const stageDemo = { id: "stage-demo", slug: "/stage-demo", name: "3D stage", sta
     ] },
   ] },
 } };
+// The owner's theme library on a page (library.spec.ts): its pieces, in the owner's words and colours.
+// POST /__test/library-page {nodes} sets them; {} puts these back.
+const LIBRARY_NODES = () => [
+  { id: "lib-maison", type: "lib", props: { item: "site-maison", brand: { ar: "متجر نور", en: "Noor Store" }, words: { "Shop the collection": { ar: "تسوّقوا المجموعة", en: "Shop what's new" } }, colours: { c8a75d: "#2563eb" } } },
+  { id: "lib-pricing", type: "lib", props: { item: "pricing-three-tiers", families: { indigo: "#16a34a" } } },
+  { id: "lib-faq", type: "lib", props: { item: "faq-classic" } },
+];
+globalThis.libraryNodes = LIBRARY_NODES();
+const libraryDemo = () => ({
+  id: "library-demo", slug: "/library-demo", name: "Library demo", status: "PUBLISHED", format: 2, sections: [],
+  tree: { version: 1, root: { id: "page", type: "page", props: {}, children: globalThis.libraryNodes } },
+});
 const treeDemo = {
   id: "tree-demo", slug: "/tree-demo", name: "Tree demo", status: "PUBLISHED", format: 2,
   sections: [{ id: "demo-faq", type: "FAQ", order: 0, isVisible: true, data: { title: "أسئلة القسم القديم", items: [{ question: "سؤال قديم؟", answer: "جواب قديم." }] } }],
@@ -851,7 +890,7 @@ const home = {
     },
   ],
 };
-const customerState = { user: null, tokens: new Set(), refresh: new Set(), orders: [], wishlist: new Set(), addresses: [] };
+const customerState = { user: null, tokens: new Set(), refresh: new Set(), orders: [], wishlist: new Set(), addresses: [], states: new Set() };
 // Notifications (push.spec.ts): the shop's public key, and what phones said.
 const newPushKey = () => {
   const e = createECDH("prime256v1");
@@ -927,8 +966,32 @@ http
           if (!productPictures.has(p.id)) productPictures.set(p.id, p.primaryImageUrl);
           p.primaryImageUrl = data.ownPictures === true ? "/editorial/hijab-campaign.webp" : productPictures.get(p.id);
           // A second photo of its own for the first product: the effect has to follow the photo chosen.
-          if (data.ownPictures === true && p.id === "coat") p.images = [{ url: "/editorial/hijab-campaign.webp", isPrimary: true }, { url: "/editorial/scarves.webp" }];
+          if (data.ownPictures === true && p.id === "coat") p.images = [{ url: "/editorial/hijab-campaign.webp", isPrimary: true, ...(data.depth ? { depthUrl: data.depth } : {}) }, { url: "/editorial/scarves.webp" }];
           else delete p.images;
+        }
+        res.end("{}");
+      });
+      return;
+    }
+    // «شوفها على حيطك» (wall-view.spec.ts): the first product as a piece for a wall ({ on: true }), its sizes named by
+    // their size too ({ sized: true }: Berry in 50×70 and 70×100); {} puts it back.
+    if (pathname === "/__test/wall" && req.method === "POST") {
+      let body = "";
+      req.on("data", c => { body += c; });
+      req.on("end", () => {
+        const data = JSON.parse(body || "{}");
+        const p = products[0];
+        wallItems ??= JSON.stringify(p.items);
+        p.items = JSON.parse(wallItems);
+        // Its picture from the shop's own address, so the page may read it (the camera's file is made from it).
+        if (!productPictures.has(p.id)) productPictures.set(p.id, p.primaryImageUrl);
+        p.primaryImageUrl = data.on ? "/editorial/hijab-campaign.webp" : productPictures.get(p.id);
+        if (data.on) Object.assign(p, { wallWidthCm: 50, wallHeightCm: 70, wallFrame: data.frame ?? "wood" });
+        else { delete p.wallWidthCm; delete p.wallHeightCm; delete p.wallFrame; }
+        if (data.sized) {
+          const berry = p.items.find((it) => it.id === "berry");
+          berry.variants[0].size = { id: "m", name: "50×70" };
+          berry.variants[1].size = { id: "l", name: "70×100" };
         }
         res.end("{}");
       });
@@ -945,6 +1008,9 @@ http
         for (const p of products) {
           if (!productPictures.has(p.id)) productPictures.set(p.id, p.primaryImageUrl);
           p.primaryImageUrl = data.ownPictures === true ? "/editorial/hijab-campaign.webp" : productPictures.get(p.id);
+          // Each picture's depth picture (the 3D card), at the address given; else none.
+          if (typeof data.depth === "string") p.images = [{ url: p.primaryImageUrl, isPrimary: true, depthUrl: data.depth }];
+          else if (p.images?.some((im) => im.depthUrl)) delete p.images;
         }
         visualPageProps = data.pageProps ?? {}; visualShopProps = data.shopProps ?? {};
         legacyCommerceCart = data.legacyCart === true;
@@ -1087,6 +1153,20 @@ http
       scenesOn = new URL(req.url, "http://localhost").searchParams.get("on") === "1";
       return res.end(JSON.stringify({ ok: true, scenes: scenesOn }));
     }
+    // The booking calendar: the times taken of a product (`product` its slug), and a way to clear them.
+    if (pathname === "/v1/catalog/booking-slots") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const slug = q.get("product") || "";
+      const from = q.get("from") || "", to = q.get("to") || "";
+      const taken = [...(globalThis.bookedSlots ?? new Set())].filter((x) => x.startsWith(`${slug}|`)).map((x) => x.split("|")[1]).filter((t) => t.slice(0, 10) >= from && t.slice(0, 10) <= to).sort();
+      return res.end(JSON.stringify({ taken }));
+    }
+    if (pathname === "/__test/booked-slots" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => { const d = JSON.parse(body || "{}"); globalThis.bookedSlots = new Set(Array.isArray(d.slots) ? d.slots : []); res.end("{}"); });
+      return;
+    }
     if (pathname === "/__test/last-order") return res.end(JSON.stringify(globalThis.lastOrder ? { ...globalThis.lastOrder, signedIn: globalThis.lastOrderSignedIn ?? false } : null));
     // The shop as an app (pwa.spec.ts): POST the app's settings (header.app), {} for none (off, as a new store).
     if (pathname === "/__test/app" && req.method === "POST") {
@@ -1142,7 +1222,7 @@ http
       });
       return;
     }
-    // Store themes (store-themes.spec.ts): POST {"id":"circuit","mode":"dark"} to pick one, {} for the rose design.
+    // Store themes (store-themes.spec.ts): POST {"id":"circuit","mode":"dark"} to pick one, {} for Estabrek's own (the rose design).
     if (pathname === "/__test/store-theme" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
@@ -1151,7 +1231,7 @@ http
         // {"options": {...}} also sets the store's own models and games for that theme; {"kit": {...}} its pack (storeThemes/packs.ts).
         const { options, kit, ...choice } = data;
         if (kit) site.header.storeKit = kit; else delete site.header.storeKit;
-        if (choice.id) site.header.storeTheme = choice; else delete site.header.storeTheme;
+        site.header.storeTheme = choice.id ? choice : { id: "rose" };
         if (options && choice.id) site.header.storeThemeOptions = { [choice.id]: options }; else delete site.header.storeThemeOptions;
         res.end(JSON.stringify({ ok: true }));
       });
@@ -1362,6 +1442,16 @@ window.__msgs=[];addEventListener("message",function(e){if(e.data&&e.data.source
 window.send=function(m){document.getElementById("f").contentWindow.postMessage(Object.assign({source:"estabrek-studio"},m),"${shop}")};
 </script></body></html>`);
     }
+    if (pathname === "/__test/library-page" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const data = JSON.parse(body || "{}");
+        globalThis.libraryNodes = Array.isArray(data.nodes) ? data.nodes : LIBRARY_NODES();
+        res.end(JSON.stringify({ ok: true }));
+      });
+      return;
+    }
     if (pathname === "/__test/page-tree" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
@@ -1394,14 +1484,28 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       });
       return;
     }
-    // Another store on the platform (identity.spec.ts): POST a JSON body to set header.identity, {} for Estabrek's again.
+    // Another store on the platform (identity.spec.ts): POST a JSON body to set header.identity (that store hasn't
+    // picked a theme and doesn't own the rose design; "theme" in the body picks one), {} for Estabrek's again.
     if (pathname === "/__test/identity" && req.method === "POST") {
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", () => {
         const data = JSON.parse(body || "{}");
         globalThis.estabrekIdentity ??= site.header.identity;
-        site.header.identity = Object.keys(data).length ? data : globalThis.estabrekIdentity;
+        // cmsHome: false = the store has no home of its own published (FallbackHome draws one).
+        const { theme, cmsHome, ...identity } = data;
+        const other = Object.keys(identity).length > 0;
+        site.header.identity = other ? identity : globalThis.estabrekIdentity;
+        if (other) {
+          if (theme) site.header.storeTheme = { id: theme }; else delete site.header.storeTheme;
+          delete site.header.privateThemes;
+        } else {
+          site.header.storeTheme = { id: "rose" };
+          site.header.privateThemes = ["rose"];
+        }
+        site.header.storefront = { ...(site.header.storefront ?? {}) };
+        if (cmsHome === false) site.header.storefront.cmsOverrideHome = false;
+        else delete site.header.storefront.cmsOverrideHome;
         res.end(JSON.stringify({ ok: true }));
       });
       return;
@@ -1622,6 +1726,12 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       });
       return;
     }
+    // Admin → إدارة الدفع → شروط المتجر: "I agree to the store's terms" asked for at checkout (?on=1&url=/policies&ar=…).
+    if (pathname === "/__test/checkout-terms") {
+      const sp = new URL(req.url, "http://localhost").searchParams;
+      site.checkoutTerms = sp.get("on") === "1" ? { required: true, url: sp.get("url") || null, text: sp.get("ar") ? { ar: sp.get("ar") } : null } : { required: false, url: null, text: null };
+      return res.end(JSON.stringify({ ok: true, checkoutTerms: site.checkoutTerms }));
+    }
     if (pathname === "/__test/stock-alerts") {
       const sp = new URL(req.url, "http://localhost").searchParams;
       site.stockAlertsEnabled = sp.get("on") === "1";
@@ -1712,6 +1822,8 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
         }
         // It stops by itself, with its own words.
         if (address === "full") return send(422, { ok: false, error: "You already asked her" });
+        // It answers with a payment's link, as «اطلب دفع» does (recipe-link.spec.ts): the one the test hands it.
+        if (address === "pay-for") return send(200, { ok: true, value: { link: String(input.to ?? "") } });
         // A request sent to the shopper, accepted by its id (rows.spec.ts): only the one it points at may.
         if (address === "accept") {
           const row = listRows().find((r) => r.id === input.id);
@@ -1786,6 +1898,33 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       });
       return;
     }
+    // A chart's live line (charts.spec.ts): the backend's GET /v1/data/<table>/per/<every>, played. The "visits" table's
+    // counts are set by POST /__test/per-counts { counts: [{ ago, n }] } (ago: how many buckets back, 0 = this one);
+    // "closed-table" answers as a table not open to visitors. Each reading is remembered (GET /__test/per-counts).
+    if (/^\/v1\/data\/[^/]+\/per\/[^/]+$/.test(pathname) && req.method === "GET") {
+      const [, , , table, , every] = pathname.split("/");
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const per = (globalThis.perCounts ??= { counts: [], reads: [] });
+      per.reads.push({ table, every, last: q.get("last") });
+      if (table === "closed-table") { res.statusCode = 404; return res.end(JSON.stringify({ error: "NOT_FOUND" })); }
+      const step = { minute: 60_000, hour: 3_600_000, day: 86_400_000 }[every];
+      if (!step) { res.statusCode = 400; return res.end(JSON.stringify({ error: "BAD_QUERY" })); }
+      const end = Math.floor(Date.now() / step) * step;
+      const counts = per.counts.map((c) => ({ at: new Date(end - c.ago * step).toISOString(), n: c.n }));
+      return res.end(JSON.stringify({ every, last: Number(q.get("last") || 24), since: new Date(end - 23 * step).toISOString(), counts, total: counts.reduce((t, c) => t + c.n, 0) }));
+    }
+    if (pathname === "/__test/per-counts") {
+      const per = (globalThis.perCounts ??= { counts: [], reads: [] });
+      if (req.method === "GET") return res.end(JSON.stringify(per));
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+        globalThis.perCounts = { counts: Array.isArray(body.counts) ? body.counts : [], reads: body.keepReads ? per.reads : [] };
+        res.end(JSON.stringify({ ok: true }));
+      });
+      return;
+    }
     // The "live-board" table: its rows (newest first) and one row by its id, as a page shows them.
     if (/^\/v1\/data\/live-board(\/[^/]+)?$/.test(pathname) && req.method === "GET") {
       (globalThis.listReads ??= []).push({ table: "live-board", query: Object.fromEntries(new URL(req.url, "http://localhost").searchParams), shopper: null });
@@ -1842,6 +1981,21 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
           { id: "rn2", slug: "rn-2", status: "PUBLISHED", values: {}, shown: { title: "Odd", body: "<b>not bold</b> <script>window.__hit=1</script> [x](javascript:window.__hit=2)" }, links: {}, rich: ["body"] },
           { id: "rn3", slug: "rn-3", status: "PUBLISHED", values: {}, shown: { title: "Plain", body: "**stays as written**" }, links: {} },
         ]);
+      }
+      // A Roblox game's codes (game-community.spec.ts): the working ones or the expired ones, by their state; one has no last day.
+      if (table === "codes") {
+        const state = q.get("status[is]");
+        const all = [
+          { id: "c1", code: "FLOOR100", reward: "1,000 clouds for reaching floor 100", until: "31 December 2026", status: "active" },
+          { id: "c2", code: "GOLDWINGS", reward: "Golden wings that shine behind you", until: null, status: "active" },
+          { id: "c3", code: "SUMMER26", reward: "500 clouds", until: "1 September 2026", status: "expired" },
+        ];
+        return answer(all.filter((c) => !state || c.status === state).map((c) => ({
+          id: c.id, slug: c.code.toLowerCase(), status: "PUBLISHED",
+          values: { code: { en: c.code }, reward: { en: c.reward }, status: c.status, ...(c.until ? { until: "2026-12-31" } : {}) },
+          shown: { code: c.code, reward: c.reward, status: c.status === "active" ? "Working" : "Expired", ...(c.until ? { until: c.until } : {}) },
+          links: {},
+        })));
       }
       if (table === "nothing") return answer([]);
       if (table === "broken") return send(400, { error: "BAD_QUERY", message: "No column \"gone\" in this table" });
@@ -1930,6 +2084,9 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
           customerState.refresh.add(refresh);
           return { accessToken: access, refreshToken: refresh, refreshExpiresInDays: 60 };
         };
+        // A live store with no email set up, or one its email provider refuses (store-bar.spec.ts, /__test/customer-email).
+        if (pathname === "/v1/customer/auth/start" && globalThis.customerEmail === "missing") return send(503, { error: "EMAIL_NOT_READY", message: "This store can't send emails yet" });
+        if (pathname === "/v1/customer/auth/start" && globalThis.customerEmail === "failed") return send(502, { error: "EMAIL_FAILED", message: "The code's email couldn't be sent" });
         if (pathname === "/v1/customer/auth/start") return send(200, { ok: true, minutes: 5, devCode: "123456" });
         // Google's token, played: "fixture-google-ok" is a good one; anything else isn't Google's.
         if (pathname === "/v1/customer/auth/google") {
@@ -1952,10 +2109,63 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
           return send(200, { ...tokens(), user: customerState.user });
         }
         if (pathname === "/v1/customer/auth/logout") { customerState.refresh.delete(data.refreshToken); return send(200, { ok: true }); }
+        // Discord and Steam (social-sign-in.spec.ts), played: the states are the stand-in's own, each used once.
+        const stateFor = (k, r, b, u) => {
+          const body = Buffer.from(JSON.stringify({ k, r, b: /^\/(?!\/)/.test(b || "") ? b : "/", u, n: `n${Math.random().toString(36).slice(2, 14)}`, e: Date.now() + 600000 })).toString("base64url");
+          customerState.states.add(body);
+          return `${body}.${"s".repeat(43)}`;
+        };
+        const stateOf = (raw) => {
+          const body = String(raw || "").split(".")[0];
+          if (!customerState.states.has(body)) return null;
+          customerState.states.delete(body);
+          return JSON.parse(Buffer.from(body, "base64url").toString());
+        };
+        if (pathname === "/v1/customer/auth/discord/start") {
+          const d = site.header.signIn?.discord;
+          if (d?.enabled !== true) return send(404, { error: "DISCORD_OFF" });
+          if (!/\/api\/account\/discord\/callback$/.test(data.redirectUri || "")) return send(400, { error: "SOCIAL_RETURN" });
+          globalThis.discordStarts = [...(globalThis.discordStarts ?? []), data];
+          const q = new URLSearchParams({ client_id: d.clientId, response_type: "code", scope: "identify email", redirect_uri: data.redirectUri, state: stateFor("discord", data.redirectUri, data.back) });
+          return send(200, { url: `https://discord.com/oauth2/authorize?${q}` });
+        }
+        if (pathname === "/v1/customer/auth/discord") {
+          const s = stateOf(data.state);
+          if (!s || s.k !== "discord") return send(400, { error: "SOCIAL_STATE" });
+          if (data.code !== "fixture-discord-ok-code") return send(401, { error: "DISCORD_REFUSED" });
+          const isNew = !customerState.user;
+          customerState.user ??= { id: "cust1", email: "discord.player@example.com", name: "Noor", phone: null, preferredSize: null, favoriteColor: null, marketingOptIn: false, steamId: null };
+          customerState.user.discordId = "80351110224678912";
+          return send(200, { ...tokens(), user: customerState.user, isNew, back: s.b });
+        }
+        if (pathname === "/v1/customer/auth/steam") {
+          const s = stateOf(data.state);
+          if (!s || s.k !== "steam") return send(400, { error: "SOCIAL_STATE" });
+          const id = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/.exec(data.params?.["openid.claimed_id"] || "");
+          if (!id || data.params["openid.mode"] !== "id_res") return send(401, { error: "STEAM_REFUSED" });
+          customerState.user.steamId = id[1];
+          return send(200, { user: customerState.user, back: s.b });
+        }
         if (!signedIn) return send(401, { error: "INVALID_TOKEN" });
+        if (pathname === "/v1/customer/me/steam/start") {
+          if (site.header.signIn?.steam?.enabled !== true) return send(404, { error: "STEAM_OFF" });
+          const ret = `${data.returnTo}?state=${encodeURIComponent(stateFor("steam", data.returnTo, data.back, customerState.user.id))}`;
+          return send(200, { url: `https://steamcommunity.com/openid/login?${new URLSearchParams({ "openid.mode": "checkid_setup", "openid.return_to": ret })}` });
+        }
+        if (pathname === "/v1/customer/me/steam" && req.method === "DELETE") { customerState.user.steamId = null; return send(200, customerState.user); }
+        // A game server's link (social-sign-in.spec.ts): the store's state is set by /__test/game-link.
+        if (pathname === "/v1/customer/me/game-link" && req.method === "GET") return send(200, (globalThis.gameLink ??= { available: false, fivem: null, minecraft: null }));
+        if (pathname === "/v1/customer/me/game-link" && req.method === "POST") return send(200, { code: "482913", expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+        if (pathname.startsWith("/v1/customer/me/game-link/") && req.method === "DELETE") { const game = pathname.split("/").pop(); globalThis.gameLink = { ...(globalThis.gameLink ?? {}), [game]: null }; return send(200, globalThis.gameLink); }
         if (pathname === "/v1/customer/me" && req.method === "GET") return send(200, customerState.user);
         if (pathname === "/v1/customer/me" && req.method === "PATCH") { Object.assign(customerState.user, data); return send(200, customerState.user); }
         if (pathname === "/v1/customer/me/orders") return send(200, { orders: customerState.orders });
+        // Her own order's invoice page (the API's lib/invoice.ts), as { html }.
+        const invoiceOf = /^\/v1\/customer\/me\/orders\/([\w-]+)\/invoice$/.exec(pathname);
+        if (invoiceOf) {
+          const mine = customerState.orders.find((o) => o.id === invoiceOf[1]);
+          return mine ? send(200, { html: `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>فاتورة</title></head><body><h1>فاتورة ${mine.id}</h1></body></html>` }) : send(404, { error: "NOT_FOUND" });
+        }
         if (pathname === "/v1/customer/me/wishlist/merge") {
           for (const id of data.productIds || []) customerState.wishlist.add(id);
           return send(200, { items: wishlistItems() });
@@ -1979,8 +2189,20 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       return;
     }
     if (pathname === "/__test/customer-state") return res.end(JSON.stringify({ wishlist: [...customerState.wishlist], orders: customerState.orders.length, user: customerState.user }));
+    if (pathname === "/__test/game-link" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => { globalThis.gameLink = JSON.parse(body || "{}"); res.end(JSON.stringify({ ok: true })); });
+      return;
+    }
+    // The email the sign-in code goes out by: "missing" (none set up), "failed" (refused), else it goes.
+    if (pathname === "/__test/customer-email") {
+      globalThis.customerEmail = new URL(req.url, "http://localhost").searchParams.get("state") || null;
+      return res.end(JSON.stringify({ ok: true, state: globalThis.customerEmail }));
+    }
     if (pathname === "/__test/customer-reset") {
-      customerState.user = null; customerState.tokens.clear(); customerState.refresh.clear(); customerState.orders = []; customerState.wishlist.clear(); customerState.addresses = [];
+      globalThis.gameLink = { available: false, fivem: null, minecraft: null };
+      customerState.user = null; customerState.tokens.clear(); customerState.refresh.clear(); customerState.orders = []; customerState.wishlist.clear(); customerState.addresses = []; customerState.states.clear();
       return res.end(JSON.stringify({ ok: true }));
     }
     // The private order page (fulfillment.spec.ts).
@@ -2048,7 +2270,7 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
           for (const p of all) for (const item of p.items || []) for (const v of item.variants || []) {
             if (v.id === it.variantId) {
               const img = item.images?.[0]?.url || p.images?.[0]?.url || p.primaryImageUrl;
-              return { variantId: v.id, quantity: it.quantity, productTitle: p.title, productTranslations: p.translations ?? {}, productSlug: p.slug, colorName: item.colorName, colorHex: item.colorHex ?? null, sizeName: v.size?.name, imageUrl: img, unitPrice: v.price, lineSubtotal: v.price * it.quantity, lineTotal: v.price * it.quantity, available: v.stock ?? 99, fulfillment: p.type?.fulfillment ?? "SHIPPING", eventStartsAt: p.eventStartsAt ?? null };
+              return { variantId: v.id, quantity: it.quantity, ...(Array.isArray(it.details) && it.details.length ? { details: it.details } : {}), productTitle: p.title, productTranslations: p.translations ?? {}, productSlug: p.slug, colorName: item.colorName, colorHex: item.colorHex ?? null, sizeName: v.size?.name, imageUrl: img, unitPrice: v.price, lineSubtotal: v.price * it.quantity, lineTotal: v.price * it.quantity, available: v.stock ?? 99, fulfillment: p.type?.fulfillment ?? "SHIPPING", eventStartsAt: p.eventStartsAt ?? null };
             }
           }
           return null;
@@ -2058,6 +2280,12 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
         const short = lines.filter((l) => l.quantity > l.available);
         if (pathname.endsWith("/order-requests") && short.length) { res.statusCode = 409; return res.end(JSON.stringify({ error: "OUT_OF_STOCK", details: { lines: short.map((l) => ({ variantId: l.variantId, productTitle: l.productTitle, colorName: l.colorName, sizeName: l.sizeName, requested: l.quantity, available: l.available })) } })); }
         if (pathname.endsWith("/order-requests")) {
+          // Booked times (the booking calendar): one order each, as the real server keeps them.
+          const booked = (globalThis.bookedSlots ??= new Set());
+          const slots = (data.items || []).flatMap((it) => (Array.isArray(it.details) ? it.details : []).filter((d) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d?.value ?? "")).map((d) => `${lines.find((l) => l.variantId === it.variantId)?.productSlug}|${d.value}`));
+          const taken = slots.find((x) => booked.has(x));
+          if (taken) { res.statusCode = 409; return res.end(JSON.stringify({ error: "SLOT_TAKEN", details: { slot: taken.split("|")[1] } })); }
+          for (const x of slots) booked.add(x);
           globalThis.lastOrder = data;
           const placed = { id: "ORD-1042", phone: data.phone, city: data.city ?? null, status: "NEW", steps: [{ status: "NEW", at: new Date().toISOString() }], total: subtotal - off, items: lines.map((l) => ({ productTitle: l.productTitle, productSlug: l.productSlug, colorName: l.colorName, sizeName: l.sizeName, quantity: l.quantity, imageUrl: l.imageUrl })) };
           globalThis.placedOrders = [placed];
@@ -2101,6 +2329,22 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
         { key: "fabric", label: "القماش", kind: "select", options: count("fabric", ["كريب", "شيفون"]), ...(contentTranslations ? { translations: { he: CONTENT_TR.type.he.fields.fabric } } : {}) },
         { key: "occasion", label: "المناسبة", kind: "multiselect", options: count("occasion", ["يومي", "سهرة", "عرس"]), ...(contentTranslations ? { translations: { he: CONTENT_TR.type.he.fields.occasion } } : {}) },
       ] }));
+    }
+    // «تسوّق باللون» (colour-shop.spec.ts): the products whose colours are near the one asked for, the nearest first
+    // (as the server does: OKLab, the hue counting twice; its colours' swatches here).
+    if (pathname.endsWith("/catalog/products/by-colour")) {
+      const sp = new URL(req.url, "http://localhost").searchParams;
+      const lab = (hex) => {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? ""));
+        if (!m) return null;
+        const n = parseInt(m[1], 16), lin = (c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+        const [R, G, B] = [lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255)];
+        const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B), mm = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B), s2 = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+        return [0.2104542553 * l + 0.793617785 * mm - 0.0040720468 * s2, 1.9779984951 * l - 2.428592205 * mm + 0.4505937099 * s2, 0.0259040371 * l + 0.7827717662 * mm - 0.808675766 * s2];
+      };
+      const target = lab(sp.get("hex"));
+      const near = target ? [...products, extra].map((p) => ({ p, d: Math.min(...p.items.map((i) => lab(i.colorHex)).filter(Boolean).map((c) => { const dC = Math.hypot(c[1], c[2]) - Math.hypot(target[1], target[2]), da = c[1] - target[1], db = c[2] - target[2]; return Math.sqrt((c[0] - target[0]) ** 2 + dC * dC + 4 * Math.max(0, da * da + db * db - dC * dC)) * 100; })) })).filter((m) => m.d <= 20).sort((a, b) => a.d - b.d) : [];
+      return res.end(JSON.stringify({ hex: `#${String(sp.get("hex") ?? "").replace(/^#/, "").toLowerCase()}`, products: near.map((m) => m.p), matches: near.map((m) => ({ productId: m.p.id, distance: Math.round(m.d * 10) / 10 })) }));
     }
     if (pathname.includes("/catalog/products/slug/")) {
       const slug = decodeURIComponent(pathname.split("/").at(-1));
@@ -2182,6 +2426,7 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       if (slug === "/") return res.end(JSON.stringify(globalThis.ownedDesign?.page ?? asTreePage(home)));
       if (slug === "/contact") return res.end(JSON.stringify(asTreePage(contact)));
       if (slug === "/tree-demo") return res.end(JSON.stringify(treeDemo));
+      if (slug === "/library-demo") return res.end(JSON.stringify(libraryDemo()));
       if (slug === "/expanded-demo") return res.end(JSON.stringify(expandedDemo));
       if (slug === "/scene-demo") return res.end(JSON.stringify(sectionSceneDemo));
       if (slug === "/slider-effects-demo") return res.end(JSON.stringify(sliderEffectsDemo));
@@ -2197,6 +2442,7 @@ window.send=function(m){document.getElementById("f").contentWindow.postMessage(O
       if (slug === "/physics-shapes") return res.end(JSON.stringify(physicsShapesDemo));
       if (slug === "/physics-hits") return res.end(JSON.stringify(physicsHitsDemo));
       if (slug === "/picture-fx") return res.end(JSON.stringify(pictureFxDemo));
+      if (slug === "/video-fx") return res.end(JSON.stringify(videoFxDemo));
       if (slug === "/stage-demo") return res.end(JSON.stringify(stageDemo));
       if (slug === "/speed-demo" || slug === "/speed-off") return res.end(JSON.stringify(speedDemo(slug === "/speed-off")));
       if (slug === "/media-demo") return res.end(JSON.stringify(mediaDemo));

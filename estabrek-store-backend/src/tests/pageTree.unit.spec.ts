@@ -445,10 +445,18 @@ describe("checking a page tree", () => {
     const slider = (glfx: unknown) => page([section("s", [{ id: "sl", type: "slider", props: { slides: [{ src: "/a.webp" }], glfx } }])]);
     expect(checkTree(slider({ kind: "liquid", strength: 0.8 })).ok).toBe(true);
     expect(issuesOf(slider({ kind: "reveal" })).length).toBeGreaterThan(0);
-    // Only a picture has one: on a clip it is left out, as any setting a kind doesn't have.
-    const clip = checkTree(page([section("s", [{ id: "v", type: "video", props: { src: "/a.mp4", glfx: { kind: "ripple" } } }])]));
-    expect(clip.ok).toBe(true);
-    if (clip.ok) expect(clip.tree.root.children![0].children![0].props.glfx).toBeUndefined();
+    // A clip has the same ones (drawn on its frames as it plays), checked the same way.
+    const clip = (glfx: unknown) => page([section("s", [{ id: "v", type: "video", props: { src: "/a.mp4", glfx } }])]);
+    for (const kind of ["ripple", "liquid", "shift", "reveal"]) {
+      const r = checkTree(clip({ kind, strength: 0.4 }));
+      expect(r.ok, kind).toBe(true);
+      if (r.ok) expect(r.tree.root.children![0].children![0].props.glfx).toEqual({ kind, strength: 0.4 });
+    }
+    for (const wrong of [{ kind: "melt" }, { kind: "ripple", strength: 2 }, "liquid"]) expect(issuesOf(clip(wrong)).length, JSON.stringify(wrong)).toBeGreaterThan(0);
+    // On a kind that has none (a heading) it is left out, as any setting a kind doesn't have.
+    const words = checkTree(page([section("s", [{ id: "h", type: "heading", props: { text: { en: "Hi" }, glfx: { kind: "ripple" } } }])]));
+    expect(words.ok).toBe(true);
+    if (words.ok) expect(words.tree.root.children![0].children![0].props.glfx).toBeUndefined();
   });
 
   test("a picture's sparkling stars: where, their drawing, colour, size, speed and when", () => {
@@ -493,6 +501,76 @@ describe("checking a page tree", () => {
     expect(issuesOf(tree({ edges: { top: { art: wave, height: 900, color: "bg" } } })).length).toBeGreaterThan(0);
     expect(issuesOf(tree({}, { base: { pattern: { kind: "plaid", color: "accent", size: 24 } } })).length).toBeGreaterThan(0);
     expect(issuesOf(tree({}, { base: { shape: "octopus" } })).length).toBeGreaterThan(0);
+  });
+
+  test("a piece of the theme library, in the owner's words and colours", () => {
+    const one = (props: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props }] } });
+    const ok = (props: unknown) => checkTree(one(props)).ok;
+    expect(ok({ item: "site-maison" })).toBe(true);
+    expect(ok({ item: "site-maison", brand: { ar: "متجر نور", en: "Noor Store" }, words: { "Shop the collection": { ar: "تسوّقوا المجموعة" } }, colours: { c8a75d: "#2563eb" }, families: { stone: "#1e293b", indigo: "theme" } })).toBe(true);
+    // An item is a plain name; colours are 6-digit ones; a family is one of Tailwind's.
+    expect(issuesOf(one({ item: "../x" })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "site-maison", colours: { c8a75d: "red" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "site-maison", colours: { "url(x)": "#000000" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "site-maison", families: { brand: "#000000" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "site-maison", words: { "Hi": { ar: "x".repeat(601) } } })).length).toBeGreaterThan(0);
+    // Right to left, or as made.
+    expect(ok({ item: "site-maison", dir: "rtl" })).toBe(true);
+    expect(issuesOf(one({ item: "site-maison", dir: "up" })).length).toBeGreaterThan(0);
+    // Its words' size and its drawn words' size: kept (not dropped on the way), from half to twice as made.
+    const sized = checkTree(one({ item: "premium-particle-text", textSize: 0.8, drawnSize: 1.4 }));
+    expect(sized.ok && sized.tree.root.children![0].props).toMatchObject({ textSize: 0.8, drawnSize: 1.4 });
+    expect(issuesOf(one({ item: "premium-particle-text", textSize: 3 })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "premium-particle-text", drawnSize: 0.1 })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ item: "premium-particle-text", drawnSize: "big" })).length).toBeGreaterThan(0);
+  });
+
+  test("a section's WebGL background from the theme library, in the owner's colours", () => {
+    const one = (shader: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "s", type: "section", props: { shader }, children: [] }] } });
+    const ok = (shader: unknown) => checkTree(one(shader)).ok;
+    expect(ok({ kind: "aurora" })).toBe(true);
+    expect(ok({ kind: "tunnel", bg: "#000000", c1: "accent", c2: "#1ad9ff", c3: "text", rainbow: false, speed: 1.5, mouse: false, grain: 0.12, veil: 0.4 })).toBe(true);
+    // A shader the library doesn't have; a colour that isn't one; numbers out of their range.
+    expect(issuesOf(one({ kind: "lava-lamp" })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ kind: "aurora", c1: "url(x)" })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ kind: "aurora", speed: 9 })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ kind: "aurora", veil: 1 })).length).toBeGreaterThan(0);
+  });
+
+  test("the theme library's text and pointer tricks: flap, proximity, particles, flashlight, trail, scroll-speed marquee", () => {
+    const page = (children: unknown[]) => ({ version: 1, root: { id: "page", type: "page", props: {}, children } });
+    const sec = (props: Record<string, unknown>, kids: unknown[] = []) => page([{ id: "s", type: "section", props, children: kids }]);
+    const heading = (motion: unknown) => sec({}, [{ id: "h", type: "heading", props: { text: { ar: "أهلاً" } }, motion }]);
+    expect(checkTree(heading({ enter: { kind: "flap", duration: 1 } })).ok).toBe(true);
+    expect(checkTree(heading({ fx: { kind: "proximity", color: "accent" } })).ok).toBe(true);
+    expect(checkTree(heading({ fx: { kind: "particles", color: "#16a34a", to: "accent" } })).ok).toBe(true);
+    expect(checkTree(sec({}, [{ id: "i", type: "image", props: { src: "/a.jpg", flash: { src: "/b.jpg", radius: 220 } } }])).ok).toBe(true);
+    expect(issuesOf(sec({}, [{ id: "i", type: "image", props: { src: "/a.jpg", flash: { src: "javascript:x" } } }])).length).toBeGreaterThan(0);
+    expect(checkTree(sec({ trail: { images: ["/a.jpg", "/b.jpg"], size: 160 } })).ok).toBe(true);
+    expect(issuesOf(sec({ trail: { images: [] } })).length).toBeGreaterThan(0);
+    expect(issuesOf(sec({ trail: { images: Array.from({ length: 9 }, (_, i) => `/${i}.jpg`) } })).length).toBeGreaterThan(0);
+    expect(checkTree(sec({}, [{ id: "m", type: "marquee", props: { items: [{ ar: "عرض" }], velocity: true } }])).ok).toBe(true);
+    expect(checkTree(sec({ shader: { kind: "goo" } })).ok).toBe(true);
+    expect(checkTree(sec({ shader: { kind: "field" } })).ok).toBe(true);
+  });
+
+  test("the theme library's 3D: a box's things on a ring, a helix, a cube, in a book or a phone; a diamond, a world, a solar system", () => {
+    const page = (children: unknown[]) => ({ version: 1, root: { id: "page", type: "page", props: {}, children } });
+    const sec = (props: Record<string, unknown>, kids: unknown[] = []) => page([{ id: "s", type: "section", props, children: kids }]);
+    const box = (space: unknown, type = "stack") => sec({}, [{ id: "k", type, props: { space }, children: [{ id: "a", type: "text", props: { text: { ar: "أ" } } }] }]);
+    for (const kind of ["ring", "helix", "cube", "book", "phone"]) {
+      const r = checkTree(box({ kind }));
+      expect(r.ok).toBe(true);
+      if (r.ok) expect((r.tree as any).root.children[0].children[0].props.space).toEqual({ kind });
+    }
+    expect(checkTree(box({ kind: "ring", speed: -1.5, drag: false, tilt: -12 }, "grid")).ok).toBe(true);
+    const cell = { id: "c", type: "cell", props: { space: { kind: "book", speed: 0 } }, children: [{ id: "p1", type: "text", props: { text: { ar: "ص" } } }] };
+    expect(checkTree(sec({}, [{ id: "cols", type: "columns", props: {}, children: [cell] }])).ok).toBe(true);
+    expect(issuesOf(box({ kind: "warp" })).length).toBeGreaterThan(0);
+    expect(issuesOf(box({ kind: "ring", tilt: 90 })).length).toBeGreaterThan(0);
+    expect(issuesOf(box({ kind: "cube", speed: 9 })).length).toBeGreaterThan(0);
+    expect(issuesOf(box({ kind: "ring", spin: true })).length).toBeGreaterThan(0);
+    for (const kind of ["gem", "earth", "solar"]) expect(checkTree(sec({ shader: { kind } })).ok).toBe(true);
   });
 
   test("Lottie and Rive animations, particles behind a section, a smoothly scrolling page", () => {

@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { activeCustomerId } from "../customer/customer.service.js";
 import { prisma } from "../../lib/prisma.js";
 import { SITE_ROW_ORDER, getOrCreateSiteRow } from "../../lib/siteRow.js";
-import { quoteCart, submitOrderRequest } from "../catalog/catalog.service.js";
+import { assertSlotsFree, quoteCart, submitOrderRequest } from "../catalog/catalog.service.js";
 import { releaseOrder, sendDeliveryEmail } from "../fulfillment/fulfillment.service.js";
 
 type CheckoutProvider = "stripe" | "paypal";
@@ -11,7 +11,7 @@ type CheckoutCreateInput = {
   provider: CheckoutProvider;
   /** Signed-in shopper (from her token, never from the request body). */
   userId?: string | null;
-  items: Array<{ variantId: string; quantity: number }>;
+  items: Array<{ variantId: string; quantity: number; details?: Array<{ label: string; value: string }> }>;
   customerName: string;
   phone: string;
   email?: string | null;
@@ -20,6 +20,8 @@ type CheckoutCreateInput = {
   couponCode?: string | null;
   country?: string | null;
   city?: string | null;
+  /** She ticked "I agree to the store's terms". */
+  termsAccepted?: boolean;
   baseUrl: string;
 };
 
@@ -220,6 +222,7 @@ async function finalizeCheckoutSession(args: {
     note: payload.note ?? undefined,
     couponCode: payload.couponCode ?? undefined,
     lang: payload.lang ?? undefined,
+    termsAccepted: payload.termsAccepted === true,
     source: `${args.provider.toUpperCase()}_CHECKOUT`,
     paymentProvider: args.provider.toUpperCase(),
     paymentStatus: "PAID",
@@ -263,12 +266,18 @@ export async function createCheckoutSession(input: CheckoutCreateInput) {
     throw httpError("PAYPAL_DISABLED", "PayPal غير مفعل حالياً.", 400);
   }
 
+  // The store's terms agreed to, before the money is taken (the paid order is never refused for it after).
+  const terms = await prisma.siteSettings.findFirst({ orderBy: SITE_ROW_ORDER, select: { checkoutTermsRequired: true } });
+  if (terms?.checkoutTermsRequired && input.termsAccepted !== true) throw httpError("TERMS_REQUIRED", "Agree to the store's terms first", 400);
+
   // Check the pieces are still there before taking the money.
   // The phone is checked here, before paying (a coupon can belong to one phone).
   const quote = await quoteCart({ items: input.items, couponCode: input.couponCode ?? undefined, phone: input.phone }, { requireStock: true });
   if (!quote?.lines?.length) {
     throw httpError("EMPTY_CART", "السلة فارغة.", 400);
   }
+  // A booked time another order holds: refused before the money is taken (the order itself never refuses after it).
+  await assertSlotsFree(prisma, quote.lines as Array<{ productId: string; productTitle: string; details?: Array<{ label: string; value: string }> | null }>);
 
   const payload = {
     items: input.items,
@@ -283,6 +292,7 @@ export async function createCheckoutSession(input: CheckoutCreateInput) {
     country: input.country ?? settings.storeCountryCode ?? null,
     city: input.city ?? null,
     lang: (input as { lang?: string }).lang ?? null,
+    termsAccepted: input.termsAccepted === true,
     currencyCode: quote.currencyCode,
     total: quote.total,
     createdAt: new Date().toISOString(),

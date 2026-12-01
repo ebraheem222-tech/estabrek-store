@@ -24,6 +24,7 @@ import { RoseBadge } from "./cinematic/RoseBadge";
 import { StoreMark } from "@/store/storeIdentity";
 import { useOptionalWishlist } from "@/store/wishlist";
 import { tr } from "@/lib/words";
+import { useStoreLook } from "@/store/storeLook";
 
 function normalizeHex(v?: string | null): string | null {
   if (!v) return null;
@@ -152,6 +153,10 @@ const ARCH = "M6 113V50A44 44 0 0 1 94 50V113Q94 119 88 119H12Q6 119 6 113Z";
 
 function DefaultProductTile({ product, appearance = "default" }: { product: CatalogProduct; appearance?: "rose" | "default" }) {
   const { language: lang } = useLanguage();
+  // The line drawn in the arch and the star by the kind are the rose design's; a store on a theme shows neither,
+  // and its shop pages draw their cards as its theme does (the theme's card, below).
+  const look = useStoreLook();
+  const roseLook = look.rose;
   const ar = lang === "ar";
   const settings = useStorefrontSettings();
   const { openQuickView } = useQuickView();
@@ -310,13 +315,40 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
   }, [appearance]);
 
   // The colour picked on this card tints the card itself, as soft blurred light (rose-showcase.css).
+  const price = product.minPrice != null ? formatMoney(product.minPrice, (product as any).currencyCode ?? null) : "—";
+  // A store on a theme: its shop, category, search and "you may also like" cards are its theme's card (the same
+  // shape as on its home, store-themes.css [data-th-card]), with the shop's own heart, colours, add and preview.
+  if (appearance === "rose" && look.theme && !roseLook) return <div className="th-card-host" data-th-card={look.theme.card}>
+    <article data-cms-part="card" className="th-card th-shop-card" onMouseEnter={() => setIsHovered(true)} onMouseLeave={handleMouseLeave}>
+      <Link data-cms-part="card-image" className="th-card-link" href={`/p/${product.slug}`} prefetch={prefetchEnabled}>
+        <div className={`th-card-media${secondary && shownImg === primary ? " has-alt" : ""}`}>
+          {shownImg ? <LqipImage src={cldUrl(shownImg, { w: 640, h: 800, c: "fill", g: "auto" })} alt={product.title} fill loading="lazy" blurDataUrl={shownBlur ?? undefined} sizes="(max-width:760px) 50vw, 25vw" className="th-cover th-card-main" /> : <span className="th-card-empty"><StoreMark /></span>}
+          {secondary && shownImg === primary ? <LqipImage src={cldUrl(secondary, { w: 640, h: 800, c: "fill", g: "auto" })} alt="" fill loading="lazy" showSkeleton={false} sizes="(max-width:760px) 50vw, 25vw" className="th-cover th-card-alt" /> : null}
+          {discountPercent ? <span className="th-card-discount">−{discountPercent}%</span> : <RoseBadge badge={badge} ar={ar} />}
+        </div>
+        <div data-cms-part="card-body" className="th-card-info">
+          {product.category?.name ? <span data-cms-part="card-category" className="th-card-cat">{product.category.name}</span> : null}
+          <h3 data-cms-part="card-name" className="th-card-title">{product.title}</h3>
+          <span data-cms-part="card-price" className="th-card-price">{price}</span>
+        </div>
+      </Link>
+      {wishlist ? <button type="button" className="th-card-heart" aria-pressed={saved} aria-label={`${saved ? tr(lang, "شيليها من المفضلة", "Remove from wishlist") : tr(lang, "احفظيها بالمفضلة", "Save to wishlist")}: ${product.title}`} onClick={() => wishlist.toggleWishlist({ id: product.id, title: product.title, slug: product.slug, image: primary ?? undefined, price: product.minPrice ?? undefined })}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z" /></svg>
+      </button> : null}
+      {!!swatches.length && <div data-cms-part="card-swatches" className="th-card-colours th-card-swatches">{swatches.map((s) => <button type="button" data-cms-part="card-swatch" key={s.key} aria-label={s.name} title={s.name} aria-pressed={selectedSwatch === s.key} style={{ backgroundColor: s.hex }} onClick={() => setSelectedSwatch(s.key)} />)}</div>}
+      <div data-cms-part="card-actions" className="th-card-add th-card-actions">
+        <QuickAddButton product={product} selectedColorKey={selectedSwatch ?? undefined} buttonLabel={tr(lang, "إضافة للسلة", "Add to cart")} />
+        {quickViewEnabled ? <button type="button" className="th-card-peek" onClick={(event) => openQuickView(product, event.currentTarget)} aria-label={`${tr(lang, "معاينة", "Preview")} ${product.title}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg></button> : null}
+      </div>
+    </article>
+  </div>;
   const tint = appearance === "rose" ? swatches.find((s) => s.key === selectedSwatch)?.hex : undefined;
   if (appearance === "rose") return <article data-cms-part="card" ref={cardRef} className="rose-product-tile" data-tinted={tint ? "true" : undefined} style={tint ? ({ "--card-tint": tint } as React.CSSProperties) : undefined} onMouseEnter={() => setIsHovered(true)} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave}>
     <Link data-cms-part="card-image" className={`rose-product-image${secondary && shownImg === primary ? " has-alt" : ""}`} href={`/p/${product.slug}`} prefetch={prefetchEnabled}>
       {shownImg ? <LqipImage src={cldUrl(shownImg, { w: 640, h: 800, c: "fill", g: "auto" })} alt={product.title} fill loading="lazy" blurDataUrl={shownBlur ?? undefined} sizes="(max-width:760px) 50vw, 25vw" className="object-cover product-image-main" /> : <span className="rose-image-placeholder"><StoreMark /></span>}
       {secondary && shownImg === primary ? <LqipImage src={cldUrl(secondary, { w: 640, h: 800, c: "fill", g: "auto" })} alt="" fill loading="lazy" showSkeleton={false} sizes="(max-width:760px) 50vw, 25vw" className="object-cover product-image-alt" /> : null}
       <span className="rose-card-sheen" aria-hidden="true" />
-      <svg className="rose-card-arch" viewBox="0 0 100 125" preserveAspectRatio="none" aria-hidden="true"><path pathLength={1} d={ARCH} /></svg>
+      {roseLook ? <svg className="rose-card-arch" viewBox="0 0 100 125" preserveAspectRatio="none" aria-hidden="true"><path pathLength={1} d={ARCH} /></svg> : null}
     </Link>
     {/* After the photo, not inside it: on the inner pages the photo is an arch and would cut a corner badge. */}
     {discountPercent ? <span className="rose-product-discount"><svg className="rose-seal" viewBox="-2 -2 68 68" aria-hidden="true"><path d={SEAL} /></svg><span>−{discountPercent}%</span></span> : <RoseBadge badge={badge} ar={ar} />}
@@ -324,7 +356,7 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.1A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 7.5 2.8c0 5.5-7.5 10.1-7.5 10.1Z" /></svg>
     </button> : null}
     <div data-cms-part="card-body" className="rose-product-meta">
-      <span data-cms-part="card-category" className="rose-product-category">{product.category?.name ? <svg className="rose-card-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" /></svg> : null}{product.category?.name}</span>
+      <span data-cms-part="card-category" className="rose-product-category">{product.category?.name && roseLook ? <svg className="rose-card-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" /></svg> : null}{product.category?.name}</span>
       <Link href={`/p/${product.slug}`}><h3 data-cms-part="card-name">{product.title}</h3></Link>
       <span data-cms-part="card-price" className="rose-product-price">{product.minPrice != null ? formatMoney(product.minPrice, (product as any).currencyCode ?? null) : "—"}</span>
       {!!swatches.length && <div data-cms-part="card-swatches" className="rose-product-swatches">{swatches.map(s => <button data-cms-part="card-swatch" key={s.key} aria-label={s.name} title={s.name} aria-pressed={selectedSwatch === s.key} style={{ "--swatch-color": s.hex } as React.CSSProperties} onClick={event => { setSelectedSwatch(s.key); selectStorefrontColor(s.hex, { source: event.currentTarget, mix: true }); if (s.imageUrl) setHoverImg(s.imageUrl); }} />)}</div>}
@@ -352,7 +384,7 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
       >
         <Link href={`/p/${product.slug}`} className="block relative" prefetch={prefetchEnabled}>
           {/* Image Container */}
-          <div data-cms-part="card-image" className="relative aspect-[4/5] w-full overflow-hidden bg-[var(--surface-2)]">
+          <div data-cms-part="card-image" className="relative aspect-4/5 w-full overflow-hidden bg-(--surface-2)">
             {discountPercent ? (
               <span className="discount-shape-badge discount-shape-badge--sm pointer-events-none absolute right-3 top-3 z-30 border border-rose-200/40 bg-rose-500/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-lg">
                 -{discountPercent}%
@@ -388,25 +420,25 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
               </>
             ) : (
               <div className="image-skeleton flex h-full w-full items-center justify-center">
-                <svg className="w-8 h-8 text-[var(--muted)] opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+                <svg className="w-8 h-8 text-(--muted) opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
               </div>
             )}
 
             {/* Gradient Overlay - Enhanced */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 pointer-events-none z-10" />
+            <div className="absolute inset-0 bg-linear-to-t from-black/60 via-black/20 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100 pointer-events-none z-10" />
 
             {/* Shimmer Effect */}
             <div className="pointer-events-none absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100 z-10">
-              <div className="absolute -inset-24 rotate-12 bg-gradient-to-r from-transparent via-white/10 to-transparent blur-2xl" />
+              <div className="absolute -inset-24 rotate-12 bg-linear-to-r from-transparent via-white/10 to-transparent blur-2xl" />
             </div>
 
             {/* Chroma Wave Effect */}
             <div className="product-tile-chroma pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.26),transparent_42%),radial-gradient(circle_at_80%_80%,rgba(255,255,255,0.15),transparent_46%)]" />
 
             {autoHoverImages.length > 1 && isHovered ? (
-              <div className="absolute top-3 left-3 z-20 flex gap-1.5 rounded-full border border-white/20 bg-black/35 px-2 py-1 backdrop-blur-sm">
+              <div className="absolute top-3 left-3 z-20 flex gap-1.5 rounded-full border border-white/20 bg-black/35 px-2 py-1 backdrop-blur-xs">
                 {autoHoverImages.slice(0, 5).map((_, idx) => (
                   <span
                     key={`img-dot-${idx}`}
@@ -437,24 +469,24 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
             {/* Title & Price */}
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <h3 data-cms-part="card-name" className="truncate text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)] transition-colors">
+                <h3 data-cms-part="card-name" className="truncate text-sm font-semibold text-(--text) group-hover:text-(--accent) transition-colors">
                   {product.title}
                 </h3>
-                <p data-cms-part="card-category" className="mt-0.5 text-xs text-[var(--muted)] flex items-center gap-1">
+                <p data-cms-part="card-category" className="mt-0.5 text-xs text-(--muted) flex items-center gap-1">
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
                   </svg>
                   {product.category?.name ?? "—"}
                 </p>
               </div>
-              <div data-cms-part="card-price" className="price-shine shrink-0 text-sm font-bold bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] bg-clip-text text-transparent">
+              <div data-cms-part="card-price" className="price-shine shrink-0 text-sm font-bold bg-linear-to-r from-(--accent) to-(--accent-2) bg-clip-text text-transparent">
                 {product.minPrice != null ? formatMoney(product.minPrice, (product as any).currencyCode ?? null) : "-"}
               </div>
             </div>
 
             {/* Animated Underline */}
-            <div className="relative h-px bg-[var(--border)] overflow-hidden">
-              <div className="absolute inset-y-0 left-0 w-0 bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] transition-all duration-500 group-hover:w-full" />
+            <div className="relative h-px bg-(--border) overflow-hidden">
+              <div className="absolute inset-y-0 left-0 w-0 bg-linear-to-r from-(--accent) to-(--accent-2) transition-all duration-500 group-hover:w-full" />
             </div>
 
             {/* Color Swatches */}
@@ -467,8 +499,8 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
                     type="button"
                     className={`color-swatch h-5 w-5 rounded-full border-2 transition-all duration-200 ${
                       (activeSwatch ?? selectedSwatch) === swatch.key
-                        ? "border-[var(--accent)] scale-110 active ring-2 ring-[var(--accent)]/30"
-                        : "border-[var(--border)] hover:scale-105 hover:shadow-md"
+                        ? "border-(--accent) scale-110 active ring-2 ring-(--accent)/30"
+                        : "border-(--border) hover:scale-105 hover:shadow-md"
                     }`}
                     style={{ background: swatch.hex }}
                     title={swatch.name}
@@ -497,7 +529,7 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
                   />
                 ))}
                 {product.items && product.items.length > swatches.length ? (
-                  <span className="text-xs text-[var(--muted)] font-medium">
+                  <span className="text-xs text-(--muted) font-medium">
                     +{product.items.length - swatches.length}
                   </span>
                 ) : null}
@@ -511,7 +543,7 @@ function DefaultProductTile({ product, appearance = "default" }: { product: Cata
               <QuickAddButton
                 product={product}
                 selectedColorKey={selectedSwatch ?? undefined}
-                className="w-full backdrop-blur-sm bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] hover:shadow-glow-medium transition-all duration-300"
+                className="w-full backdrop-blur-xs bg-linear-to-r from-(--accent) to-(--accent-2) hover:shadow-glow-medium transition-all duration-300"
                 buttonLabel={tr(lang, "إضافة سريعة", "Quick add")}
               />
             </div>

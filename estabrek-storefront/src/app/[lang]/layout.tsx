@@ -9,6 +9,7 @@ import "../rose-showcase.css";
 // The home's showpieces: particles, rooms, the secret, the world, the page hero, story mode (app/rose-wonders.css).
 import "../rose-wonders.css";
 import "../store-themes.css";
+import "../server-themes.css";
 // The small bag's 100 designs (lib/miniBagDesigns.ts): app/minibag-designs.css, after the rose bag's own.
 import "../minibag-designs.css";
 import "@/pageTree/commerce.css";
@@ -30,11 +31,11 @@ import { MotionSettingsBridge } from "@/components/MotionSettingsBridge";
 import { normalizeMotion } from "@/lib/motionSettings";
 import { abHeadScript, abTests } from "@/lib/ab";
 import { MarketingPixels } from "@/components/MarketingPixels";
-import { identityOf, modestShop, nameOf, pick } from "@/lib/storeIdentity";
+import { identityOf, nameOf, pick } from "@/lib/storeIdentity";
 import { StoreLookProvider } from "@/store/storeLook";
 import { themePalette } from "@/storeThemes/css";
-import { setArabicTone, tr } from "@/lib/words";
-import { storeThemeOf, themeCss } from "@/storeThemes";
+import { setArabicTone, setPlainWords, tr } from "@/lib/words";
+import { roseDesignOn, roseOwned, storeThemeOf, themeCss } from "@/storeThemes";
 import { kitCss, kitOfHeader } from "@/storeThemes/packs";
 import { ThemeMotion } from "@/storeThemes/motion/ThemeMotion";
 import { StoreThemePreview } from "@/storeThemes/StoreThemePreview";
@@ -57,7 +58,7 @@ export function generateStaticParams() {
 }
 export const dynamicParams = false;
 
-/** The rose design's own line and words for a clothes shop for women, in each language. */
+/** The rose design's own line and words (only for the store that wears it), in each language. */
 const MODEST_COPY: Record<Lang, { tagline: string; description: (name: string) => string }> = {
   ar: {
     tagline: "أناقة تليق بكِ",
@@ -77,13 +78,14 @@ const MODEST_COPY: Record<Lang, { tagline: string; description: (name: string) =
  * The site's name, icon and sharing card come from the admin settings (store name,
  * favicon, logo); every page title becomes "Page | Store name", in the page's language.
  */
-export async function generateMetadata({ params }: { params: { lang: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ lang: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const lang: Lang = isLang(params.lang) ? params.lang : "ar";
   const { site } = await getPublicSettings().catch(() => ({ site: {} as any }));
   // The store's own name and words (admin → هوية المتجر).
   const id = identityOf(site as any);
   const name = nameOf(id, lang);
-  const modest = !independentDesign(site?.header) && modestShop(id);
+  const modest = roseDesignOn(site?.header);
   const main = langConfigOf((site as any)?.header).default === lang;
   // A title in one language holds only that language's line.
   const tagline = modest ? MODEST_COPY[lang].tagline : id.tagline[lang];
@@ -119,13 +121,12 @@ export async function generateViewport(): Promise<Viewport> {
   return app?.app.enabled ? { themeColor: app.colours.theme } : {};
 }
 
-export default async function RootLayout({
-  children,
-  params,
-}: {
+export default async function RootLayout(props: {
   children: React.ReactNode;
-  params: { lang: string };
+  params: Promise<{ lang: string }>;
 }) {
+  const { children } = props;
+  const params = await props.params;
   if (!isLang(params.lang)) notFound();
   const lang: Lang = params.lang;
   const [bootstrap, settings, pwa] = await Promise.all([
@@ -145,7 +146,7 @@ export default async function RootLayout({
       : null) ??
     null;
   const theme = header?.theme ?? null;
-  // Admin → ثيمات المتجر (header.storeTheme): none = the rose design.
+  // Admin → ثيمات المتجر (header.storeTheme): none = the kind's theme; the rose design only where picked.
   const storeTheme = storeThemeOf(header);
   // The pack the store applied (header.storeKit): its focus ring, cursor and loading indicator here.
   const ownedDesign = independentDesign(header);
@@ -153,6 +154,8 @@ export default async function RootLayout({
   const regions = ownedDesign ? await getStoreDesignRegions().catch(() => ({ header: null, footer: null })) : null;
   const identity = identityOf({ siteName: bootstrap.site.siteName, header, currencyCode: (bootstrap.site as any).currencyCode });
   setArabicTone(identity.audience);
+  // The clothes shop's words (bag, look, fabric) are the rose design's; any other store speaks plainly.
+  setPlainWords(!roseDesignOn(header));
   // Admin → Settings → أكواد متقدمة → "إيقاف الأكواد المخصصة مؤقتاً": custom CSS,
   // scripts and tracking pixels are not added while it is on (nothing is deleted).
   const safeMode = header?.safeMode === true;
@@ -226,7 +229,7 @@ export default async function RootLayout({
             (each tree's style then carries only its own rules, cms/renderCmsPage.tsx), after every stylesheet. */}
         {ownedDesign ? <style id="page-tree-base" dangerouslySetInnerHTML={{ __html: BASE_CSS }} /> : null}
         <MotionSettingsBridge />
-        <StoreThemePreview saved={storeTheme?.theme.id ?? null} owned={readThemeSnapshot(header?.storeTheme?.snapshot)} />
+        <StoreThemePreview saved={storeTheme?.theme.id ?? null} owned={readThemeSnapshot(header?.storeTheme?.snapshot)} roseOwner={roseOwned(header)} />
         <ThemeMotion />
         {ownedDesign ? <TreeRuntime /> : null}
         <a href="#main-content" className="skip-link">
@@ -237,8 +240,10 @@ export default async function RootLayout({
           storeThemeMode={storeThemeMode}
           visualControls={bootstrap.site.visualControls}
           cinematic={cinematic}
+          rose={roseDesignOn(header)}
           accountsEnabled={accountsEnabled}
           stockAlertsEnabled={stockAlertsEnabled}
+          checkoutTerms={(settings.site as { checkoutTerms?: unknown } | undefined)?.checkoutTerms}
           razan={header?.razan}
           requests={header?.requests}
           delivery={header?.delivery}
@@ -255,7 +260,7 @@ export default async function RootLayout({
               theme: storeTheme?.theme ?? null,
               mode: storeThemeMode ?? "light",
               industry: identity.industry,
-              modest: !ownedDesign && modestShop(identity),
+              rose: roseDesignOn(header),
             }}
           >
           <ThemeWrap
@@ -304,7 +309,7 @@ export default async function RootLayout({
                   // Admin → التوصيل: free delivery from this subtotal (the small bag's progress line).
                   freeOver: normalizeDelivery(header?.delivery).freeOver,
                 }}
-                legacyHeader={cinematic ? null : regions?.header ? <StoreDesignRegion tree={regions.header} region="header" lang={lang} /> :
+                legacyHeader={cinematic ? null : regions?.header ? <StoreDesignRegion tree={regions.header} region="header" lang={lang} accounts={accountsEnabled} /> :
                   <>
                     <div data-studio-region="header" id="site-header" className="site-header">
                       <AnnouncementBar site={settings.site} />

@@ -26,10 +26,16 @@ import { endlessOf, perfMarks, perfOf } from "./perf";
 import { WORLD_HOSTS, bodyOf, worldOf } from "./physics";
 import { safeCurve } from "../../../shared/textCurve";
 import { safeSparkle } from "../../../shared/sparkle";
-import { pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
+import { clipCrossOrigin, pictureFxOf, pictureFxOnPointer } from "../../../shared/pictureFx";
 import { color } from "./css";
 import { particlesOf } from "./particles";
 import { sceneOf } from "./scene";
+import { shaderOf } from "./shader";
+import { photo3dOf } from "../../../shared/photo3d";
+import { glHeightOf, glSceneOf, type GlSpec } from "./glScene";
+import { STAGE_WORDS, gameOf } from "./gameSpec";
+import { flashOf, trailOf } from "./pointerSpec";
+import { spaceOf } from "./spaceSpec";
 import { model3dOf } from "./model3d";
 import { BlockView, WORDS as BLOCK_WORDS } from "./blocks";
 import { spinFor } from "@/components/cinematic/spinData";
@@ -39,7 +45,7 @@ import { instrumentOf } from "./instrument";
 import { formOf, formWords, storeFormOf, type FormWay } from "./formSpec";
 import { whatsappLink } from "@/lib/whatsapp";
 import { liveOf, rowBind } from "./rowsSpec";
-import { ChartView } from "./ChartView";
+import { ChartView, NEW_CHART_KINDS, chartItemsOf } from "./ChartView";
 import { FilterGalleryBlock } from "./FilterGalleryBlock";
 import { scheduleOf, comparisonOf } from "./referenceData";
 import { showcaseOf } from "./showcase";
@@ -52,12 +58,14 @@ import { coverOf, layersOf, scrollSceneOf, triggersOf } from "./pieces";
 import { SHOP_WORD_FIELDS } from "../../../shared/partWords";
 // The parts of each kind of element, and the home's two scenes: scripts of their own, loaded only where a page has
 // them (lazyParts.tsx says why).
-import { ArtMorph, ClockView, CommerceShop, ComparisonView, DeckView, FormView, HeadlineMotion, InstrumentView, Model3dSpot, PopupView, ProductDetail, ReadProgress, RowsView, ScheduleView, SceneView, ShareView, ShowcaseView, SliderControls, SpinView, StoryBar, TocView, WhenWatch } from "./lazyParts";
+import { ArtMorph, BookingView, ChartKindView, ClockView, ConfiguratorView, GiftCardView, MemoryGameView, ScratchCardView, CommerceShop, GameStatusView, ServerListView, LeaderboardView, StreamersView, TebexPackagesView, WipeCountdownView, ComparisonView, DeckView, FormView, HeadlineMotion, InstrumentView, Model3dSpot, PopupView, ProductDetail, ReadProgress, RowsView, ScheduleView, SceneView, ShaderView, GlSceneView, GameView, TrailView, Space3D, MarqueeSpeed, FlashReveal, ShareView, ShowcaseView, SliderControls, SpinView, StoryBar, TocView, WhenWatch } from "./lazyParts";
 import { whenOf } from "./pieces";
 import { PRO_WORDS } from "./proWords";
 import { storyViews, type StoryProduct, type StoryReelRaw } from "./storyData";
 import type { ShareNetwork } from "./ProWidgets";
 import { RoseCollectionStory, RoseSeasons } from "@/components/cinematic/homeScenes";
+import { LibBlock } from "@/library/LibBlock";
+import { LIB_CSS_VERSION, libItem } from "@/library/meta";
 
 export type TreeCtx = {
   lang: TreeLang;
@@ -131,6 +139,9 @@ export function TreeNodeView({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): R
   return node.type !== "page" && whenOf(node.props?.when) && view !== null ? <>{shown}<WhenWatch /></> : shown;
 }
 
+/** A WebGL scene's colours as CSS (a theme colour's variable, a design variable or a #hex), read where it is drawn. */
+const glCss = (s: GlSpec) => ({ bg: [s.bg.c1, s.bg.c2, s.bg.c3, s.bg.c4].map(color), layers: s.layers.map((l) => [l.c1, l.c2, l.c3].map(color)) });
+
 function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode {
   const p = node.props ?? {};
   const say = (t: unknown) => pickText(t, ctx.lang, ctx.main);
@@ -158,7 +169,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
   const live = !ctx.inRows;
   // Its time to show (TreeWhen marks it when that's now; the stylesheet leaves it out until then).
   const when = node.type === "page" ? undefined : whenOf(p.when);
-  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}) };
+  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(node.style?.base?.bg === "deep" ? { "data-pt-deep": "" } : {}), ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}) };
   // What the row fills in each copy of the card: the element's connections to the table's fields (rowsSpec.ts).
   const row = ctx.inRows ? rowBind(p.bind) : {};
   const rowWords = (ref: string | undefined, content: ReactNode) => (ref ? <span data-pt-row-text={ref}>{content}</span> : content);
@@ -197,6 +208,12 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       // Particles behind its content (TreeMedia draws them), in its colour.
       const dots = particlesOf(p.particles);
       const scene = sceneOf(p.scene);
+      // A WebGL background from the theme library (ShaderView), behind the scene and the content.
+      const shader = shaderOf(p.shader);
+      // A WebGL scene the owner built (GlSceneView), behind the content.
+      const glBg = glSceneOf(p.gl, say);
+      // Pictures left along the pointer's way over it (PointerParts.tsx TrailView).
+      const trail = trailOf(p.trail);
       const tint = dots?.color ? color(dots.color) : undefined;
       // Held on the screen, then covered by the next section (TreeCovers measures it): the room under it
       // is the scroll it's held for, and what the next one slides over.
@@ -205,7 +222,10 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       // The page's colour while it's in the middle of the screen (TreePaint).
       const paint = p.paint ? color(p.paint) : undefined;
       const held = (
-        <Tag className={`${cls(node)}${edges.length || dots || scene ? " pt-has-edges" : ""}${coverClass}`} id={anchor} {...mark} {...(cover ? { "data-pt-cover": JSON.stringify(cover) } : {})} {...(paint ? { "data-pt-paint": paint } : {})}>
+        <Tag className={`${cls(node)}${edges.length || dots || scene || shader || glBg || trail ? " pt-has-edges" : ""}${coverClass}`} id={anchor} {...mark} {...(cover ? { "data-pt-cover": JSON.stringify(cover) } : {})} {...(paint ? { "data-pt-paint": paint } : {})}>
+          {shader ? <ShaderView spec={shader} colours={{ bg: shader.bg ? color(shader.bg) : undefined, c1: shader.c1 ? color(shader.c1) : undefined, c2: shader.c2 ? color(shader.c2) : undefined, c3: shader.c3 ? color(shader.c3) : undefined }} /> : null}
+          {glBg ? <GlSceneView spec={glBg} css={glCss(glBg)} mode="bg" /> : null}
+          {trail ? <TrailView images={trail.images} size={trail.size} /> : null}
           {scene ? <SceneView spec={scene} primary={color(scene.color ?? "accent")!} secondary={color(scene.secondary ?? "text")!} /> : null}
           {dots ? <div className="pt-particles" data-pt-particles={JSON.stringify({ kind: dots.kind, amount: dots.amount, speed: dots.speed })} style={tint ? { color: tint } : undefined} aria-hidden="true" /> : null}
           {edges}
@@ -281,6 +301,9 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       // for each row the table's API answers this visitor.
       const list = node.type === "grid" ? liveOf(p.live, say) : null;
       const card = list ? node.children?.[0] : undefined;
+      // What it holds laid out in 3D: a ring, a helix, a cube, a book, a phone (Space3D.tsx, inside it).
+      const space = !list && node.type !== "columns" ? spaceOf(p.space) : null;
+      if (space) return <div className={cls(node)} {...mark}>{kids()}<Space3D spec={space} /></div>;
       if (list) return <div className={cls(node)} {...mark}>{before}{card ? <RowsView spec={list} lang={ctx.lang} signin={link("/account") ?? "/account"} prefix={(link("/__row__") ?? "/__row__").replace(/\/__row__$/, "")}><TreeNodeView node={card} ctx={{ ...ctx, inRows: true }} /></RowsView> : null}{fx}{after}</div>;
       return <div className={cls(node)} {...mark}>{kids()}</div>;
     }
@@ -305,16 +328,22 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       if (!src) return null;
       // Sparkling stars over it (focus mode, shared/sparkle.ts), drawn here and twinkling in CSS.
       const sparkle = safeSparkle(p.sparkle);
+      // In 3D, lifted by its depth picture (shared/photo3d.ts; TreeMedia lays its WebGL canvas over it).
+      const photo3d = photo3dOf(p.photo3d);
       // A live effect on it (shared/pictureFx.ts): TreeMedia lays a WebGL canvas over the picture when it is needed.
-      const glfx = pictureFxOf(p.glfx);
+      // (Not with 3D: one canvas over a picture.)
+      const glfx = photo3d ? null : pictureFxOf(p.glfx);
+      // A second picture seen through a light that follows the pointer (PointerParts.tsx FlashReveal).
+      const flash = flashOf(p.flash);
       // The page's first picture loads at once and first; the rest wait until they're near the screen.
       const load = ctx.lead === node.id || p.priority === true ? ({ loading: "eager", fetchPriority: "high" } as Record<string, string>) : ({ loading: "lazy" } as Record<string, string>);
       const img = framed(node, motion) ? (
-        <span className={cls(node, "pt-frame")} {...mark} data-pt-glfx={glfx ? JSON.stringify(glfx) : undefined}>
+        <span className={cls(node, "pt-frame")} {...mark} data-pt-glfx={glfx ? JSON.stringify(glfx) : undefined} data-pt-3d={photo3d ? JSON.stringify(photo3d) : undefined}>
           {before}
           <img className="pt-frame-media" src={src} alt={say(p.alt)} {...load} decoding="async" data-pt-row-src={row.src} data-pt-row-alt={row.alt} />
           {fx}
           {sparkle ? <SparkleLayer sparkle={sparkle} /> : null}
+          {flash ? <FlashReveal src={flash.src} radius={flash.radius} /> : null}
           {after}
         </span>
       ) : (
@@ -343,11 +372,15 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
       // How it plays (videoPlay.ts): at once, once it's seen or under the pointer (those without sound, and without
       // the player's buttons; a light element waits to be pressed), its speed, what loads before it's played.
       const play = videoPlay(p, perf?.tier === "light");
+      // A live effect on it (shared/pictureFx.ts), as a picture's: TreeMedia lays a WebGL canvas over the clip, which
+      // takes its frames (asked for with "anonymous" where its place allows it: clipCrossOrigin).
+      const glfx = inFrame ? pictureFxOf(p.glfx) : null;
       const clip = (
         <video
           className={inFrame ? "pt-frame-media" : cls(node)}
           {...(inFrame ? {} : mark)}
           src={src}
+          crossOrigin={glfx ? clipCrossOrigin(src) : undefined}
           poster={poster}
           aria-label={say(p.label) || undefined}
           autoPlay={play.autoPlay}
@@ -362,7 +395,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
         />
       );
       return inFrame ? (
-        <div className={cls(node, "pt-frame")} {...mark}>
+        <div className={cls(node, "pt-frame")} {...mark} data-pt-glfx={glfx ? JSON.stringify(glfx) : undefined}>
           {before}
           {clip}
           {fx}
@@ -392,7 +425,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
               const to = link(s.href);
               const media =
                 s.kind === "video" ? (
-                  <video className="pt-slide-media" src={s.src} aria-label={say(s.alt) || title || caption || undefined} controls={!to} muted loop playsInline preload="metadata" />
+                  <video className="pt-slide-media" src={s.src} crossOrigin={slideFxData ? clipCrossOrigin(s.src) : undefined} aria-label={say(s.alt) || title || caption || undefined} controls={!to} muted loop playsInline preload="metadata" />
                 ) : (
                   <img className="pt-slide-media" src={s.src} alt={say(s.alt)} loading="lazy" decoding="async" draggable={false} />
                 );
@@ -403,7 +436,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
                 </>
               );
               return (
-                <div key={i} className="pt-slide" role="group" aria-roledescription={w.slide} aria-label={`${i + 1} / ${slides.length}`} data-pt-glfx={s.kind === "video" ? undefined : slideFxData}>
+                <div key={i} className="pt-slide" role="group" aria-roledescription={w.slide} aria-label={`${i + 1} / ${slides.length}`} data-pt-glfx={slideFxData}>
                   {to ? <a className="pt-slide-link" href={to}>{inner}</a> : inner}
                 </div>
               );
@@ -416,10 +449,44 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
     }
     case "instrument":
       return <div className={cls(node)} {...mark}><InstrumentView spec={instrumentOf(p)} lang={ctx.lang} label={say(p.label)} /></div>;
-    case "chart":
-      return <div className={cls(node)} {...mark}><ChartView props={p} say={say} label={say(p.label) || ({ ar: "الرسم البياني", en: "Chart", he: "תרשים" }[ctx.lang])} /></div>;
+    case "chart": {
+      const label = say(p.label) || ({ ar: "الرسم البياني", en: "Chart", he: "תרשים" }[ctx.lang]);
+      const kind = (NEW_CHART_KINDS as readonly string[]).includes(String(p.kind)) ? (p.kind as (typeof NEW_CHART_KINDS)[number]) : null;
+      if (!kind) return <div className={cls(node)} {...mark}><ChartView props={p} say={say} label={label} /></div>;
+      // The new kinds (plan 3.7, ChartKinds.tsx). One not set yet (no flows, no city to start from, no table) shows
+      // the editor what's missing and isn't in the shop.
+      const items = chartItemsOf(p, say);
+      const hub = typeof p.hub === "string" && /^[a-z][a-z-]{1,30}$/.test(p.hub) ? p.hub : "";
+      const table = typeof p.table === "string" && /^[a-z0-9][a-z0-9-]{0,40}$/.test(p.table) ? p.table : "";
+      const every = p.every === "minute" || p.every === "day" ? p.every : "hour";
+      const last = typeof p.last === "number" && p.last >= 6 && p.last <= 60 ? Math.round(p.last) : 24;
+      const unset = kind === "live" ? !table : kind === "flights" ? !hub || !items.some((x) => x.city && x.city !== hub) : kind === "sankey" ? !items.some((x) => x.to.trim()) : !items.length;
+      return (
+        <div className={cls(node)} {...mark} data-pt-needs-product={unset ? "" : undefined}>
+          <ChartKindView kind={kind} label={label} items={items} unit={say(p.unit).slice(0, 16)} showValues={p.showValues !== false} hub={hub} table={table} every={every} last={last} lang={ctx.lang} />
+        </div>
+      );
+    }
     case "clock":
       return <div className={cls(node)} {...mark}><ClockView timezone={typeof p.timezone === "string" ? p.timezone.slice(0, 80) : "UTC"} format={p.format === "12" ? "12" : "24"} seconds={p.seconds !== false} date={p.date === true} lang={ctx.lang} label={say(p.label)} /></div>;
+    case "tebexPackages":
+      // A game server site's packages on its Tebex webstore (the server fills props.store as the page is served).
+      return <div className={cls(node)} {...mark} data-game-part="tebexPackages"><TebexPackagesView store={p.store} lang={ctx.lang} buy={say(p.buy)} all={say(p.all)} empty={say(p.empty)} note={say(p.note)} columns={typeof p.columns === "number" && p.columns >= 1 && p.columns <= 4 ? p.columns : 3} /></div>;
+    case "leaderboard":
+      // A game server site's ranking on one of its boards (the server fills props.ranks as the page is served).
+      return <div className={cls(node)} {...mark} data-game-part="leaderboard"><LeaderboardView ranks={p.ranks} lang={ctx.lang} empty={say(p.empty)} labels={{ day: say(p.day), week: say(p.week), month: say(p.month), all: say(p.all) }} /></div>;
+    case "wipeCountdown":
+      // A game server site's next wipe (the server fills props.wipe from the site's schedule as the page is served).
+      return <div className={cls(node)} {...mark} data-game-part="wipeCountdown"><WipeCountdownView wipe={p.wipe} lang={ctx.lang} title={say(p.title)} done={say(p.done)} none={say(p.none)} size={p.size === "small" ? "small" : "big"} /></div>;
+    case "streamers":
+      // A game server site's streamers (the server fills props.crew as the page is served, the live first).
+      return <div className={cls(node)} {...mark} data-game-part="streamers"><StreamersView crew={p.crew} lang={ctx.lang} liveLabel={say(p.live)} watch={say(p.watch)} channel={say(p.channel)} empty={say(p.empty)} columns={typeof p.columns === "number" && p.columns >= 1 && p.columns <= 4 ? p.columns : 3} onlyLive={p.onlyLive === true} /></div>;
+    case "gameStatus":
+      // A game server site's live status (the server fills props.live as the page is served).
+      return <div className={cls(node)} {...mark} data-game-part="gameStatus"><GameStatusView live={p.live} lang={ctx.lang} joinLabel={say(p.join)} copyLabel={say(p.copy)} chart={p.chart === true} size={p.size === "small" ? "small" : "big"} /></div>;
+    case "serverList":
+      // A network's or a community's own servers (the server fills props.live with the site's status as the page is served).
+      return <div className={cls(node)} {...mark} data-game-part="serverList"><ServerListView live={p.live} lang={ctx.lang} joinLabel={say(p.join)} copyLabel={say(p.copy)} empty={say(p.empty)} columns={typeof p.columns === "number" && p.columns >= 1 && p.columns <= 4 ? p.columns : 3} size={p.size === "small" ? "small" : "big"} /></div>;
     case "filterGallery":
       return <FilterGalleryBlock props={p} className={cls(node)} mark={mark} say={say} link={link} lang={ctx.lang} />;
     case "schedule": {
@@ -460,6 +527,21 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
         </span>
       );
     }
+    case "lib": {
+      // A piece of the owner's theme library (src/library, docs/themes-library-plan.ar.md): as the library made
+      // it, in the owner's own words (in this page's language) and colours.
+      const item = libItem(p.item);
+      if (!item) return null;
+      const words: Record<string, string> = {};
+      if (p.words && typeof p.words === "object" && !Array.isArray(p.words)) {
+        for (const [from, to] of Object.entries(p.words as Record<string, unknown>).slice(0, 600)) {
+          const v = say(to as never);
+          if (from.length <= 400 && typeof v === "string" && v.length <= 600) words[from] = v;
+        }
+      }
+      const brand = say(p.brand);
+      return <div className={cls(node)} {...mark}><LibBlock item={item.id} kind={item.kind} madeUp={item.brand || undefined} minH={item.minH} js={item.js} css={item.css} version={LIB_CSS_VERSION} dir={p.dir === "rtl" ? "rtl" : "ltr"} words={words} colours={p.colours} families={p.families} brand={brand || undefined} textSize={typeof p.textSize === "number" ? p.textSize : undefined} drawnSize={typeof p.drawnSize === "number" ? p.drawnSize : undefined} draws={Boolean(item.draws)} fresh={Boolean(item.draws || item.fresh)} />{fx}</div>;
+    }
     case "showcase": {
       const spec = showcaseOf(p);
       if (!spec) return null;
@@ -474,6 +556,9 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
     case "logos":
     case "alert":
     case "marquee":
+      // Faster with the scroll's speed (PointerParts.tsx MarqueeSpeed, beside it).
+      if (p.velocity === true) return <><BlockView node={node} className={cls(node)} mark={mark as Record<string, string>} say={say} link={link} lang={ctx.lang} /><MarqueeSpeed target={node.id} /></>;
+    // falls through
     case "tabs":
     case "countdown":
     case "beforeAfter":
@@ -551,6 +636,140 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
             </div>
           </div>
           {fx}
+          {after}
+        </div>
+      );
+    }
+    case "glScene": {
+      // A WebGL scene the owner built: particles in forms and flows over a background (GlSceneView, glEngine.ts).
+      const spec = glSceneOf(p.gl, say);
+      if (!spec) return null;
+      return (
+        <div className={cls(node)} {...mark}>
+          {before}
+          <GlSceneView spec={spec} css={glCss(spec)} mode="element" height={glHeightOf(p.height)} label={say(p.label) || undefined} />
+          {after}
+        </div>
+      );
+    }
+    case "scratchCard": {
+      // A cover scratched away to a prize and its coupon code (ShopGames.tsx); the code goes to the bag by itself.
+      const W = (PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar).games;
+      const code = typeof p.coupon === "string" && /^[A-Za-z0-9_-]{2,32}$/.test(p.coupon) ? p.coupon : "";
+      const prize = say(p.prize);
+      if (!prize && !code) return null;
+      const height = typeof p.height === "number" && p.height >= 140 && p.height <= 480 ? Math.round(p.height) : 220;
+      return (
+        <div className={cls(node)} {...mark}>
+          {before}
+          {say(p.title) ? <div className="pt-game-title" data-pt-field="title">{say(p.title)}</div> : null}
+          {say(p.text) ? <p className="pt-game-text" data-pt-field="text">{say(p.text)}</p> : null}
+          <ScratchCardView
+            id={node.id} code={code} prize={prize} coverText={say(p.coverText) || W.scratch} height={height}
+            look={pick(p.look, ["silver", "gold", "brand", "pink"] as const, "silver")} cover={color(p.cover)}
+            once={p.once !== false} save={p.save !== false} words={W}
+          />
+          {after}
+        </div>
+      );
+    }
+    case "game": {
+      // A game on the page, the owner's or a ready one (the games stage: gameSpec.ts, gameEngine.ts, GameView.tsx).
+      const spec = gameOf(p.game, say);
+      if (!spec) return null;
+      // Every colour the game names: its ground, its things', its tiles' and its layers'.
+      const named = ["text", spec.bg, ...spec.levels.map((l) => l.bg).filter(Boolean), ...spec.things.map((t) => t.look.color), ...Object.values(spec.tiles?.kinds ?? {}).map((k) => k.look.color), ...spec.layers.flatMap((l) => [l.color, l.color2])];
+      const colours = Object.fromEntries(named.map((n) => [n, color(n) ?? n]));
+      return (
+        <div className={cls(node)} {...mark}>
+          {before}
+          <GameView id={node.id} spec={spec} colours={colours} words={STAGE_WORDS[ctx.lang as "ar"] ?? STAGE_WORDS.ar} prizeWords={(PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar).games} rtl={ctx.lang !== "en"} />
+          {after}
+        </div>
+      );
+    }
+    case "memoryGame": {
+      // Cards turned two at a time; all the pairs found (within `moves`, if set) wins the prize (ShopGames.tsx).
+      const W = (PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar).games;
+      const code = typeof p.coupon === "string" && /^[A-Za-z0-9_-]{2,32}$/.test(p.coupon) ? p.coupon : "";
+      const faces = (Array.isArray(p.faces) ? p.faces : []).slice(0, 8).map((f: unknown) => {
+        const x = f && typeof f === "object" ? (f as Record<string, unknown>) : {};
+        const src = safeSrc(x.src);
+        return src ? { src } : { icon: typeof x.icon === "string" && /^[a-z]{2,20}$/.test(x.icon) ? x.icon : "star" };
+      });
+      if (faces.length < 2) return null;
+      const moves = typeof p.moves === "number" && p.moves >= faces.length && p.moves <= 60 ? Math.round(p.moves) : 0;
+      return (
+        <div className={cls(node)} {...mark}>
+          {before}
+          {say(p.title) ? <div className="pt-game-title" data-pt-field="title">{say(p.title)}</div> : null}
+          {say(p.text) ? <p className="pt-game-text" data-pt-field="text">{say(p.text)}</p> : null}
+          <MemoryGameView
+            id={node.id} code={code} prize={say(p.prize)} faces={faces} moves={moves}
+            look={pick(p.look, ["cards", "tiles", "round"] as const, "cards")} once={p.once !== false} save={p.save !== false} words={W}
+          />
+          {after}
+        </div>
+      );
+    }
+    case "giftCard": {
+      // One of the store's products sold as a gift card: its sizes are the amounts, she writes to/from/a message and
+      // sees the card as she writes (ShopBuild.tsx); her words go with the line to the bag and the order.
+      const W = PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar;
+      const product = typeof p.product === "string" && /^[\w-]{1,120}$/.test(p.product) ? p.product : "";
+      return (
+        <div className={cls(node)} {...mark} data-pt-needs-product={product ? undefined : ""}>
+          {before}
+          {say(p.title) ? <div className="pt-game-title" data-pt-field="title">{say(p.title)}</div> : null}
+          {say(p.text) ? <p className="pt-game-text" data-pt-field="text">{say(p.text)}</p> : null}
+          <GiftCardView product={product} lang={ctx.lang} look={pick(p.look, ["rose", "night", "gold", "brand"] as const, "rose")} picture={safeSrc(p.picture) ?? undefined} button={say(p.button) || (({ ar: "أضيفي للحقيبة", en: "Add to bag", he: "הוספה לסל" } as Record<string, string>)[ctx.lang] ?? "")} words={W.build} />
+          {after}
+        </div>
+      );
+    }
+    case "configurator": {
+      // One of the store's products with its own colours and sizes, and the owner's extra parts laid over its picture
+      // (ShopBuild.tsx); her choices of parts go with the line to the bag and the order.
+      const W = PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar;
+      const product = typeof p.product === "string" && /^[\w-]{1,120}$/.test(p.product) ? p.product : "";
+      const parts = (Array.isArray(p.parts) ? p.parts : []).slice(0, 4).map((part: unknown) => {
+        const x = part && typeof part === "object" ? (part as Record<string, unknown>) : {};
+        const options = (Array.isArray(x.options) ? x.options : []).slice(0, 8).map((o: unknown) => {
+          const y = o && typeof o === "object" ? (o as Record<string, unknown>) : {};
+          const hex = typeof y.color === "string" && /^#[0-9a-f]{6}$/i.test(y.color) ? y.color : undefined;
+          return { name: say(y.name), ...(hex ? { color: hex } : {}), ...(safeSrc(y.src) ? { src: safeSrc(y.src)! } : {}) };
+        }).filter((o: { name: string }) => o.name);
+        return { name: say(x.name), options };
+      }).filter((part: { name: string; options: unknown[] }) => part.name && part.options.length);
+      return (
+        <div className={cls(node)} {...mark} data-pt-needs-product={product ? undefined : ""}>
+          {before}
+          {say(p.title) ? <div className="pt-game-title" data-pt-field="title">{say(p.title)}</div> : null}
+          {say(p.text) ? <p className="pt-game-text" data-pt-field="text">{say(p.text)}</p> : null}
+          <ConfiguratorView product={product} lang={ctx.lang} parts={parts} button={say(p.button) || (({ ar: "أضيفي للحقيبة", en: "Add to bag", he: "הוספה לסל" } as Record<string, string>)[ctx.lang] ?? "")} words={W.build} />
+          {after}
+        </div>
+      );
+    }
+    case "bookingCalendar": {
+      // A service of the store's booked for a day and a time: open days, opening hours, every so many minutes, so many
+      // days ahead (ShopBuild.tsx BookingView); the time goes with the line ("YYYY-MM-DD HH:MM"), one order each.
+      const W = PRO_WORDS[ctx.lang] ?? PRO_WORDS.ar;
+      const product = typeof p.product === "string" && /^[\w-]{1,120}$/.test(p.product) ? p.product : "";
+      const hm = (v: unknown, d: string) => (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
+      const days = (Array.isArray(p.days) ? p.days : [0, 1, 2, 3, 4]).filter((d: unknown): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6);
+      const every = typeof p.every === "number" && p.every >= 10 && p.every <= 240 ? Math.round(p.every) : 60;
+      const ahead = typeof p.ahead === "number" && p.ahead >= 1 && p.ahead <= 120 ? Math.round(p.ahead) : 30;
+      const closed = (Array.isArray(p.closed) ? p.closed : []).filter((d: unknown): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 60);
+      return (
+        <div className={cls(node)} {...mark} data-pt-needs-product={product ? undefined : ""}>
+          {before}
+          {say(p.title) ? <div className="pt-game-title" data-pt-field="title">{say(p.title)}</div> : null}
+          {say(p.text) ? <p className="pt-game-text" data-pt-field="text">{say(p.text)}</p> : null}
+          <BookingView
+            product={product} lang={ctx.lang} days={days} from={hm(p.from, "10:00")} to={hm(p.to, "18:00")} every={every} ahead={ahead} closed={closed}
+            button={say(p.button) || (({ ar: "احجزي", en: "Book", he: "להזמנה" } as Record<string, string>)[ctx.lang] ?? "")} words={W.build}
+          />
           {after}
         </div>
       );

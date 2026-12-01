@@ -690,11 +690,81 @@ model Feature {
   /// Made by installing a template (src/lib/featureInstall.ts): { key, version, name, installedAt, file, ids }:
   /// the file it came from, and which of its things is which here (an upgrade tells the owner's changes by it).
   template  Json?
+  /// A whole site's settings as its owner set them, by key (src/lib/siteSettings.ts; what each is: its file's
+  /// `settings`). A key not set here, or set to what no longer fits, is its default.
+  settings  Json?
+  /// A whole site's panel as its owner arranged it (src/lib/sitePanel.ts PanelLayout): by page, the parts' order, the
+  /// ones hidden, and parts of the owner's own. Its file's parts it doesn't name keep their place, so an upgrade's new
+  /// parts show.
+  panelLayout Json?
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
   items     FeatureItem[]
 
   @@index([createdAt])
+}
+
+/// A whole site's game server as our server read it, once a minute (src/lib/gameStatus.ts, src/lib/gameSites.ts):
+/// kept two days, for the site's live status and its last 24 hours. A reading that got no answer is offline.
+/// `server` is one of the site's own servers (a network's or a community's, sites wave G7b: its key in the site's
+/// «السيرفرات» table), "" the site's main one.
+model GameSample {
+  id        String   @id @default(cuid())
+  featureId String
+  server    String   @default("")
+  at        DateTime @default(now())
+  online    Boolean
+  players   Int?
+  max       Int?
+  name      String?
+  map       String?
+  version   String?
+  ms        Int?
+
+  @@index([featureId, at])
+  @@index([featureId, server, at])
+}
+
+/// A whole game server site's «إستبرق لينك» (sites wave G5, src/lib/gameLink.ts): the key its resource or plugin
+/// was stamped with (kept hashed; a new download makes a new one), and what the game server last said.
+model SiteLink {
+  featureId   String    @id
+  keyHash     String    @unique
+  keyHint     String
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime?
+  lastGame    String?
+  lastVersion String?
+  lastPlayers Int?
+  /// Each of the site's own servers that says hello by its name (a network's, sites wave G7b): { name: { at, players,
+  /// version } }, "" the one with no name.
+  servers     Json?
+}
+
+/// A short code a signed-in player types in the game (/link 482913) to link their game account to their shop
+/// account (src/lib/gameLink.ts): one live code a player, for 10 minutes.
+model GameLinkCode {
+  code      String   @id
+  userId    String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+/// A reviewer's vote on a row waiting in a site panel's queue (sites wave G3, src/lib/siteVotes.ts): an application
+/// to a game server, one vote for each member of the staff (with a note if they like), changed or taken back by them.
+/// The member's name is kept as it was when they voted.
+model RowVote {
+  id         String         @id @default(cuid())
+  itemId     String
+  item       CollectionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  memberId   String         @db.VarChar(64)
+  memberName String         @db.VarChar(200)
+  vote       String         @db.VarChar(8)
+  note       String?        @db.VarChar(500)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([itemId, memberId])
 }
 
 /// One thing of a feature. A thing belongs to one feature at most.
@@ -725,6 +795,8 @@ model ClientCopy {
   repo      String
   branch    String
   region    String
+  /// The whole site its first setup opens on (the admin's site key, e.g. site-restaurant), or null: it asks.
+  startSite String?
   /// The ready connection each part is made through: { neon, railway, vercel, cloudflare }.
   via       Json
   /// "making" | "stopped" (a step said no: tried again from there) | "made"
@@ -740,6 +812,26 @@ model ClientCopy {
   updatedAt DateTime @updatedAt
 
   @@index([createdAt])
+}
+
+/// A copy's admin the owner put up by hand on Cloudflare Pages before anything else, asking this store's press to make
+/// the rest (src/lib/siteAsk.ts). It is made only when the owner says yes in نسخ الزباين, after matching its pair code
+/// with the client; then a ClientCopy is made for it that sets that same Pages project to its new server.
+model SiteAsk {
+  id        String   @id @default(cuid())
+  /// The admin's own address, as its browser sent it (https://name.pages.dev): one ask per admin.
+  admin     String   @unique
+  /// Six letters shown on the asking page and in the owner's list: the owner checks they match before saying yes.
+  pair      String
+  /// sha256 of the asking browser's own key: only that browser is told its server and its setup code.
+  keyHash   String
+  /// "waiting" | "making" (its copy is made or being made) | "refused"
+  state     String   @default("waiting")
+  copyId    String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([state, createdAt])
 }
 
 model ProjectSnapshot {
@@ -1246,6 +1338,22 @@ model SiteSettings {
   paypalClientSecret String?
   paypalWebhookId String?
 
+  // Checkout: the shopper agrees to the store's terms before ordering (a box to tick, with a link to them).
+  checkoutTermsRequired Boolean @default(false)
+  checkoutTermsUrl      String?
+  /// The box's words in the store's languages ({ ar, en, he }); none = the shop's own.
+  checkoutTermsText     Json?
+
+  // Newsletter → Mailchimp: each new subscriber added to one audience (lib/mailchimp.ts). The key is kept sealed
+  // (lib/secretBox.ts) and never sent back to the admin.
+  mailchimpEnabled     Boolean   @default(false)
+  mailchimpApiKey      String?
+  mailchimpListId      String?
+  /// Mailchimp asks each one to confirm by email first ("pending"), else they're subscribed at once.
+  mailchimpDoubleOptIn Boolean   @default(false)
+  mailchimpSyncedAt    DateTime?
+  mailchimpError       String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -1392,6 +1500,8 @@ model CollectionItem {
   linksOut     CollectionLink[] @relation("linkFrom")
   linksIn      CollectionLink[] @relation("linkTo")
   storeLinks   StoreLink[]      @relation("storeLinkFrom")
+  /// The reviewers' votes on it, while it waits in a site panel's queue (src/lib/siteVotes.ts).
+  votes        RowVote[]
 
   @@unique([collectionId, slug])
   @@index([collectionId, status, sort])
@@ -1615,6 +1725,16 @@ model User {
   /// Their Google account's own id, once they signed in with Google (src/lib/googleSignIn.ts): the same
   /// Google account always opens this account, whatever its email becomes.
   googleSub       String?   @unique
+  /// Their Discord account's id, once they signed in with Discord (src/lib/socialSignIn.ts).
+  discordId       String?   @unique
+  /// Their SteamID64, once they linked their Steam account (src/lib/socialSignIn.ts).
+  steamId         String?   @unique
+  /// Their game accounts, linked by a code typed in the game (src/lib/gameLink.ts, «إستبرق لينك»): FiveM's
+  /// license identifier and name; Minecraft's UUID and name.
+  fivemLicense    String?   @unique
+  fivemName       String?
+  minecraftUuid   String?   @unique
+  minecraftName   String?
   preferredSize   String?
   /// Hex colour she picked on the site; the rose design opens in it.
   favoriteColor   String?
@@ -1750,6 +1870,10 @@ model Product {
   shipsFrom       String?
   deliveryMinDays Int?
   deliveryMaxDays Int?
+  /// «شوفها على حيطك»: a piece for a wall, its real size (cm) and frame (shared/wallArt.ts); empty: not one.
+  wallWidthCm   Float?
+  wallHeightCm  Float?
+  wallFrame     String?
   /// Codes (game keys, gift cards): how to use one, shown next to the code.
   redeemNote    String?
   /// Protected digital product (scripts…): each piece gets a serial and an encrypted,
@@ -1989,6 +2113,8 @@ dominantColorHex String?
 palette          Json?
 /** low-res placeholder (base64 data URL) */
 blurDataUrl      String?
+/** its depth picture (grey, white = near), made in the admin: the shop draws it in 3D */
+depthUrl         String?
 /** perceptual hash for deduplication */
 imageHash       String?
 /** image embedding (vector as JSON array) */
@@ -2092,6 +2218,8 @@ model OrderRequest {
   rejectedAt   DateTime?
   stockCommitted   Boolean        @default(false)
   stockCommittedAt DateTime?
+  /// When she ticked "I agree to the terms" (the store asked for it at checkout).
+  termsAcceptedAt DateTime?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
@@ -2205,6 +2333,9 @@ model OrderRequestItem {
   sizeName     String?
   sku          String?
   imageUrl     String?
+  /// What the shopper wrote or chose for this line ([{label, value}]: a gift card's name and message, a
+  /// configurator's parts).
+  details      Json?
 
   createdAt DateTime @default(now())
 
@@ -2267,6 +2398,8 @@ model NewsletterSubscriber {
   id        String   @id @default(cuid())
   email     String   @unique
   source    String?  // e.g. "footer", "newsletter_section"
+  /// When it reached the store's Mailchimp audience (none: not yet, or Mailchimp isn't connected).
+  mailchimpAt DateTime?
   createdAt DateTime @default(now())
 
   @@index([createdAt])

@@ -34,22 +34,24 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useShopOrigin } from "../hooks/useShopOrigin";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as PagesAPI from "../api/pages.api";
 import { getApiErrorMessage } from "../api/http";
-import { ROSE_ID, currentStoreTheme, currentStoreThemeId, loadStoreThemes, saveStoreTheme, withOwnedTheme } from "./storeThemes";
+import { ROSE_ID, currentStoreTheme, currentStoreThemeId, loadStoreThemes, ownsRose, saveStoreTheme, wearsRose, withOwnedTheme } from "./storeThemes";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PagePublishDialog } from "./PagePublishDialog";
 import { PagePublicationStatus } from "./PagePublicationStatus";
 import { CommercePanel, COMMERCE_TYPES } from "./CommercePanel";
 import { VisualControlsPanel } from "./VisualControlsPanel";
-import { candidateStack, clickPick, PointSelection } from "./selectionPicking";
+import { candidateStack, clickPick, PointSelection, sameBox } from "./selectionPicking";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { TokensContext, useDesignTokens, withGroup } from "./designTokens";
 import { coloursToAdd } from "./variableMaths";
 import { PictureColoursCard, type PictureLook } from "./PictureColours";
 import { PictureFxPanel } from "./PictureFxPanel";
+import { Photo3dPanel } from "./Photo3dPanel";
+import { PopOutPanel } from "./PopOutPanel";
 import { AiWordsCard, plainWords, type AiWordsKind } from "./AiWordsCard";
 import { pageWords, pagesAiStatus, pictureAlt } from "../api/ai.api";
 import { backdropOf, type PictureColour, type PicturePoint, type PictureRoles } from "../../../shared/pictureSense";
@@ -82,6 +84,14 @@ import { ContentBlocksPanel, PopupPanel } from "./ContentBlocksPanel";
 import { BLOCK_KINDS } from "./blockDefaults";
 import { ChartPanel, ClockPanel, InstrumentPanel, StickyPanel } from "./CreativePanels";
 import { AddMenu, CellPanel, ColumnsPanel, EDITABLE, ElementPanel, NodeActions, SectionPanel, SplitPicker } from "./StudioTreePanels";
+import { LibraryPanel } from "./LibraryPanel";
+import { LibraryBrowser } from "./LibraryBrowser";
+import { ShaderPanel } from "./ShaderPanel";
+import { GlScenePanel } from "./GlScenePanel";
+import { GameStagePanel } from "./GameStagePanel";
+import { TrailPanel } from "./TrailPanel";
+import { SpacePanel } from "./SpacePanel";
+import { withLibWord } from "./library";
 import { ADDABLE, canHold, copyOf, dragLine, idMaker, isFree, newSection, reduceWidths, styleOp, twelfths } from "./columns";
 import { NEEDS, insertOps, makeNode, pageItemOf, type AddKind, type InsertCtx, type Spot, type Where } from "./insert";
 import { AddPanel } from "./AddPanel";
@@ -124,6 +134,7 @@ import { ModelPartPanel, ModelSpotsPanel, ModelViewsPanel, type ModelPartInfo, t
 import { CurvePanel, SlidePanel } from "./focus/KindPanels";
 import { PageBudget, PerfPanel, type Sample } from "./focus/PerfPanel";
 import { WhenPanel } from "./WhenPanel";
+import { SettingMarks } from "./SettingMarks";
 import { SlowdownAlert, SpeedCheck, keepLab, type Lab } from "./focus/SpeedCheck";
 import { lightenAll } from "./focus/perfCost";
 import * as SpeedAPI from "../api/speed.api";
@@ -149,7 +160,7 @@ import { gapsBetween, nudgeOf, type Gap, type Guide, type ResizeChange, distance
 import { pickCanvasContainer } from "./canvasContainers";
 import { BOUND_TAG, partBounds } from "./canvasBounds";
 import { ContrastNote, type InkReading } from "./ContrastNote";
-import { effectiveLook, placementBox, placementPatch, readCanvasMode, readScaleContents, resizePatch, saveCanvasMode, saveScaleContents, scaleContentsLimits, scaleContentsPatch, transferPatch, type CanvasMode } from "./canvasManipulation";
+import { effectiveLook, flowAnchorOf, placementBox, placementPatch, readCanvasMode, readScaleContents, resizePatch, saveCanvasMode, saveScaleContents, scaleContentsLimits, scaleContentsPatch, transferPatch, type CanvasMode } from "./canvasManipulation";
 import { canvasPlane,effectiveConstraints,movementOf,validResponsiveConstraints,planeMoveLocalPatch,planeNudgePatch,planeResizePatch } from "./engineGeometry";
 import { constrainSize,spaceBoxes,type SizeConstraints } from "./layoutConstraints";
 import { LayoutConstraintsPanel } from "./LayoutConstraintsPanel";
@@ -228,7 +239,9 @@ type Drop = { parentId: string; index: number; line: Box; box: Box; page?: { anc
 
 export default function StudioPage() {
   const { id = "" } = useParams();
-  return <StudioDocument key={id} />;
+  // ?v= opens the document afresh (a whole theme was just put into this page's draft, from the gallery).
+  const v = new URLSearchParams(useLocation().search).get("v") ?? "";
+  return <StudioDocument key={`${id}:${v}`} />;
 }
 
 /** A document owns its preview ticket, history and pending editor gestures. */
@@ -237,6 +250,7 @@ function StudioDocument() {
   // The page a saved block was opened from (its "edit the block").
   const fromPage = new URLSearchParams(window.location.search).get("from");
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const treeQ = useQuery({ queryKey: ["pages", id, "tree"], queryFn: () => PagesAPI.getPageTree(id), enabled: Boolean(id) });
   const pageQ = useQuery({ queryKey: ["pages", id], queryFn: () => PagesAPI.getPage(id), enabled: Boolean(id) });
   const draftQ = useQuery({ queryKey: ["pages", id, "draft"], queryFn: () => PagesAPI.getPageDraft(id), enabled: Boolean(id) });
@@ -364,6 +378,7 @@ function StudioDocument() {
   useEffect(() => setSiteSel(null), [selected]);
   const [addWhere, setAddWhere] = useState<Where>("after");
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   /** A picture or clip being chosen for something about to be added. */
   const [asked, setAsked] = useState<{ media: "image" | "video"; then: (url: string) => void } | null>(null);
   const [askedUrl, setAskedUrl] = useState("");
@@ -373,7 +388,8 @@ function StudioDocument() {
   const liveRef = useRef(false);
   liveRef.current = motionLive;
   const playNext = useRef<string | null>(null);
-  const [placing, setPlacing] = useState<{ id: string; box: Box; x: number; y: number; held?: "x" | "y" } | null>(null);
+  // `offset`: moved by its own offset in its holder's rows (page px from its place there), not placed by % (keepsRow).
+  const [placing, setPlacing] = useState<{ id: string; box: Box; x: number; y: number; held?: "x" | "y"; offset?: Pt } | null>(null);
   // A free drag (phase 9): how it behaves (kept in this browser), what it pushes, touches and lines up with, the place it'd go into.
   const [dragPrefs, setDragPrefs] = useState<DragPrefs>(readDragPrefs);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>(readCanvasMode);
@@ -629,6 +645,11 @@ function StudioDocument() {
         setEditing(null);
         canvasRef.current?.focus({ preventScroll: true });
         if (d.type === "nodeEdited") onNodeEdited.current(m.nodeId, String(m.value ?? ""));
+      } else if (d.type === "libWordEdited" || d.type === "libWordCancelled") {
+        const m = d as unknown as { nodeId: string; from?: string; value?: string };
+        setEditing(null);
+        canvasRef.current?.focus({ preventScroll: true });
+        if (d.type === "libWordEdited") onLibWordEdited.current(m.nodeId, String(m.from ?? ""), String(m.value ?? ""));
       } else if (d.type === "partEdited" || d.type === "partCancelled") {
         const m = d as unknown as { nodeId: string; path: string; line?: number; lang: Lang; value?: string };
         setEditing(null);
@@ -870,6 +891,13 @@ function StudioDocument() {
     const props = replaceContent(bound.owner.props, bound.binding, shopLang, value, main, bound.owner.type);
     if (props) void change(tr("الكلام", "The words"), [{ op: "setProps", nodeId: bound.owner.id, props }]);
   };
+  /** A theme library piece's words written over on the page (the frame's "libWordEdited"): its own words for that text. */
+  const onLibWordEdited = useRef<(nodeId: string, from: string, value: string) => void>(() => {});
+  onLibWordEdited.current = (nodeId, from, value) => {
+    const n = index?.nodes.get(nodeId)?.node;
+    if (!n || n.type !== "lib" || !from || from.length > 400 || value.length > 600) return;
+    void change(say("كلام قطعة المكتبة|The library piece's words|המילים של פריט הספרייה"), [{ op: "setProps", nodeId, props: withLibWord(n.props ?? {}, from, shopLang, value) }]);
+  };
   const onPartEdited = useRef<(nodeId: string, path: string, line: number | undefined, lang: Lang, value: string) => void>(() => {});
   onPartEdited.current = (nodeId, path, line, lang, value) => {
     const owner = index?.nodes.get(nodeId)?.node;
@@ -930,7 +958,7 @@ function StudioDocument() {
     setThemeSaving(true);
     try {
       const id = themePreview ?? currentTheme;
-      await saveStoreTheme(id === ROSE_ID ? null : { ...(id === currentTheme ? savedTheme : {}), id, mode: shownThemeMode });
+      await saveStoreTheme(id === ROSE_ID ? { id: ROSE_ID } : { ...(id === currentTheme ? savedTheme : {}), id, mode: shownThemeMode });
       await qc.invalidateQueries({ queryKey: ["settings"] });
       setThemePreview(null);
       setThemeMode(undefined);
@@ -1151,17 +1179,23 @@ function StudioDocument() {
     const hitPath = hit && index ? pathTo(index, hit.id, up) : [];
     // Pressed on an inner part (a label, a quote, a picture inside a widget): its object is what moves.
     const hitNode = [...hitPath].reverse().find((x) => index?.nodes.has(x)) ?? null;
-    // A selected inner part pressed on moves itself (below), not its object.
-    const onOwnPart = selExtra?.kind === "detail" && Boolean(selected && hitPath.includes(selected));
-    const grab = onOwnPart ? null : movable(selected) && selected && hitPath.includes(selected) ? selected : chosen.length > 1 ? chosen.find((c) => movable(c) && hitPath.includes(c)) ?? null : !touch && hitNode && movable(hitNode) ? hitNode : null;
+    // A selected inner part pressed on moves itself (below), not its object; unless it is only a wrapper drawn as
+    // its object (a menu's list of links fills the menu): then the object moves, and the links stay in their menu.
+    const partOwner = selExtra?.kind === "detail" && selected && index ? [...pathTo(index, selected, up)].reverse().find((x) => index.nodes.has(x)) ?? null : null;
+    const partBox = selExtra?.kind === "detail" ? shapeOf(selected)?.box : undefined, ownerBox = partOwner ? shapeOf(partOwner)?.box : undefined;
+    const wrapper = Boolean(partBox && ownerBox && sameBox(partBox, ownerBox));
+    const onOwnPart = selExtra?.kind === "detail" && !wrapper && Boolean(selected && hitPath.includes(selected));
+    let grab = onOwnPart ? null : movable(selected) && selected && hitPath.includes(selected) ? selected : chosen.length > 1 ? chosen.find((c) => movable(c) && hitPath.includes(c)) ?? null : !touch && hitNode && movable(hitNode) ? hitNode : null;
     // What's inside another selected element goes with it.
-    const group = grab && chosen.length > 1 && chosen.includes(grab) && index ? loose.filter((x) => movable(x) && !loose.some((y) => y !== x && pathTo(index, x, up).includes(y))) : grab ? [grab] : [];
+    let group = grab && chosen.length > 1 && chosen.includes(grab) && index ? loose.filter((x) => movable(x) && !loose.some((y) => y !== x && pathTo(index, x, up).includes(y))) : grab ? [grab] : [];
+    let free=grab?freeDragOf(grab,group):undefined;
+    const analytic=grab&&free?analyticDragOf(grab,free.ids,p):undefined;
+    // Only movable by its measured plane, and that isn't there (yet): this press doesn't move it, but it is still a
+    // click (it picks, a second click goes inside) and never just nothing (it used to be swallowed whole).
+    if (free && free.ids.some(needsPlaneMove) && !analytic) { grab = null; group = []; free = undefined; }
     const starts = new Map(group.map((x) => [x, shapeOf(x)?.box] as const).filter((v): v is [string, Box] => Boolean(v[1])));
     if (grab && !chosen.includes(grab)) select(grab);
     if (grab && motionLive) { setMotionLive(false); send({ type: "motionLive", on: false }); }
-    const free=grab?freeDragOf(grab,group):undefined;
-    const analytic=grab&&free?analyticDragOf(grab,free.ids,p):undefined;
-    if(free&&free.ids.some(needsPlaneMove)&&!analytic)return;
     let partMove: PartMove | undefined;
     if (!grab && !panning && !e.shiftKey && selected && hitPath.includes(selected) && lookTarget && selExtra?.kind === "detail" && styleState === "normal") {
       const measured = layout?.items.find(item => item.kind === "detail" && item.owner === selExtra.owner && item.key === selExtra.key);
@@ -1227,7 +1261,7 @@ function StudioDocument() {
     // The object first, inside it on a second click, the deepest with Ctrl/⌘ (clickPick).
     const before = d.before ?? null;
     pickPoint(p, ids => {
-      const target = clickPick(ids, alt ? selected : before, { deep: deepSelection, deepest, cycle: alt, isPart: (x) => x.startsWith("detail:"), pathOf: (x) => pathTo(index, x, up) }) ?? index.root;
+      const target = clickPick(ids, alt ? selected : before, { deep: deepSelection, deepest, cycle: alt, isPart: (x) => x.startsWith("detail:"), pathOf: (x) => pathTo(index, x, up), boxOf: (x) => shapeOf(x)?.box }) ?? index.root;
       if (shift && target && isFree(index.nodes.get(target)?.node.type)) return toggleChosen(target);
       select(target);
     });
@@ -1378,6 +1412,11 @@ function StudioDocument() {
         to = nearer && nearer.zoom >= v.zoom * 1.15 ? nearer : null;
       }
       if (!to) return;
+      // A part already in sight is never made smaller to frame it whole (a header is wider than the canvas's free
+      // part: dropping a search into it made the whole page jump away from where the owner was working).
+      const seenW = Math.min(s.box.x + s.box.w, v.canvas.w) - Math.max(s.box.x, 0), seenH = Math.min(s.box.y + s.box.h, v.canvas.h) - Math.max(s.box.y, 0);
+      const inSight = seenW > 0 && seenH > 0 && seenW * seenH >= 0.3 * Math.min(s.box.w * s.box.h, v.canvas.w * v.canvas.h);
+      if (inSight && to.zoom < v.zoom - 1e-3) return;
       // A view of its own choosing: the next pick doesn't glide "back" to where the drag began.
       homeView.current = null;
       v.glide(to);
@@ -1501,7 +1540,7 @@ function StudioDocument() {
           if (selected !== focus.id) return select(focus.id);
           return closeFocus();
         }
-        setSelected((s) => parentOf(s));
+        setSelected((s) => outOf(s));
         return;
       }
       if (!mod && k === "f" && selected && !focus && !e.altKey && !e.shiftKey) {
@@ -1668,13 +1707,17 @@ function StudioDocument() {
   /* ----------------------------------------------------------- drawing */
 
   /** An inner object's kind by name: a box inside a widget is a box, never a "section". */
-  const detailKind = (kind: PagesAPI.LookKind) => (kind === "box" ? tr("صندوق", "Box") : typeLabel(kind));
+  const detailKind = (kind: PagesAPI.LookKind, drawing?: "canvas" | "svg") => (drawing === "canvas" ? tr("رسم متحرك", "Live drawing") : drawing === "svg" ? tr("رسمة", "Drawing") : kind === "box" ? tr("صندوق", "Box") : typeLabel(kind));
   const label = (sid: string) => {
     const x = extras.get(sid);
     if (x?.kind === "region") return x.region === "header" ? tr("الهيدر", "Header") : tr("الفوتر", "Footer");
     if (x?.kind === "block" || sid.startsWith("block:")) return `${tr("مشهد", "Scene")} · ${BLOCK_LABEL[x?.kind === "block" ? x.block : sid.slice(6)]?.() ?? sid}`;
     if (x?.kind === "part") return x.count > 1 ? `${partLabel(x.name)} ${x.n + 1}` : partLabel(x.name);
-    if (x?.kind === "detail") return x.name ? partLabel(x.name) : x.label ? `${detailKind(x.lookKind)} · ${x.label}` : detailKind(x.lookKind);
+    // A part of a theme library piece says the words it shows or draws (its "Box · …" said nothing of a canvas).
+    if (x?.kind === "detail") {
+      const said = x.label ?? (x.words?.length ? x.words.map((w) => w.shown).join(" · ").slice(0, 40) : undefined);
+      return x.name ? partLabel(x.name) : said ? `${detailKind(x.lookKind, x.tag)} · ${said}` : detailKind(x.lookKind, x.tag);
+    }
     if (x?.kind === "auto") return x.label ? `${tagLabel(x.tag)} · ${x.label.length > 30 ? `${x.label.slice(0, 30)}…` : x.label}` : tagLabel(x.tag);
     if (x?.kind === "slot" || sid.startsWith("slot:")) {
       const path = x?.kind === "slot" ? x.path : sid.split(":").slice(2).join(":");
@@ -1698,12 +1741,16 @@ function StudioDocument() {
     const style = { left: seen.box.x - frameBox.x, top: seen.box.y - frameBox.y, width: seen.box.w, height: seen.box.h };
     // Turned, skewed or tipped: its real outline is drawn, and the box around it only hinted.
     const quad = kind !== "parent" && s.outline && !outlineIsBox(s.outline, s.box) ? s.outline : null;
-    // Tiny on screen: a ring around it, so what's selected (or about to be) can be seen.
+    // Tiny on screen: a ring around it, so what's selected (or about to be) can be seen. Thin and long (a line of
+    // small words across a library piece, a rule): a pill hugging it, not a circle as wide as it is (that one
+    // covered the whole piece and its name went off the side).
     const tiny = kind !== "parent" && Math.min(s.box.w, s.box.h) < TINY_SEEN;
-    const ring = Math.max(s.box.w, s.box.h) + 14;
+    const round = Math.max(s.box.w, s.box.h) <= 64;
+    const ringW = (round ? Math.max(s.box.w, s.box.h) : Math.max(s.box.w, TINY_SEEN)) + 14;
+    const ringH = (round ? Math.max(s.box.w, s.box.h) : Math.max(s.box.h, TINY_SEEN)) + 14;
     const cls = quad
       ? (kind === "selected" ? "border border-dashed border-accent-400/40" : "border border-dashed border-accent-300/30")
-      : kind === "selected" ? "border-2 border-accent-400 bg-accent-400/[0.06]" : kind === "hover" ? "border border-dashed border-accent-300/90" : "border border-accent-400/35";
+      : kind === "selected" ? "border-2 border-accent-400 bg-accent-400/6" : kind === "hover" ? "border border-dashed border-accent-300/90" : "border border-accent-400/35";
     // Where it goes on past the frame, its side is dashed.
     const cut = { borderTopStyle: seen.above ? "dashed" : undefined, borderBottomStyle: seen.below ? "dashed" : undefined } as const;
     return (
@@ -1713,19 +1760,19 @@ function StudioDocument() {
           <polygon points={quad.map((pt) => `${pt.x - frameBox.x},${pt.y - frameBox.y}`).join(" ")} fill="currentColor" fillOpacity={kind === "selected" ? 0.06 : 0} stroke="currentColor" strokeWidth={kind === "selected" ? 2 : 1} strokeDasharray={kind === "selected" ? undefined : "4 3"} strokeLinejoin="round" />
         </svg>
       ) : null}
-      {tiny ? <div className={`pointer-events-none absolute rounded-full ${kind === "selected" ? "border-2 border-accent-400/80 bg-accent-400/[0.08]" : "border border-dashed border-accent-300/80"}`} style={{ left: s.box.x + s.box.w / 2 - frameBox.x - ring / 2, top: s.box.y + s.box.h / 2 - frameBox.y - ring / 2, width: ring, height: ring }} data-testid={`studio-${kind}-ring`} /> : null}
+      {tiny ? <div className={`pointer-events-none absolute rounded-full ${kind === "selected" ? "border-2 border-accent-400/80 bg-accent-400/8" : "border border-dashed border-accent-300/80"}`} style={{ left: s.box.x + s.box.w / 2 - frameBox.x - ringW / 2, top: s.box.y + s.box.h / 2 - frameBox.y - ringH / 2, width: ringW, height: ringH }} data-testid={`studio-${kind}-ring`} data-pill={round ? undefined : "1"} /> : null}
       <div className={`pointer-events-none absolute ${cls}`} style={{ ...style, ...cut }} data-testid={`studio-${kind}`} data-cut={seen.above || seen.below ? "1" : undefined} data-quad={quad ? "1" : undefined}>
         {kind !== "parent" ? (
           // Above the box; inside it when the box touches the top of the frame (or goes on above it).
           // A tiny one's name stands beside its ring, clear of its handles and its turning knob.
-          <span className={`absolute inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] ${tiny ? "start-full top-1/2 ms-5 -translate-y-1/2" : `start-0 ${style.top < 24 || seen.above ? "top-0" : "-top-6"}`} ${kind === "selected" ? "bg-accent-500 text-white" : "bg-surface-900/90 text-white/85"}`} data-testid={`studio-${kind}-name`}>
+          <span className={`absolute inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] ${tiny && round ? "inset-s-full top-1/2 ms-5 -translate-y-1/2" : `inset-s-0 ${style.top < 24 || seen.above ? "top-0" : "-top-6"}`} ${kind === "selected" ? "bg-accent-500 text-white" : "bg-surface-900/90 text-white/85"}`} data-testid={`studio-${kind}-name`}>
             {seen.above ? <span aria-hidden="true">↑</span> : null}
             <span>{label(sid!)}</span>
             {/* Its own size: along its real sides when it's turned, not the box around it. */}
             {kind === "selected" ? <span className="opacity-75" dir="ltr" data-testid="studio-selected-size">{quad && quad.length === 4 ? `${Math.round(Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y) / zoom)}×${Math.round(Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y) / zoom)}` : `${Math.round(s.box.w / zoom)}×${Math.round(s.box.h / zoom)}`}</span> : null}
           </span>
         ) : null}
-        {kind === "selected" && seen.below ? <span className="absolute bottom-1 start-1/2 -translate-x-1/2 rounded-full bg-accent-500 px-1.5 text-[11px] text-white" aria-hidden="true">↓</span> : null}
+        {kind === "selected" && seen.below ? <span className="absolute bottom-1 inset-s-1/2 -translate-x-1/2 rounded-full bg-accent-500 px-1.5 text-[11px] text-white" aria-hidden="true">↓</span> : null}
       </div>
       </Fragment>
     );
@@ -1738,12 +1785,26 @@ function StudioDocument() {
     if (n) return n.type === "roseBlock" ? tr("مشهد", "Scene") : typeLabel(n.type);
     const x = extras.get(pid);
     if (x?.kind === "part") return partLabel(x.name);
-    if (x?.kind === "detail") return x.name ? partLabel(x.name) : detailKind(x.lookKind);
+    if (x?.kind === "detail") return x.name ? partLabel(x.name) : detailKind(x.lookKind, x.tag);
     if (x?.kind === "auto") return tagLabel(x.tag);
     if (x?.kind === "slot") return x.edit === "media" ? (x.media === "video" ? typeLabel("video") : typeLabel("image")) : x.link ? typeLabel("button") : typeLabel("text");
     return pid.startsWith("block:") ? tr("مشهد", "Scene") : typeLabel("text");
   };
   const parentOf = (sid: string | null) => (sid && index ? pathTo(index, sid, up).slice(-2, -1)[0] ?? null : null);
+  /**
+   * One step out (Escape): what holds it, past inner parts that only wrap it or are drawn as what holds them (a
+   * menu's list item around its link, its list filling the menu): from a link Escape is the menu at once.
+   */
+  const outOf = (sid: string | null) => {
+    const from = shapeOf(sid)?.box;
+    let at = parentOf(sid);
+    while (at?.startsWith("detail:")) {
+      const box = shapeOf(at)?.box, above = parentOf(at), aboveBox = shapeOf(above)?.box;
+      if (!box || !(from && sameBox(box, from) || aboveBox && sameBox(box, aboveBox))) break;
+      at = above;
+    }
+    return at;
+  };
   const selNode = selected ? index?.nodes.get(selected) : undefined;
   const selShape = shapeOf(selected);
   const selExtra = selected ? extras.get(selected) : undefined;
@@ -2387,12 +2448,25 @@ function StudioDocument() {
     const size = sizeOf(node.id) ?? { w: change.start.w, h: change.start.h };
     const group = scaleContents && Boolean(node.children?.length) && change.frame;
     // Group scaling preserves its original layout context, including auto and %
-    // dimensions. Only ordinary frame resizing converts flow to free placement.
-    const free = Boolean(placedOn(node, screen)) || !group && canvasMode === "free";
+    // dimensions. An element in its holder's rows is sized where it is (its own
+    // offset keeps the side not dragged still), as it is moved (keepsRow): taking
+    // it out of the rows to size it made its neighbours close up under it.
+    const free = Boolean(placedOn(node, screen));
     const patch = group
       ? scaleContentsPatch(node, screen, change.start, change.box, size, group.current.w / group.start.w, zoom, parentScaleOf(node.id))
-      : resizePatch(node, screen, change.start, change.box, size, w, h, holder, zoom, rtl, free, parentScaleOf(node.id));
-    return patch ? [...(free && !placedOn(node, screen) && parentId ? pinHolder(parentId) : []), styleOp(node, screen, patch)] : [];
+      : resizePatch(node, screen, change.start, change.box, size, w, h, holder, zoom, rtl, free, parentScaleOf(node.id), free ? undefined : flowAnchor(node.id, change.start));
+    return patch ? [styleOp(node, screen, patch)] : [];
+  };
+  /** How its holder places a flow element again at a new size (canvasManipulation.ts flowAnchorOf). */
+  const flowAnchor = (sid: string, seen: Box): Pt => {
+    const parentId = index?.nodes.get(sid)?.parentId ?? null, n = nodeOf(sid), parent = parentId ? nodeOf(parentId) : undefined;
+    const holder = parentId ? holdsOf(parentId) : null;
+    if (!n || !parent || !holder || !index) return { x: 0, y: 0 };
+    const flow = (index.nodes.get(parentId!)?.children ?? []).filter((c) => { const m = nodeOf(c); return Boolean(m && !placedOn(m, screen) && shapeOf(c)); });
+    // Where its holder lays it out: its own offset taken off.
+    const unit = zoom * parentScaleOf(sid);
+    const laid = { ...seen, x: seen.x - lookNum(n, "moveX", 0) * unit, y: seen.y - lookNum(n, "moveY", 0) * unit };
+    return flowAnchorOf({ seen: laid, holder, row: shownLook(parent, screen, "direction") === "row", justify: shownLook(parent, screen, "justify"), align: shownLook(n, screen, "self") ?? shownLook(parent, screen, "align"), at: flow.indexOf(sid), count: flow.length, rtl });
   };
   const lookNum = (n: PagesAPI.PageTreeNode, key: string, or: number) => {
     const v = Number(shownLook(n, screen, key));
@@ -2422,6 +2496,24 @@ function StudioDocument() {
     const r = (v: number) => Math.round(Math.max(-9999, Math.min(9999, v)) * 10) / 10;
     const unit = zoom * parentScaleOf(sid);
     send({ type: "previewLook", nodeId: sid, vars: { "--pt-x": `${r(lookNum(n, "moveX", 0) + by.x / unit)}px`, "--pt-y": `${r(lookNum(n, "moveY", 0) + by.y / unit)}px` } });
+  };
+  /**
+   * Moved freely but kept in its holder's rows (free move, not placed by % over its holder): it goes by its own
+   * offset, as the arrow keys move it, so what stands beside it in the rows stays where it is and it keeps its own
+   * size. Taking it out of the rows made its neighbours close up under it (a header's search jumped into the
+   * menu's place when the menu was moved) and froze its size (a link added to the menu then spilled out of it).
+   */
+  const keepsRow = (sid: string) => {
+    const n = nodeOf(sid);
+    return Boolean(n && canvasMode === "free" && !placedOn(n, screen));
+  };
+  /** Its own offset (page px) after a move by `by` screen pixels, for one that keeps its place in the rows. */
+  const rowOffset = (sid: string, by: Pt): Pt | null => {
+    const n = nodeOf(sid);
+    const unit = zoom * parentScaleOf(sid);
+    if (!n || !(unit > 0)) return null;
+    const r = (v: number) => Math.round(Math.max(-9999, Math.min(9999, v)) * 10) / 10;
+    return { x: r(lookNum(n, "moveX", 0) + by.x / unit), y: r(lookNum(n, "moveY", 0) + by.y / unit) };
   };
   /** A drag of what's placed freely: the grabbed one and those selected with it in the same holder, and what's beside them. */
   const freeDragOf = (grab: string, group: string[]): FreeDrag | undefined => {
@@ -2532,10 +2624,13 @@ function StudioDocument() {
     const box = f.ids.length > 1 ? { ...f.start, x: f.start.x + by.x, y: f.start.y + by.y } : lead;
     // Asked to go a way it can't, because it fills its holder and is kept inside it: said beside it (not a silent stop).
     const held = into ? null : heldAxis(f, { x: p.x - d.p.x, y: p.y - d.p.y }, by, dragPrefs);
-    setPlacing({ id: n.id, box, ...placeFor(placeBoxOf(n.id, lead), into?.box ?? f.holder, placedOn(n, screen)?.anchor ?? "center", rtl), ...(held ? { held } : {}) });
+    const offset = !into && keepsRow(n.id) ? rowOffset(n.id, by) : null;
+    setPlacing({ id: n.id, box, ...placeFor(placeBoxOf(n.id, lead), into?.box ?? f.holder, placedOn(n, screen)?.anchor ?? "center", rtl), ...(held ? { held } : {}), ...(offset ? { offset } : {}) });
     const preview: PagesAPI.PageDraftOp[] = [];
     for (const x of f.ids) {
       const moving = nodeOf(x), startBox = d.starts.get(x), measured = sizeOf(x);
+      // In its holder's rows it is shown moved by its own offset: nothing beside it moves (keepsRow).
+      if (moving && keepsRow(x)) { previewMove(x, by); continue; }
       if (!moving || !startBox || !measured) continue;
       const parentId = index?.nodes.get(x)?.parentId;
       if (!placedOn(moving, screen) && parentId) preview.push(...pinHolder(parentId));
@@ -2649,6 +2744,8 @@ function StudioDocument() {
     const order = inTreeOrder(index, f.ids);
     let first: string | null = null;
     let added = 0;
+    // Moved in its holder's rows: its own offset is saved (keepsRow), and the frame's preview of it is let go after.
+    let inRows = false;
     // Copies beside their originals go in from the last, so the places counted stay right.
     for (const x of copy && !into ? [...order].reverse() : order) {
       const n = nodeOf(x);
@@ -2656,6 +2753,11 @@ function StudioDocument() {
       const was = n ? placedOn(n, screen) : null;
       const parentId = index.nodes.get(x)?.parentId;
       if (!n || !s || !parentId) continue;
+      if (!into && !copy && keepsRow(x)) {
+        const offset = rowOffset(x, by);
+        if (offset) { ops.push(styleOp(n, screen, { moveX: offset.x || null, moveY: offset.y || null })); inRows = true; }
+        continue;
+      }
       const measured = sizeOf(x) ?? { w: s.w, h: s.h };
       const sourceScale = parentScaleOf(x), targetScale = into ? holderScaleOf(into.id) ?? sourceScale : sourceScale;
       const seen = { ...s, x: s.x + by.x, y: s.y + by.y };
@@ -2686,6 +2788,8 @@ function StudioDocument() {
     if (!ops.length) { clearGeometry(); return unpreview(d); }
     void change(copy ? tr("نسخة", "Copy") : into ? tr("نقل لجوّا", "Move into") : tr("المكان", "Place"), ops, first ?? undefined).finally(() => {
       unpreview(d); clearGeometry();
+      // Its offset is saved and drawn by the page now: what the drag showed is let go (it would hold the old one).
+      if (inRows) send({ type: "previewLook", nodeId: d.grab!, vars: null });
       // Into another part: the view comes to that part, so where it landed is in sight.
       if (into && dragPrefs.follow) frameOnPart(into.id);
     });
@@ -2790,6 +2894,7 @@ function StudioDocument() {
           </button>
         ) : null}
         {EDITABLE.has(target.type) ? <ContentPanel node={target} lang={shopLang} busy={busy} onOps={onOps} /> : null}
+        {target.type === "lib" && !part ? <LibraryPanel key={`lib:${target.id}`} node={target} lang={shopLang} busy={busy} onOps={onOps} /> : null}
         {target.type === "heading" || target.type === "text" ? <CurvePanel node={target} busy={busy} onOps={onOps} /> : null}
         {target.type === "slider" && part && /^slide-\d+$/.test(part.id) ? (
           <SlidePanel key={`${target.id}:${part.id}`} node={target} index={Number(part.id.slice(6))} lang={shopLang} busy={busy} onOps={onOps} onShow={(i) => send({ type: "slideTo", nodeId: target.id, i })} />
@@ -3003,7 +3108,7 @@ function StudioDocument() {
     if (leftTab === "styles" && siteOpen) return siteInspector();
     if (focus && !focusAll && index && nodeOf(focus.id)) return focusInspector();
     if (themeOpen) {
-      return <ThemePanel themes={withOwnedTheme(themesQ.data?.themes ?? [], settings.data?.header)} failed={themesQ.isError} current={currentTheme} preview={themePreview} mode={themeMode} currentMode={savedTheme?.mode ?? null} original={settings.data?.header?.storeDesign?.mode !== "cms" && who.industry === "fashion" && who.audience === "women"} onPreview={(t) => { if (busy) return; setThemePreview(t); setThemeMode(undefined); }} onMode={(mode) => { if (!busy) setThemeMode(mode); }} saving={themeSaving || busy} onSave={() => setAsking({ kind: "theme" })} />;
+      return <ThemePanel themes={withOwnedTheme(themesQ.data?.themes ?? [], settings.data?.header)} failed={themesQ.isError} current={currentTheme} preview={themePreview} mode={themeMode} currentMode={savedTheme?.mode ?? null} original={ownsRose(settings.data?.header) && settings.data?.header?.storeDesign?.mode !== "cms"} onPreview={(t) => { if (busy) return; setThemePreview(t); setThemeMode(undefined); }} onMode={(mode) => { if (!busy) setThemeMode(mode); }} saving={themeSaving || busy} onSave={() => setAsking({ kind: "theme" })} />;
     }
     if (!selected || !index) {
       return (
@@ -3019,8 +3124,8 @@ function StudioDocument() {
       );
     }
     if (multi) return <><MultiPanel names={chosen.map(label)} busy={busy} actions={multiActions} /><div className="mt-3 space-y-2 rounded-xl border border-white/10 p-3" data-testid="studio-fixed-spacing">
-      <label className="block text-xs text-white/60">{tr("مسافة ثابتة (بكسل)","Fixed gap (px)")}<input type="number" min={0} max={2000} value={fixedGap} disabled={busy} onChange={e=>{const value=Number(e.target.value);if(Number.isFinite(value)&&value>=0&&value<=2000)setFixedGap(value);}} className="mt-1 w-full rounded bg-surface-925 px-2 py-1" /></label>
-      <div className="flex gap-2">{(["x","y"] as const).map(axis=><button type="button" key={axis} disabled={busy} onClick={()=>applyFixedGap(axis)} className="rounded bg-white/[0.06] px-2 py-1 text-xs" data-testid={`studio-spacing-${axis}`}>{axis==="x"?tr("أفقي","Horizontal"):tr("رأسي","Vertical")}</button>)}</div>
+      <label className="block text-xs text-white/60">{tr("مسافة ثابتة (بكسل)","Fixed gap (px)")}<input type="number" min={0} max={2000} value={fixedGap} disabled={busy} onChange={e=>{const value=Number(e.target.value);if(Number.isFinite(value)&&value>=0&&value<=2000)setFixedGap(value);}} className="mt-1 w-full rounded-sm bg-surface-925 px-2 py-1" /></label>
+      <div className="flex gap-2">{(["x","y"] as const).map(axis=><button type="button" key={axis} disabled={busy} onClick={()=>applyFixedGap(axis)} className="rounded-sm bg-white/6 px-2 py-1 text-xs" data-testid={`studio-spacing-${axis}`}>{axis==="x"?tr("أفقي","Horizontal"):tr("رأسي","Vertical")}</button>)}</div>
     </div></>;
     return (
       <div className="space-y-3" data-insp-list="">
@@ -3028,7 +3133,7 @@ function StudioDocument() {
           {selPath.map((pid, i) => (
             <span key={pid} className="flex items-center gap-1">
               {i ? <span className="inline-block ltr:-scale-x-100">‹</span> : null}
-              <button type="button" onClick={() => select(pid, true)} className={`rounded px-1 hover:bg-white/[0.06] ${pid === selected ? "text-white" : ""}`}>
+              <button type="button" onClick={() => select(pid, true)} className={`rounded-sm px-1 hover:bg-white/6 ${pid === selected ? "text-white" : ""}`}>
                 {crumb(pid)}
               </button>
             </span>
@@ -3038,7 +3143,7 @@ function StudioDocument() {
           <div className="text-base font-semibold">{label(selected)}</div>
           <div className="mt-0.5 font-mono text-[11px] text-white/35" dir="ltr">{selExtra?.kind === "slot" ? selExtra.path : selected}</div>
         </div>
-        {selFree && selFree.type !== "page" ? <div data-insp-as="behaviour" className="space-y-3"><PerfPanel key={`perf:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /><WhenPanel key={`when:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /></div> : null}
+        {selFree && selFree.type !== "page" ? <div data-insp-as="behaviour" className="space-y-3"><SettingMarks key={`marks:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /><PerfPanel key={`perf:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /><WhenPanel key={`when:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /></div> : null}
         {/* One small row: the element opened on its own, then its tools by name (elementTools.ts). */}
         <ElementToolsCard tools={selFree && selFree.type !== "page" && !focus ? elementTools(selFree, nodeOf(selNode?.parentId), selNode?.parentId && selNode.parentId !== index.root ? label(selNode.parentId) : "") : []} busy={busy} onGo={runTool}>
           {selected && selected !== index.root && shapeOf(selected) && focus?.id !== selected ? (
@@ -3116,8 +3221,13 @@ function StudioDocument() {
             live={selExtra.kind === "detail" && !partContent && lookTarget.kind === "text" && (ownerType === "countdown" || ownerType === "clock")}
             count={selExtra.kind === "detail" || selExtra.kind === "part" ? selExtra.count : 1}
             onOwner={selExtra.kind === "detail" || selExtra.kind === "auto" ? () => select(ownerId ?? index!.root, true) : undefined}
+            drawing={selExtra.kind === "detail" && ownerType === "lib" ? selExtra.tag : undefined}
           />;
         })() : null}
+        {/* A click inside a theme library piece picks a part of it: the piece's own words, sizes and colours stay at hand. */}
+        {selExtra?.kind === "detail" && !selectedRegion && nodeOf(selExtra.owner.slice(2))?.type === "lib" ? (
+          <LibraryPanel key={`lib:${selExtra.owner}`} node={nodeOf(selExtra.owner.slice(2))!} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} part={{ words: selExtra.words ?? [], drawing: selExtra.tag }} />
+        ) : null}
 
         {partContent ? <fieldset disabled={busy} className="space-y-2 rounded-xl border border-white/10 p-3" data-testid="studio-part-content">
           <Field label={tr("النص", "Text")} value={partContent.binding.value} multiline={partContent.binding.line === undefined && partContent.part.lookKind === "text"} testId="studio-part-words" onSave={value => savePartContent(selected, value)} />
@@ -3133,7 +3243,7 @@ function StudioDocument() {
             }
           }} /> : null}
         </fieldset> : null}
-        {selExtra?.kind === "detail" && !selectedRegion && !partContent && selExtra.lookKind === "text" ? <p className="text-xs leading-5 text-white/60" data-testid="studio-part-source">{nodeOf(selExtra.owner.slice(2))?.type === "countdown" ? tr("هذا رقم حي يحسبه العدّاد. لتغيير قيمته، افتح إعدادات العنصر الأصلي وعدّل موعد العدّ. يمكنك تغيير خطه وشكله هنا.", "This is a live countdown value. Open Owner settings to change the end time. Its type and appearance can be changed here.") : tr("محتوى هذا الجزء مرتبط ببيانات العنصر. افتح إعدادات العنصر الأصلي لتعديله؛ الشكل والخط قابلان للتعديل هنا.", "This content comes from the object's data. Open Owner settings to edit its source; its appearance and typography can be edited here.")}</p> : null}
+        {selExtra?.kind === "detail" && !selectedRegion && !partContent && selExtra.lookKind === "text" && nodeOf(selExtra.owner.slice(2))?.type !== "lib" ? <p className="text-xs leading-5 text-white/60" data-testid="studio-part-source">{nodeOf(selExtra.owner.slice(2))?.type === "countdown" ? tr("هذا رقم حي يحسبه العدّاد. لتغيير قيمته، افتح إعدادات العنصر الأصلي وعدّل موعد العدّ. يمكنك تغيير خطه وشكله هنا.", "This is a live countdown value. Open Owner settings to change the end time. Its type and appearance can be changed here.") : tr("محتوى هذا الجزء مرتبط ببيانات العنصر. افتح إعدادات العنصر الأصلي لتعديله؛ الشكل والخط قابلان للتعديل هنا.", "This content comes from the object's data. Open Owner settings to edit its source; its appearance and typography can be edited here.")}</p> : null}
 
 
         {selExtra?.kind === "slot" && selExtra.edit === "list" ? (
@@ -3257,6 +3367,7 @@ function StudioDocument() {
               words={(fieldValue(selSection, shopLang, main, []) ?? {}) as Record<string, unknown>}
               busy={busy}
               onSet={(path, value, inLanguage) => void setField(selSection.id, path, value, inLanguage ? shopLang : main)}
+              rose={wearsRose(settings.data?.header)}
             />
             <ConvertPanel section={selSection as OldSection} main={main} rose={roseOf(selSection as OldSection)} busy={busy} onConvert={() => convertOld([selected!])} />
           </>
@@ -3287,7 +3398,7 @@ function StudioDocument() {
               />
             ) : null}
             {topAt >= 0 ? (
-              <button type="button" className="rounded-lg bg-white/[0.06] px-2 py-1 text-xs hover:bg-white/[0.1]" disabled={busy} onClick={() => void run(tr("مكان تلقائي", "Automatic place"), [{ op: "placeBlock", block: selBlock as "seasons", index: null }])}>
+              <button type="button" className="rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10" disabled={busy} onClick={() => void run(tr("مكان تلقائي", "Automatic place"), [{ op: "placeBlock", block: selBlock as "seasons", index: null }])}>
                 {tr("رجوع لمكانه التلقائي", "Back to its automatic place")}
               </button>
             ) : null}
@@ -3349,11 +3460,14 @@ function StudioDocument() {
             {selFree.type === "component" ? <ComponentInstancePanel node={selFree} components={componentsQ.data} lang={shopLang} busy={busy} onProps={(props) => void change(say("نسخة المكوّن|Component instance|מופע רכיב"), [{ op: "setProps", nodeId: selFree.id, props }])} onEdit={(cid) => window.location.assign(`/studio/${encodeURIComponent(cid)}?from=${encodeURIComponent(id)}`)} onDetach={(variant) => detachInstance(selFree, variant)} /> : null}
             {selFree.type === "svg" ? <SvgPanel key={selFree.id} node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "popup" ? <PopupPanel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "lib" ? <LibraryPanel key={`lib:${selFree.id}`} node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {(BLOCK_KINDS as readonly string[]).includes(selFree.type) ? <ContentBlocksPanel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "instrument" ? <InstrumentPanel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "chart" ? <ChartPanel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "clock" ? <ClockPanel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "model3d" ? <Model3dPanel key={selFree.id} node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "game" ? <GameStagePanel key={`game:${selFree.id}`} node={selFree} lang={shopLang} busy={busy} colours={templateColours} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "glScene" ? <GlScenePanel key={`gl:${selFree.id}`} node={selFree} mode="element" lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "product360" ? <Product360Panel node={selFree} lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "video" ? <div data-insp-as="look"><VideoOverlayPanel node={selFree} screen={screen} busy={busy} onOps={(l, ops) => void change(l, ops)} onPreview={(vars) => send({ type: "previewLook", nodeId: selected, vars })} /></div> : null}
             <InspectorGroup id="look" />
@@ -3404,7 +3518,9 @@ function StudioDocument() {
               }}
               onPlay={() => send({ type: "motionPlay", nodeId: selected })}
             />
-            {selFree.type === "image" || selFree.type === "slider" ? <PictureFxPanel key={`glfx:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} onTry={() => send({ type: "motionGlfx", nodeId: selFree.id })} /> : null}
+            {selFree.type === "image" ? <Photo3dPanel key={`p3d:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "image" ? <PopOutPanel key={`pop:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "image" || selFree.type === "slider" || selFree.type === "video" ? <PictureFxPanel key={`glfx:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} onTry={() => send({ type: "motionGlfx", nodeId: selFree.id })} /> : null}
             {selFree.type !== "page" ? <ScrollEffectsPanel key={`scroll:${selFree.id}`} node={selFree} sections={pageKids.filter((n) => n.type === "section")} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {WORLD_HOSTS.has(selFree.type) ? (
               <WorldPanel
@@ -3428,6 +3544,10 @@ function StudioDocument() {
             <EdgesPanel key={`edges:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} />
             {selFree.type === "section" ? <ParticlesPanel node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             {selFree.type === "section" ? <ScenePanel node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "section" ? <GlScenePanel key={`glbg:${selFree.id}`} node={selFree} mode="bg" lang={shopLang} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "section" ? <ShaderPanel key={`shader:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "section" ? <TrailPanel node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
+            {selFree.type === "stack" || selFree.type === "grid" || selFree.type === "cell" ? <SpacePanel key={`space:${selFree.id}`} node={selFree} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
             <InspectorGroup id="behaviour" />
             <TriggersPanel key={`triggers:${selFree.id}`} node={selFree} lang={shopLang} targets={[...index.nodes.values()].filter(x => x.node.type !== "page").map(x => ({ id: x.node.id, label: x.node.name || typeLabel(x.node.type), type: x.node.type }))} busy={busy} onOps={(label, ops) => void change(label, ops)} onTest={(i, fail) => send({ type: "motionTriggerTest", nodeId: selFree.id, index: i, ...(fail ? { fail: true } : {}) })} />
             <VisualControlsPanel key={`visual:${selFree.id}`} node={selFree} targets={[...index.nodes.values()].filter(x => x.node.type !== "page").map(x => ({ id: x.node.id, label: x.node.name || x.node.type }))} busy={busy} onOps={(label, ops) => void change(label, ops)} onTest={event => send({ type: "testInteraction", nodeId: selFree.id, event })} />
@@ -3455,7 +3575,7 @@ function StudioDocument() {
         {selFree&&!['page','section','cell','columns'].includes(selFree.type)?<>
           <div className="space-y-2 rounded-xl border border-white/10 p-3" data-testid="studio-movement">
             <div className="text-xs text-white/70">{tr("اتجاه التحريك داخل الحاوية","Movement within the container")}</div>
-            <div className="grid grid-cols-2 gap-1">{([['vertical',tr("رأسي فقط","Vertical only")],['horizontal',tr("أفقي فقط","Horizontal only")],['both',tr("المحوران داخل الحاوية","Both axes inside")],['free',tr("حر","Free")]] as const).map(([mode,label])=><button type="button" key={mode} disabled={busy} aria-pressed={movementOf(selFree,screen)===mode} className={`rounded px-2 py-1.5 text-xs ${movementOf(selFree,screen)===mode?'bg-accent-500/30':'bg-white/[0.06]'}`} data-testid={`studio-movement-${mode}`} onClick={()=>{setCanvasMode("free");saveCanvasMode("free");void change(tr("اتجاه التحريك","Movement direction"),[styleOp(selFree,screen,{movement:mode})]);}}>{label}</button>)}</div>
+            <div className="grid grid-cols-2 gap-1">{([['vertical',tr("رأسي فقط","Vertical only")],['horizontal',tr("أفقي فقط","Horizontal only")],['both',tr("المحوران داخل الحاوية","Both axes inside")],['free',tr("حر","Free")]] as const).map(([mode,label])=><button type="button" key={mode} disabled={busy} aria-pressed={movementOf(selFree,screen)===mode} className={`rounded-sm px-2 py-1.5 text-xs ${movementOf(selFree,screen)===mode?'bg-accent-500/30':'bg-white/6'}`} data-testid={`studio-movement-${mode}`} onClick={()=>{setCanvasMode("free");saveCanvasMode("free");void change(tr("اتجاه التحريك","Movement direction"),[styleOp(selFree,screen,{movement:mode})]);}}>{label}</button>)}</div>
             {screen!=="base"?<button type="button" disabled={busy} className="text-[10px] text-white/50" data-testid="studio-movement-inherit" onClick={()=>void change(tr("اتجاه التحريك","Movement direction"),[styleOp(selFree,screen,{movement:null})])}>{tr("اتبع الشاشة الأكبر","Follow the larger screen")}</button>:null}
           </div>
           <LayoutConstraintsPanel key={`${selFree.id}:${screen}`} value={((selFree.style as Record<string,{constraints?:SizeConstraints}>|undefined)?.[screen]?.constraints)??{}} busy={busy} onChange={value=>setSizeConstraints(selFree,value)} />
@@ -3467,7 +3587,7 @@ function StudioDocument() {
         </label> : null}
 
         {selected === index.root || pageItemOf({ index, up, extras, pageIndex: indexAt, ids: makeIds() }, selected) ? (
-          <div className="space-y-2 rounded-xl border border-white/[0.08] p-3" data-testid="studio-add-section">
+          <div className="space-y-2 rounded-xl border border-white/8 p-3" data-testid="studio-add-section">
             <div className="text-xs font-medium text-white/70">
               {selected === index.root ? tr("قسم جديد بأعمدة، آخر الصفحة", "A new section with columns, at the end of the page") : tr("قسم جديد بأعمدة، بعد هاد", "A new section with columns, after this one")}
             </div>
@@ -3478,7 +3598,7 @@ function StudioDocument() {
           </div>
         ) : null}
 
-        {selected === index.root ? <div className="space-y-3 rounded-xl border border-white/[0.08] p-3" data-testid="studio-page-motion">
+        {selected === index.root ? <div className="space-y-3 rounded-xl border border-white/8 p-3" data-testid="studio-page-motion">
           <div className="text-xs font-medium text-white/70">{tr("حركة عناصر الصفحة", "Page element motion")}</div>
           <p className="text-[11px] leading-5 text-white/45">{tr("بتتطبق على عناصر هالصفحة وبتقدر تتراجع عنها. تشغيل الفيديو وحركة الموديل ثلاثي الأبعاد إلهم إعداداتهم الخاصة.", "Applies to this page's elements and can be undone. Video playback and 3D model movement have their own settings.")}</p>
           <MotionProfileFields value={pageMotion} onChange={setPageMotion} busy={busy} />
@@ -3507,7 +3627,7 @@ function StudioDocument() {
 
         {selected === index.root && index.nodes.get(index.root) ? <PageCursorPanel root={index.nodes.get(index.root)!.node} busy={busy} onOps={(l, ops) => void change(l, ops)} /> : null}
         {selected === index.root ? (
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] p-3 text-xs" data-testid="studio-page-smooth">
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-white/8 p-3 text-xs" data-testid="studio-page-smooth">
             <span className="text-white/75">
               {tr("سكرول ناعم للصفحة كلها", "Smooth scrolling for the whole page")}
               <span className="block text-[10px] text-white/40">{tr("مش للي طالب حركة أقل بجهازه.", "Not for whoever asked their device for less motion.")}</span>
@@ -3520,8 +3640,8 @@ function StudioDocument() {
         ) : null}
 
         <div className="flex flex-wrap gap-1">
-          <button type="button" onClick={zoomToSelected} className="rounded-lg bg-white/[0.06] px-2 py-1 text-xs hover:bg-white/[0.1]">{tr("تكبير على المحدد", "Zoom to selection")}</button>
-          {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="rounded-lg bg-white/[0.06] px-2 py-1 text-xs hover:bg-white/[0.1]">{tr("الأب (Esc)", "Parent (Esc)")}</button> : null}
+          <button type="button" onClick={zoomToSelected} className="rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10">{tr("تكبير على المحدد", "Zoom to selection")}</button>
+          {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10">{tr("الأب (Esc)", "Parent (Esc)")}</button> : null}
         </div>
       </div>
     );
@@ -3550,7 +3670,7 @@ function StudioDocument() {
         onClick={() => pick(f)}
         onMouseEnter={() => setHovered(f)}
         onMouseLeave={() => setHovered(null)}
-        className={`flex w-full truncate rounded-md py-0.5 pe-2 text-start text-[11px] ${selected === f ? "bg-accent-500/25 text-white" : hovered === f ? "bg-white/[0.06] text-white" : "text-white/55 hover:bg-white/[0.04]"}`}
+        className={`flex w-full truncate rounded-md py-0.5 pe-2 text-start text-[11px] ${selected === f ? "bg-accent-500/25 text-white" : hovered === f ? "bg-white/6 text-white" : "text-white/55 hover:bg-white/4"}`}
         style={{ paddingInlineStart: 20 + depth * 12 }}
         data-testid="studio-layer"
         data-node={f}
@@ -3605,9 +3725,9 @@ function StudioDocument() {
     <div>
       <input
         type="search" value={layerFind} onChange={(e) => setLayerFind(e.target.value)} placeholder={tr("دوّر بالطبقات", "Find in the layers")}
-        className="mb-1.5 w-full rounded-lg border border-white/[0.1] bg-surface-925 px-2 py-1 text-xs text-white" data-testid="studio-layer-find"
+        className="mb-1.5 w-full rounded-lg border border-white/10 bg-surface-925 px-2 py-1 text-xs text-white" data-testid="studio-layer-find"
       />
-      <button type="button" onClick={() => pick(index!.root)} className={`flex w-full rounded-md px-2 py-1 text-start text-xs ${selected === index!.root ? "bg-accent-500/25 text-white" : "text-white/70 hover:bg-white/[0.04]"}`} data-testid="studio-layer" data-node={index!.root}>
+      <button type="button" onClick={() => pick(index!.root)} className={`flex w-full rounded-md px-2 py-1 text-start text-xs ${selected === index!.root ? "bg-accent-500/25 text-white" : "text-white/70 hover:bg-white/4"}`} data-testid="studio-layer" data-node={index!.root}>
         {typeLabel("page")}
       </button>
       {[...extras].filter(([, extra]) => extra.kind === "region").filter(([sid]) => !layerMatch || layerMatch.has(sid)).map(([sid]) => <div key={sid}>
@@ -3627,7 +3747,7 @@ function StudioDocument() {
               onClick={(e) => pick(sid, e.shiftKey)}
               onMouseEnter={() => setHovered(sid)}
               onMouseLeave={() => setHovered(null)}
-              className={`flex w-full cursor-grab items-center gap-1.5 truncate rounded-md py-1 pe-2 ps-5 text-start text-xs ${selected === sid || chosen.includes(sid) ? "bg-accent-500/25 text-white" : hovered === sid ? "bg-white/[0.06] text-white" : "text-white/70 hover:bg-white/[0.04]"} ${sec && !sec.isVisible ? "opacity-45" : ""}`}
+              className={`flex w-full cursor-grab items-center gap-1.5 truncate rounded-md py-1 pe-2 ps-5 text-start text-xs ${selected === sid || chosen.includes(sid) ? "bg-accent-500/25 text-white" : hovered === sid ? "bg-white/6 text-white" : "text-white/70 hover:bg-white/4"} ${sec && !sec.isVisible ? "opacity-45" : ""}`}
               data-testid="studio-layer"
               data-node={sid}
             >
@@ -3677,10 +3797,9 @@ function StudioDocument() {
     const item = c ? pageItemOf(c, selected) : null;
     return item ? index?.nodes.get(item)?.node ?? null : null;
   })();
-  // The rose design (no store theme, a modest fashion store) draws old sections its own way: the home's
+  // The rose design (the store that picked it) draws old sections its own way: the home's
   // first HERO is its opening (it stays), the rest take the rose look that converting leaves behind.
-  const who = identityOf(settings.data?.header);
-  const roseDesign = !savedTheme?.id && who.industry === "fashion" && who.audience === "women";
+  const roseDesign = wearsRose(settings.data?.header);
   const roseOf = (s: OldSection): RoseRole | undefined => (!roseDesign ? undefined : pageQ.data?.slug === "/" && s.id === heroSection?.id ? "opening" : "look");
   /** The page's old sections (the old editor's), in order, with their data. */
   const oldOnPage = pageKids.flatMap((n) => {
@@ -3748,6 +3867,7 @@ function StudioDocument() {
       onWhere={setAddWhere}
       onAdd={(k) => addKind(k)}
       onDragKind={(k) => (adding.current = k)}
+      onBrowse={() => setLibraryOpen(true)}
       onSplit={(w) => addSection(w, addWhereNow === "before" ? "before" : "after")}
       motionNode={motionNode}
       motion={motionNode?.motion as Motion | undefined}
@@ -3766,7 +3886,7 @@ function StudioDocument() {
     {pageQ.data?.kind === "productTemplate" ? (
       <div className="mt-4 space-y-1" data-testid="add-product-detail">
         <div className="px-1 text-xs font-medium text-white/70">🛍 {say("صفحة المنتج|The product page|דף המוצר")}</div>
-        <button type="button" className="w-full rounded-lg bg-white/[0.04] px-2 py-1.5 text-start text-xs hover:bg-white/[0.08] disabled:opacity-40" disabled={busy} onClick={() => addNode({ id: makeIds()("pd"), type: "productDetail", props: {} }, addWhereNow, selected, undefined, say("تفاصيل المنتج|Product details|פרטי המוצר"))} data-testid="add-product-detail-button">{say("صور المنتج وألوانه ومقاساته وزر السلة|The product's pictures, colours, sizes and cart button|תמונות, צבעים, מידות וכפתור הסל")}</button>
+        <button type="button" className="w-full rounded-lg bg-white/4 px-2 py-1.5 text-start text-xs hover:bg-white/8 disabled:opacity-40" disabled={busy} onClick={() => addNode({ id: makeIds()("pd"), type: "productDetail", props: {} }, addWhereNow, selected, undefined, say("تفاصيل المنتج|Product details|פרטי המוצר"))} data-testid="add-product-detail-button">{say("صور المنتج وألوانه ومقاساته وزر السلة|The product's pictures, colours, sizes and cart button|תמונות, צבעים, מידות וכפתור הסל")}</button>
         <p className="px-1 text-[11px] leading-5 text-white/40">{say("أي عنوان أو نص أو صورة بتقدر تربطها بإسم المنتج أو سعره أو وصفه (◆ من لوحة العنصر).|Any heading, text or picture can connect to the product's name, price or description (◆ in the element's panel).|כל כותרת, טקסט או תמונה יכולים להתחבר לשם, מחיר או תיאור המוצר.")}</p>
       </div>
     ) : null}
@@ -3774,7 +3894,7 @@ function StudioDocument() {
       <div className="mt-4 space-y-1" data-testid="add-collection-lists">
         <div className="px-1 text-xs font-medium text-white/70">▦ {say("قوائم من المجموعات|Collection lists|רשימות מאוספים")}</div>
         {collectionsQ.data.map((c) => (
-          <button key={c.id} type="button" className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-2 py-1.5 text-start text-xs hover:bg-white/[0.08] disabled:opacity-40" disabled={busy} onClick={() => addNode(newCollectionList(c, shopLang, makeIds()), addWhereNow, selected, undefined, say("قائمة من مجموعة|Collection list|רשימה מאוסף"))} data-testid={`add-list-${c.slug}`}>
+          <button key={c.id} type="button" className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/4 px-2 py-1.5 text-start text-xs hover:bg-white/8 disabled:opacity-40" disabled={busy} onClick={() => addNode(newCollectionList(c, shopLang, makeIds()), addWhereNow, selected, undefined, say("قائمة من مجموعة|Collection list|רשימה מאוסף"))} data-testid={`add-list-${c.slug}`}>
             <span className="truncate">{c.name[shopLang] || c.name.ar || c.name.en || c.slug}</span><span className="shrink-0 text-[10px] text-white/40" dir="ltr">{c.published}</span>
           </button>
         ))}
@@ -3784,7 +3904,7 @@ function StudioDocument() {
       <div className="mt-4 space-y-1" data-testid="add-components">
         <div className="px-1 text-xs font-medium text-white/70">◇ {say("المكوّنات الرئيسية|Main components|רכיבים ראשיים")}</div>
         {componentsQ.data.filter((c) => c.id !== id).map((c) => (
-          <button key={c.id} type="button" className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-2 py-1.5 text-start text-xs hover:bg-white/[0.08] disabled:opacity-40" disabled={busy} onClick={() => addNode(newInstance(c, makeIds()), addWhereNow, selected, undefined, say("نسخة من مكوّن|Component instance|מופע רכיב"))} data-testid={`add-component-${c.id}`}>
+          <button key={c.id} type="button" className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/4 px-2 py-1.5 text-start text-xs hover:bg-white/8 disabled:opacity-40" disabled={busy} onClick={() => addNode(newInstance(c, makeIds()), addWhereNow, selected, undefined, say("نسخة من مكوّن|Component instance|מופע רכיב"))} data-testid={`add-component-${c.id}`}>
             <span className="truncate">{c.name}</span><span className="shrink-0 text-[10px] text-white/40">{c.variants.length > 1 ? say(`${c.variants.length} نسخ|${c.variants.length} variants|${c.variants.length} גרסאות`) : ""}</span>
           </button>
         ))}
@@ -3830,9 +3950,9 @@ function StudioDocument() {
     );
   };
   const leftTabs = (
-    <div className="mb-2 flex gap-1 rounded-xl bg-white/[0.04] p-1" role="tablist" aria-label={tr("لوحة جانبية", "Side panel")}>
+    <div className="mb-2 flex gap-1 rounded-xl bg-white/4 p-1" role="tablist" aria-label={tr("لوحة جانبية", "Side panel")}>
       {(["add", "layers", "looks", "styles"] as const).map((t) => (
-        <button key={t} type="button" role="tab" aria-selected={leftTab === t} onClick={() => setLeftTab(t)} className={`flex-1 rounded-lg px-1.5 py-1.5 text-xs ${leftTab === t ? "bg-accent-500/30 text-white" : "text-white/60 hover:bg-white/[0.06]"}`} data-testid={`studio-tab-${t}`}>
+        <button key={t} type="button" role="tab" aria-selected={leftTab === t} onClick={() => setLeftTab(t)} className={`flex-1 rounded-lg px-1.5 py-1.5 text-xs ${leftTab === t ? "bg-accent-500/30 text-white" : "text-white/60 hover:bg-white/6"}`} data-testid={`studio-tab-${t}`}>
           {t === "add" ? `+ ${tr("إضافة", "Add")}` : t === "layers" ? tr("الطبقات", "Layers") : t === "looks" ? tr("الأشكال", "Looks") : tr("الستايلات", "Styles")}
         </button>
       ))}
@@ -3849,8 +3969,8 @@ function StudioDocument() {
   };
   const openPageMotion = () => { setThemeOpen(false); setLeftTab("layers"); if (index) select(index.root, true); };
   const phoneHead = () => (
-    <header className="flex items-center gap-1 border-b border-white/[0.08] px-1.5 py-1" data-testid="studio-phone-head">
-      <Link to="/admin/pages" className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/[0.06]" aria-label={tr("الصفحات", "Pages")}>
+    <header className="flex items-center gap-1 border-b border-white/8 px-1.5 py-1" data-testid="studio-phone-head">
+      <Link to="/admin/pages" className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-base text-white/70 hover:bg-white/6" aria-label={tr("الصفحات", "Pages")}>
         <span className="inline-block ltr:-scale-x-100">→</span>
       </Link>
       <div className="min-w-0 flex-1">
@@ -3866,21 +3986,21 @@ function StudioDocument() {
         <button type="button" onClick={() => send({ type: "stopEdit" })} className="h-10 shrink-0 rounded-lg bg-accent-500 px-4 text-sm font-medium text-white" data-testid="studio-write-done">✓ {say("تم|Done|סיום")}</button>
       ) : (
       <>
-      <button type="button" onClick={() => void undoLast()} disabled={!canUndo || busy} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-lg text-white/80 hover:bg-white/[0.06] disabled:opacity-30" aria-label={tr("تراجع", "Undo")} data-testid="studio-undo">↶</button>
-      <button type="button" onClick={() => void redoLast()} disabled={!canRedo || busy} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-lg text-white/80 hover:bg-white/[0.06] disabled:opacity-30" aria-label={tr("إعادة", "Redo")} data-testid="studio-redo">↷</button>
+      <button type="button" onClick={() => void undoLast()} disabled={!canUndo || busy} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-lg text-white/80 hover:bg-white/6 disabled:opacity-30" aria-label={tr("تراجع", "Undo")} data-testid="studio-undo">↶</button>
+      <button type="button" onClick={() => void redoLast()} disabled={!canRedo || busy} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-lg text-white/80 hover:bg-white/6 disabled:opacity-30" aria-label={tr("إعادة", "Redo")} data-testid="studio-redo">↷</button>
       <button type="button" onClick={() => void askPublish()} disabled={!canPublish || !draft || busy || labShown === "waiting"} className="h-10 shrink-0 rounded-lg bg-accent-500 px-3 text-sm font-medium text-white disabled:opacity-30" data-testid="studio-publish">{labShown === "waiting" ? "⏱" : tr("نشر", "Publish")}</button>
-      <button type="button" onClick={() => (sheet && sheetView === "more" ? setSheet(false) : openSheet("more"))} aria-expanded={sheet && sheetView === "more"} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-xl text-white/80 hover:bg-white/[0.06]" aria-label={say(SHEET_WORD.more)} data-testid="studio-more-toggle">⋯</button>
+      <button type="button" onClick={() => (sheet && sheetView === "more" ? setSheet(false) : openSheet("more"))} aria-expanded={sheet && sheetView === "more"} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-xl text-white/80 hover:bg-white/6" aria-label={say(SHEET_WORD.more)} data-testid="studio-more-toggle">⋯</button>
       </>
       )}
     </header>
   );
   const moreRow = "flex flex-wrap items-center gap-1.5";
-  const moreBtn = (on = false) => `min-h-[2.5rem] rounded-lg px-3 text-sm ${on ? "bg-accent-500/25 text-white" : "bg-white/[0.06] text-white/80"} disabled:opacity-30`;
+  const moreBtn = (on = false) => `min-h-10 rounded-lg px-3 text-sm ${on ? "bg-accent-500/25 text-white" : "bg-white/6 text-white/80"} disabled:opacity-30`;
   const moreTitle = (words: string) => <h3 className="mb-1.5 text-[11px] font-semibold text-white/45">{words}</h3>;
   /** What the top bar has on a computer and a phone has no room for. */
   const moreSheet = () => (
     <div className="space-y-4" data-testid="studio-more">
-      {pageQ.data && pageQ.data.kind !== "block" ? <div className="-mx-3 -mt-3 border-b border-white/[0.08]"><PagePublicationStatus key={id} page={pageQ.data} lang={shopLang} hasDraft={Boolean(draft)} canPublish={canPublish} /></div> : null}
+      {pageQ.data && pageQ.data.kind !== "block" ? <div className="-mx-3 -mt-3 border-b border-white/8"><PagePublicationStatus key={id} page={pageQ.data} lang={shopLang} hasDraft={Boolean(draft)} canPublish={canPublish} /></div> : null}
       {pageQ.data?.kind === "block" ? (
         <p className="rounded-lg bg-amber-300/10 px-3 py-2 text-xs leading-5 text-amber-100" data-testid="studio-block-banner">
           ⧉ {tr("عم تعدّل بلوك محفوظ: نشره بيغيّر كل صفحة مربوط فيها.", "Editing a saved block: publishing it changes every page that links it.")}
@@ -3953,14 +4073,14 @@ function StudioDocument() {
     if (!sheet || !index) return null;
     return (
       <div
-        className="fixed inset-x-0 z-50 flex flex-col rounded-t-2xl border-t border-white/[0.1] bg-surface-950 shadow-2xl"
+        className="fixed inset-x-0 z-50 flex flex-col rounded-t-2xl border-t border-white/10 bg-surface-950 shadow-2xl"
         style={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom, 0px))", height: sheetTall ? "calc(100dvh - 7.25rem - env(safe-area-inset-bottom, 0px))" : "56dvh" }}
         data-testid="studio-sheet" data-view={sheetView} data-tall={sheetTall ? "" : undefined}
       >
-        <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.08] ps-3 pe-1">
+        <div className="flex shrink-0 items-center gap-1 border-b border-white/8 ps-3 pe-1">
           <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-testid="studio-sheet-title"><span aria-hidden="true">{SHEET_ICON[sheetView]}</span> {say(SHEET_WORD[sheetView])}</span>
-          <button type="button" onClick={() => setSheetTall((v) => !v)} aria-pressed={sheetTall} className="grid h-11 w-11 place-items-center rounded-lg text-white/60 hover:bg-white/[0.06]" aria-label={sheetTall ? say("صغّر اللوحة|Make the sheet smaller|הקטנת הלוח") : say("كبّر اللوحة|Make the sheet bigger|הגדלת הלוח")} data-testid="studio-sheet-size">{sheetTall ? "▾" : "▴"}</button>
-          <button type="button" onClick={() => setSheet(false)} className="grid h-11 w-11 place-items-center rounded-lg text-xl text-white/60 hover:bg-white/[0.06]" aria-label={tr("إغلاق", "Close")} data-testid="studio-sheet-close">×</button>
+          <button type="button" onClick={() => setSheetTall((v) => !v)} aria-pressed={sheetTall} className="grid h-11 w-11 place-items-center rounded-lg text-white/60 hover:bg-white/6" aria-label={sheetTall ? say("صغّر اللوحة|Make the sheet smaller|הקטנת הלוח") : say("كبّر اللوحة|Make the sheet bigger|הגדלת הלוח")} data-testid="studio-sheet-size">{sheetTall ? "▾" : "▴"}</button>
+          <button type="button" onClick={() => setSheet(false)} className="grid h-11 w-11 place-items-center rounded-lg text-xl text-white/60 hover:bg-white/6" aria-label={tr("إغلاق", "Close")} data-testid="studio-sheet-close">×</button>
         </div>
         {/* Keyed by the job: each one starts from its top. */}
         <div key={sheetView} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-sm" data-testid="studio-sheet-body">
@@ -3975,9 +4095,9 @@ function StudioDocument() {
             looksPanel()
           ) : sheetView === "styles" ? (
             <>
-              {siteOpen ? <div className="mb-3 border-b border-white/[0.08] pb-3">{siteInspector()}</div> : null}
+              {siteOpen ? <div className="mb-3 border-b border-white/8 pb-3">{siteInspector()}</div> : null}
               <VariablesPanel api={dt} canPublish={canPublish} />
-              <div className="my-3 border-t border-white/[0.08]" />
+              <div className="my-3 border-t border-white/8" />
               <SiteStylesList ss={ss} selected={siteSel} canPublish={canPublish} onPick={setSiteSel} />
             </>
           ) : sheetView === "more" ? (
@@ -3996,15 +4116,15 @@ function StudioDocument() {
   };
   /** Under the canvas: what is selected (or how to select), and the five jobs. Its height never changes, so the frame above it doesn't either. */
   const phoneBar = () => (
-    <nav className="shrink-0 border-t border-white/[0.08] bg-surface-950 pb-[env(safe-area-inset-bottom)]" aria-label={say(SHEET_WORD.more)} data-testid="studio-phone-bar">
+    <nav className="shrink-0 border-t border-white/8 bg-surface-950 pb-[env(safe-area-inset-bottom)]" aria-label={say(SHEET_WORD.more)} data-testid="studio-phone-bar">
       <div className="flex h-11 items-center gap-1.5 px-2 text-xs" data-testid="studio-bar">
         {selected && index ? (
           <>
             <span className="min-w-0 flex-1 truncate font-medium" data-testid="studio-bar-name">{label(selected)}</span>
             {/* Whatever has words written in place (a finger has no double-click to count on): a heading, a text, a button, an inner part's words, an old section's field. */}
             {partContentOf(selected) || WRITABLE.has(index.nodes.get(selected)?.node.type ?? "") || (selExtra?.kind === "slot" && selExtra.edit !== "media" && selExtra.edit !== "list") ? <button type="button" onClick={() => startText(selected)} className="h-9 shrink-0 rounded-lg bg-accent-500 px-3 text-white" data-testid="studio-bar-edit">{tr("كتابة", "Write")}</button> : null}
-            {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="h-9 shrink-0 rounded-lg bg-white/[0.06] px-3" data-testid="studio-bar-parent">↑ {say("الأب|Parent|הורה")}</button> : null}
-            <button type="button" onClick={() => select(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/[0.06]" aria-label={say("إلغاء التحديد|Deselect|ביטול הבחירה")} data-testid="studio-bar-clear">✕</button>
+            {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="h-9 shrink-0 rounded-lg bg-white/6 px-3" data-testid="studio-bar-parent">↑ {say("الأب|Parent|הורה")}</button> : null}
+            <button type="button" onClick={() => select(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/6" aria-label={say("إلغاء التحديد|Deselect|ביטול הבחירה")} data-testid="studio-bar-clear">✕</button>
           </>
         ) : (
           <span className="min-w-0 flex-1 truncate text-white/45" data-testid="studio-bar-hint">{say("اكبس على أي شي بالصفحة لتختاره. إصبع واحد بيحرّك الصفحة، وإصبعين بيكبّروها.|Tap anything on the page to select it. One finger scrolls the page, two zoom it.|הקישו על כל דבר בדף כדי לבחור. אצבע אחת גוללת, שתיים מגדילות.")}</span>
@@ -4032,8 +4152,8 @@ function StudioDocument() {
     <StoreKitContext.Provider value={storeKit}><TokensContext.Provider value={dt.tokens}>
     <Shell busy={busy}>
       {phone ? phoneHead() : (
-      <header className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] px-3 py-2">
-        <Link to="/admin/pages" className="rounded-lg px-2 py-1 text-xs text-white/60 hover:bg-white/[0.06] hover:text-white">
+      <header className="flex flex-wrap items-center gap-2 border-b border-white/8 px-3 py-2">
+        <Link to="/admin/pages" className="rounded-lg px-2 py-1 text-xs text-white/60 hover:bg-white/6 hover:text-white">
           <span className="inline-block ltr:-scale-x-100">→</span> {tr("الصفحات", "Pages")}
         </Link>
         <h1 className="me-2 truncate text-sm font-semibold">{pageQ.data?.name ?? "…"}</h1>
@@ -4041,7 +4161,7 @@ function StudioDocument() {
           {([["homeId", tr("الصفحة الرئيسية", "Home page")], ["headerId", tr("الهيدر", "Header")], ["footerId", tr("الفوتر", "Footer")]] as const).map(([key, label]) => ownedDesign[key] ? <Link key={key} to={`/studio/${ownedDesign[key]}`} aria-current={id === ownedDesign[key] ? "page" : undefined} className={`rounded-lg px-2 py-1 text-xs ${id === ownedDesign[key] ? "bg-accent-500/20 text-accent-100" : "bg-white/5 text-white/60"}`}>{label}</Link> : null)}
           <Link to="/setup" className="rounded-lg bg-white/5 px-2 py-1 text-xs text-white/70">{tr("اختيار قالب آخر", "Choose another template")}</Link>
         </nav> : null}
-        <button type="button" onClick={() => setSheet((v) => !v)} aria-expanded={sheet} className="rounded-lg bg-white/[0.06] px-2 py-1 text-xs md:hidden" data-testid="studio-layers-toggle">
+        <button type="button" onClick={() => setSheet((v) => !v)} aria-expanded={sheet} className="rounded-lg bg-white/6 px-2 py-1 text-xs md:hidden" data-testid="studio-layers-toggle">
           {tr("الطبقات", "Layers")}
         </button>
         <button
@@ -4066,7 +4186,7 @@ function StudioDocument() {
         ) : null}
         <div className="ms-auto flex flex-wrap items-center gap-1" role="group" aria-label={tr("حجم الشاشة", "Screen size")}>
           {(Object.keys(DEVICES) as Device[]).map((k) => (
-            <button key={k} type="button" disabled={busy} onClick={() => setDevice(k)} aria-pressed={device === k} className={`rounded-lg px-2 py-1 text-xs ${device === k ? "bg-accent-500/25 text-white" : "text-white/60 hover:bg-white/[0.06]"}`}>
+            <button key={k} type="button" disabled={busy} onClick={() => setDevice(k)} aria-pressed={device === k} className={`rounded-lg px-2 py-1 text-xs ${device === k ? "bg-accent-500/25 text-white" : "text-white/60 hover:bg-white/6"}`}>
               {DEVICES[k].label()}
             </button>
           ))}
@@ -4074,7 +4194,7 @@ function StudioDocument() {
         {langs.enabled.length > 1 ? (
           <div className="flex items-center gap-1" role="group" aria-label={tr("لغة الصفحة", "Page language")}>
             {langs.enabled.map((l) => (
-              <button key={l} type="button" disabled={busy} onClick={() => setLang(l)} aria-pressed={shopLang === l} className={`rounded-lg px-2 py-1 text-xs ${shopLang === l ? "bg-white/[0.12] text-white" : "text-white/55 hover:bg-white/[0.06]"}`}>
+              <button key={l} type="button" disabled={busy} onClick={() => setLang(l)} aria-pressed={shopLang === l} className={`rounded-lg px-2 py-1 text-xs ${shopLang === l ? "bg-white/12 text-white" : "text-white/55 hover:bg-white/6"}`}>
                 {LANG_NAME[l]}
               </button>
             ))}
@@ -4082,24 +4202,24 @@ function StudioDocument() {
         ) : null}
         <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} />
         <div className="flex shrink-0 gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label={tr("طريقة التحريك", "Positioning mode")}>
-          {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
+          {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded-sm px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
         </div>
         <div className="flex items-center gap-1" dir="ltr">
-          <button type="button" disabled={busy || !layout} onClick={() => void reload()} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/[0.06] disabled:opacity-30" aria-label={tr("تحديث المعاينة", "Refresh preview")} data-testid="studio-refresh-view">↻</button>
-          <button type="button" onClick={() => zoomBy(1 / 1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/[0.06]" aria-label={tr("تصغير", "Zoom out")}>−</button>
-          <button type="button" onClick={fit} className="min-w-[3.5rem] rounded-lg px-1 text-xs text-white/80 hover:bg-white/[0.06]" title={tr("ملاءمة (Ctrl+0)", "Fit (Ctrl+0)")} data-testid="studio-zoom">
+          <button type="button" disabled={busy || !layout} onClick={() => void reload()} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6 disabled:opacity-30" aria-label={tr("تحديث المعاينة", "Refresh preview")} data-testid="studio-refresh-view">↻</button>
+          <button type="button" onClick={() => zoomBy(1 / 1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6" aria-label={tr("تصغير", "Zoom out")}>−</button>
+          <button type="button" onClick={fit} className="min-w-14 rounded-lg px-1 text-xs text-white/80 hover:bg-white/6" title={tr("ملاءمة (Ctrl+0)", "Fit (Ctrl+0)")} data-testid="studio-zoom">
             {Math.round(zoom * 100)}%
           </button>
-          <button type="button" onClick={() => zoomBy(1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/[0.06]" aria-label={tr("تكبير", "Zoom in")}>+</button>
+          <button type="button" onClick={() => zoomBy(1.25)} className="h-7 w-7 rounded-lg text-white/70 hover:bg-white/6" aria-label={tr("تكبير", "Zoom in")}>+</button>
         </div>
         <div className="flex items-center gap-1" data-testid="studio-draft">
           <span className={`rounded-md px-2 py-0.5 text-[11px] ${draft ? "bg-amber-500/15 text-amber-200" : "text-white/40"}`} data-testid="studio-draft-state">
             {busy ? tr("عم نحفظ…", "Saving…") : draft ? tr("مسودة محفوظة، مش منشورة", "Draft saved, not published") : tr("متل المنشور", "Same as published")}
           </span>
-          <button type="button" onClick={() => void undoLast()} disabled={!canUndo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/[0.06] disabled:opacity-30" title="Ctrl+Z" data-testid="studio-undo">↶ {tr("تراجع", "Undo")}</button>
-          <button type="button" onClick={() => void redoLast()} disabled={!canRedo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/[0.06] disabled:opacity-30" title="Ctrl+Shift+Z" data-testid="studio-redo">↷ {tr("إعادة", "Redo")}</button>
+          <button type="button" onClick={() => void undoLast()} disabled={!canUndo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6 disabled:opacity-30" title="Ctrl+Z" data-testid="studio-undo">↶ {tr("تراجع", "Undo")}</button>
+          <button type="button" onClick={() => void redoLast()} disabled={!canRedo || busy} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6 disabled:opacity-30" title="Ctrl+Shift+Z" data-testid="studio-redo">↷ {tr("إعادة", "Redo")}</button>
           <div className="relative">
-            <button type="button" onClick={() => setHistoryOpen((v) => !v)} disabled={(!canUndo && !canRedo) || busy} aria-expanded={historyOpen} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/[0.06] disabled:opacity-30" data-testid="studio-history-toggle">☰ {tr("السجل", "History")}</button>
+            <button type="button" onClick={() => setHistoryOpen((v) => !v)} disabled={(!canUndo && !canRedo) || busy} aria-expanded={historyOpen} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6 disabled:opacity-30" data-testid="studio-history-toggle">☰ {tr("السجل", "History")}</button>
             {historyOpen ? (
               <HistoryList
                 done={history.current.done.map((x) => x.label)}
@@ -4111,13 +4231,13 @@ function StudioDocument() {
               />
             ) : null}
           </div>
-          <button type="button" onClick={toggleLive} aria-pressed={motionLive} title={tr("تشغيل كل الحركة بالصفحة", "Play all the motion on the page")} className={`h-7 rounded-lg px-2 text-xs ${motionLive ? "bg-accent-500/25 text-white" : "text-white/75 hover:bg-white/[0.06]"}`} data-testid="studio-motion-live">{motionLive ? "❚❚" : "▶"} {tr("الحركة", "Motion")}</button>
-          <button type="button" disabled={!index} onClick={openPageMotion} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/[0.06]" data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
+          <button type="button" onClick={toggleLive} aria-pressed={motionLive} title={tr("تشغيل كل الحركة بالصفحة", "Play all the motion on the page")} className={`h-7 rounded-lg px-2 text-xs ${motionLive ? "bg-accent-500/25 text-white" : "text-white/75 hover:bg-white/6"}`} data-testid="studio-motion-live">{motionLive ? "❚❚" : "▶"} {tr("الحركة", "Motion")}</button>
+          <button type="button" disabled={!index} onClick={openPageMotion} className="h-7 rounded-lg px-2 text-xs text-white/75 hover:bg-white/6" data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
           <button type="button" aria-pressed={deepSelection} className={`h-7 rounded-lg px-2 text-xs ${deepSelection ? "bg-accent-500/20" : ""}`} data-testid="studio-deep-selection" onClick={toggleDeep}>{tr("تحديد داخلي", "Deep selection")}</button>
-          <button type="button" className="h-7 rounded-lg px-2 text-xs hover:bg-white/[0.08]" title={say("اختصارات المحرر (?)|Editor shortcuts (?)|קיצורי העורך (?)")} aria-label={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} onClick={() => setKeysOpen(true)} data-testid="studio-shortcuts-open">⌨</button>
+          <button type="button" className="h-7 rounded-lg px-2 text-xs hover:bg-white/8" title={say("اختصارات المحرر (?)|Editor shortcuts (?)|קיצורי העורך (?)")} aria-label={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} onClick={() => setKeysOpen(true)} data-testid="studio-shortcuts-open">⌨</button>
           <button type="button" disabled={!layout} className="h-7 rounded-lg px-2 text-xs" data-testid="studio-pick-objects" onClick={event => { const p = last.current?.p ?? (selShape ? { x: selShape.box.x + selShape.box.w / 2, y: selShape.box.y + selShape.box.h / 2 } : { x: frameBox.x + frameBox.w / 2, y: frameBox.y + 60 }); const r = event.currentTarget.getBoundingClientRect(); pickPoint(p, candidates => setMenu({ x: r.left, y: r.bottom + 4, candidates })); }}>{tr("اختيار عنصر", "Choose object")}</button>
-          <button type="button" onClick={() => setThemeOpen((v) => !v)} aria-pressed={themeOpen} className={`h-7 rounded-lg px-2 text-xs ${themeOpen ? "bg-white/[0.12] text-white" : "text-white/75 hover:bg-white/[0.06]"}`} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
-          {draft ? <button type="button" onClick={() => setAsking({ kind: "discard" })} disabled={busy} className="h-7 rounded-lg px-2 text-xs text-white/60 hover:bg-white/[0.06] disabled:opacity-30" data-testid="studio-discard">{tr("إلغاء المسودة", "Discard draft")}</button> : null}
+          <button type="button" onClick={() => setThemeOpen((v) => !v)} aria-pressed={themeOpen} className={`h-7 rounded-lg px-2 text-xs ${themeOpen ? "bg-white/12 text-white" : "text-white/75 hover:bg-white/6"}`} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
+          {draft ? <button type="button" onClick={() => setAsking({ kind: "discard" })} disabled={busy} className="h-7 rounded-lg px-2 text-xs text-white/60 hover:bg-white/6 disabled:opacity-30" data-testid="studio-discard">{tr("إلغاء المسودة", "Discard draft")}</button> : null}
           <button type="button" onClick={() => void askPublish()} disabled={!canPublish || !draft || busy || labShown === "waiting"} className="h-7 rounded-lg bg-accent-500 px-3 text-xs font-medium text-white disabled:opacity-30" data-testid="studio-publish">{labShown === "waiting" ? `⏱ ${tr("عم نفحص السرعة…", "Checking speed…")}` : tr("نشر", "Publish")}</button>
         </div>
         {origin && pageQ.data ? (
@@ -4143,7 +4263,7 @@ function StudioDocument() {
 
       <div className="flex min-h-0 flex-1">
         {phone ? null : (
-        <aside className="hidden w-64 shrink-0 overflow-y-auto border-e border-white/[0.08] p-2 md:block" aria-label={leftTab === "add" ? tr("إضافة", "Add") : leftTab === "styles" ? tr("الستايلات", "Styles") : leftTab === "looks" ? tr("الأشكال", "Looks") : tr("الطبقات", "Layers")}>
+        <aside className="hidden w-64 shrink-0 overflow-y-auto border-e border-white/8 p-2 md:block" aria-label={leftTab === "add" ? tr("إضافة", "Add") : leftTab === "styles" ? tr("الستايلات", "Styles") : leftTab === "looks" ? tr("الأشكال", "Looks") : tr("الطبقات", "Layers")}>
           {focus && index && nodeOf(focus.id) ? (
             focusSide()
           ) : (
@@ -4154,7 +4274,7 @@ function StudioDocument() {
           ) : leftTab === "styles" ? (
             <>
               <VariablesPanel api={dt} canPublish={canPublish} />
-              <div className="my-3 border-t border-white/[0.08]" />
+              <div className="my-3 border-t border-white/8" />
               <SiteStylesList ss={ss} selected={siteSel} canPublish={canPublish} onPick={setSiteSel} />
             </>
           ) : leftTab === "looks" ? (
@@ -4173,7 +4293,7 @@ function StudioDocument() {
         <main
           ref={canvasRef}
           tabIndex={-1}
-          className="relative outline-none min-w-0 flex-1 touch-none select-none overflow-hidden bg-[radial-gradient(circle,rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:16px_16px]"
+          className="relative outline-hidden min-w-0 flex-1 touch-none select-none overflow-hidden bg-[radial-gradient(circle,rgba(255,255,255,0.06)_1px,transparent_1px)] bg-size-[16px_16px]"
           style={{ cursor: panMode ? "grab" : "default" }}
           data-testid="studio-canvas" data-zoom={Math.round(zoom * 100)}
         >
@@ -4189,6 +4309,16 @@ function StudioDocument() {
               const at = inFrame(p) ? pickAt(grid.near(p), p) : null;
               if (at) {
                 select(at.id);
+                // A theme library piece (or a part inside one, which is how a click inside it is picked): the words under
+                // the pointer are written over in place (StudioBridge "editLibWord").
+                const extra = extras.get(at.id);
+                const owner = extra && "owner" in extra ? extra.owner : undefined;
+                const libId = [at.id, owner?.startsWith("n:") ? owner.slice(2) : null].find((x) => x && index?.nodes.get(x)?.node.type === "lib");
+                if (libId) {
+                  setEditing({ nodeId: libId });
+                  send({ type: "editLibWord", nodeId: libId, x: (p.x - pan.x) / zoom, y: (p.y - pan.y) / zoom });
+                  return;
+                }
                 // Words are written in place; anything else opens on its own (focus mode): the element itself, else
                 // the nearest one around it with an editor of its own, else whatever was clicked (zoomed to).
                 if (!startText(at.id) && index) {
@@ -4252,7 +4382,7 @@ function StudioDocument() {
                 <div key={`bound-${b.id}`} className={`pointer-events-none absolute border border-dashed ${b.section ? "border-sky-500/80" : "border-violet-500/70"}`} style={{ left: b.box.x - frameBox.x, top: b.box.y - frameBox.y, width: b.box.w, height: b.box.h }} data-testid="studio-bound" data-node={b.id} data-section={b.section ? "1" : undefined}>
                   {b.named ? (
                     <button type="button" tabIndex={-1} disabled={Boolean(dragView || placing || drop) || busy}
-                      className={`absolute start-0 max-w-full truncate rounded-ee-md px-1 text-[9px] leading-4 ${dragView || placing || drop ? "pointer-events-none" : "pointer-events-auto cursor-pointer hover:brightness-125"} ${b.id === selected ? "bg-fuchsia-600 text-white" : b.section ? "bg-sky-600/85 text-white" : "bg-violet-600/80 text-white"}`}
+                      className={`absolute inset-s-0 max-w-full truncate rounded-ee-md px-1 text-[9px] leading-4 ${dragView || placing || drop ? "pointer-events-none" : "pointer-events-auto cursor-pointer hover:brightness-125"} ${b.id === selected ? "bg-fuchsia-600 text-white" : b.section ? "bg-sky-600/85 text-white" : "bg-violet-600/80 text-white"}`}
                       style={{ top: b.row * BOUND_TAG }} title={say("حدّد هالجزء|Select this part|בחירת החלק הזה")}
                       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); select(b.id); }}
                       data-testid="studio-bound-name" data-node={b.id}>{label(b.id)}</button>
@@ -4266,9 +4396,9 @@ function StudioDocument() {
               {marquee ? <div className="pointer-events-none absolute border border-sky-400 bg-sky-400/10" style={rel(boxOf(marquee.a, marquee.b))} data-testid="studio-marquee" /> : null}
               {placing ? (
                 <div className="pointer-events-none absolute rounded-md border-2 border-dashed border-sky-400 bg-sky-400/10" style={rel(placing.box)} data-testid="studio-placing">
-                  <span className="absolute start-0 -top-6 whitespace-nowrap rounded-md bg-sky-500 px-1.5 py-0.5 text-[11px] text-white" dir="ltr">{placing.x}% · {placing.y}%</span>
+                  <span className="absolute inset-s-0 -top-6 whitespace-nowrap rounded-md bg-sky-500 px-1.5 py-0.5 text-[11px] text-white" dir="ltr" data-testid="studio-placing-at">{placing.offset ? `${placing.offset.x >= 0 ? "+" : ""}${placing.offset.x} · ${placing.offset.y >= 0 ? "+" : ""}${placing.offset.y} px` : `${placing.x}% · ${placing.y}%`}</span>
                   {placing.held ? (
-                    <span className="absolute start-0 top-full mt-1 max-w-[20rem] rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] leading-4 text-black" data-testid="studio-placing-held" data-axis={placing.held}>
+                    <span className="absolute inset-s-0 top-full mt-1 max-w-[20rem] rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] leading-4 text-black" data-testid="studio-placing-held" data-axis={placing.held}>
                       {placing.held === "x"
                         ? say("بعرض حاويته: صغّري عرضه ليتحرّك عالجنبين، أو طفّي «بيضل جوّا الحاوية تبعه» من قائمة السحب.|As wide as its holder: make it narrower to move it sideways, or turn off “Stays inside its holder” in Dragging.|ברוחב המכל שלו: הקטינו את הרוחב כדי להזיז לצדדים, או כבו «נשאר בתוך המכל» בתפריט הגרירה.")
                         : say("بطول حاويته: صغّري ارتفاعه ليتحرّك فوق وتحت، أو طفّي «بيضل جوّا الحاوية تبعه» من قائمة السحب.|As tall as its holder: make it shorter to move it up and down, or turn off “Stays inside its holder” in Dragging.|בגובה המכל שלו: הקטינו את הגובה כדי להזיז למעלה ולמטה, או כבו «נשאר בתוך המכל» בתפריט הגרירה.")}
@@ -4285,7 +4415,7 @@ function StudioDocument() {
               })}
               {dragView?.into ? (
                 <div className="pointer-events-none absolute rounded-md border-2 border-dashed border-emerald-400/80 bg-emerald-400/5" style={rel(dragView.into.box)} data-testid="studio-into" data-node={dragView.into.id}>
-                  <span className="absolute start-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-emerald-500 px-1.5 py-0.5 text-[11px] text-white">
+                  <span className="absolute inset-s-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-emerald-500 px-1.5 py-0.5 text-[11px] text-white">
                     {tr("لجوّا", "Into")} {label(dragView.into.id)}
                   </span>
                 </div>
@@ -4294,7 +4424,7 @@ function StudioDocument() {
                 <>
                   <div className="pointer-events-none absolute rounded-md border-2 border-dashed border-emerald-400/80 bg-emerald-400/5" style={rel(drop.box)} data-testid="studio-drop" data-drop={drop.over ? "over" : drop.page ? "page" : "inside"}>
                     {drop.over || drop.page ? (
-                      <span className="absolute start-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-emerald-500 px-1.5 py-0.5 text-[11px] text-white">
+                      <span className="absolute inset-s-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-emerald-500 px-1.5 py-0.5 text-[11px] text-white">
                         {drop.over ? `${tr("فوق القسم", "Over the section")} · ${Math.round(drop.over.spot.x)}% · ${Math.round(drop.over.spot.y)}%` : tr("قسم جديد هون", "A new section here")}
                       </span>
                     ) : null}
@@ -4315,7 +4445,7 @@ function StudioDocument() {
                         <button
                           key={where}
                           type="button"
-                          className="pointer-events-auto absolute start-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-500 px-2.5 py-0.5 text-[11px] font-medium text-white shadow-lg hover:bg-accent-400"
+                          className="pointer-events-auto absolute inset-s-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-500 px-2.5 py-0.5 text-[11px] font-medium text-white shadow-lg hover:bg-accent-400"
                           style={{ top: y - frameBox.y }}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={() => {
@@ -4343,7 +4473,7 @@ function StudioDocument() {
                     aria-orientation="vertical"
                     tabIndex={0}
                     aria-label={tr("الخط بين خليتين: اسحبه أو استعمل الأسهم", "The line between two cells: drag it or use the arrows")}
-                    className="group pointer-events-auto absolute -translate-x-1/2 cursor-col-resize touch-none outline-none"
+                    className="group pointer-events-auto absolute -translate-x-1/2 cursor-col-resize touch-none outline-hidden"
                     style={{ left: x - frameBox.x, top: h.y - frameBox.y, width: 14, height: h.h }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -4432,7 +4562,7 @@ function StudioDocument() {
               {artInfo.parts.filter((x) => x.tag !== "g").map((x) => {
                 const b = toScreen(x.rect, layout.scroll, pan, zoom);
                 const on = focus?.part?.id === x.id;
-                return <div key={x.id} className={`absolute rounded-sm ${on ? "border-2 border-sky-400" : "border border-dashed border-white/35"}`} style={rel(b)} data-testid="studio-art-part" data-part={x.id} data-on={on ? "1" : undefined} />;
+                return <div key={x.id} className={`absolute rounded-xs ${on ? "border-2 border-sky-400" : "border border-dashed border-white/35"}`} style={rel(b)} data-testid="studio-art-part" data-part={x.id} data-on={on ? "1" : undefined} />;
               })}
             </div>
           ) : null}
@@ -4460,10 +4590,10 @@ function StudioDocument() {
             );
           })()}
           {focus?.lite ? (
-            <div className="pointer-events-auto absolute inset-x-3 top-2 z-[6] flex items-center gap-2 rounded-xl border border-white/[0.1] bg-surface-950/90 px-2 py-1.5 text-xs shadow-xl backdrop-blur" data-testid="studio-focus-bar" data-group="lite" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="pointer-events-auto absolute inset-x-3 top-2 z-6 flex items-center gap-2 rounded-xl border border-white/10 bg-surface-950/90 px-2 py-1.5 text-xs shadow-xl backdrop-blur-sm" data-testid="studio-focus-bar" data-group="lite" onPointerDown={(e) => e.stopPropagation()}>
               <span className="min-w-0 flex-1 truncate text-white/80">✎ {label(focus.id)}</span>
               <span className="hidden text-white/35 sm:inline">{say("Esc للرجوع|Esc to go back|Esc לחזרה")}</span>
-              <button type="button" className="rounded-lg bg-white/[0.08] px-2 py-1 hover:bg-white/[0.14]" onClick={closeFocus} data-testid="studio-focus-exit">{say("رجوع|Back|חזרה")}</button>
+              <button type="button" className="rounded-lg bg-white/8 px-2 py-1 hover:bg-white/[0.14]" onClick={closeFocus} data-testid="studio-focus-exit">{say("رجوع|Back|חזרה")}</button>
             </div>
           ) : null}
           {focus && !focus.lite && index && nodeOf(focus.id) ? (
@@ -4497,7 +4627,7 @@ function StudioDocument() {
               measure: "ما قدرنا نقيس مكان هالعنصر هلأ (في شي لسا عم يتحرك، أو ترتيب غير عادي).|This element's place couldn't be measured just now (something is still moving, or an unusual layout).|לא הצלחנו למדוד את מיקום האלמנט כרגע (משהו עדיין זז, או פריסה חריגה).",
             };
             return (
-              <div role="status" className="pointer-events-auto absolute bottom-3 start-3 max-w-sm space-y-2 rounded-lg bg-black/85 px-3 py-2 text-xs leading-5 text-white/85 shadow-lg" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} data-testid="studio-stuck" data-why={why}>
+              <div role="status" className="pointer-events-auto absolute bottom-3 inset-s-3 max-w-sm space-y-2 rounded-lg bg-black/85 px-3 py-2 text-xs leading-5 text-white/85 shadow-lg" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} data-testid="studio-stuck" data-why={why}>
                 <div>{say(reasons[why] ?? reasons.measure)}</div>
                 <div className="text-white/60">{say("فيك تغيّر مكانه وحجمه من لوحة «المكان والحجم»، أو ترجّعه لمكانه الطبيعي بين العناصر وبعدها بينسحب عادي.|You can change its place and size in the “Place and size” panel, or put it back in its rows, where it drags as usual.|אפשר לשנות את המיקום והגודל בלוח ״מיקום וגודל״, או להחזיר אותו לשורות, ושם הוא נגרר כרגיל.")}</div>
                 <div className="flex flex-wrap gap-1">
@@ -4550,11 +4680,11 @@ function StudioDocument() {
 
         {phone ? phoneSheet() : sheet && index ? (
           // Tablets: what's selected (the layers have their own column). A phone has its own sheet (phoneSheet).
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[55vh] overflow-y-auto rounded-t-2xl border-t border-white/[0.1] bg-surface-950 p-2 shadow-2xl lg:hidden" data-testid="studio-sheet">
+          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[55vh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-surface-950 p-2 shadow-2xl lg:hidden" data-testid="studio-sheet">
             <div className="flex justify-end">
-              <button type="button" onClick={() => setSheet(false)} className="h-7 w-7 rounded-lg text-white/60 hover:bg-white/[0.06]" aria-label={tr("إغلاق", "Close")} data-testid="studio-sheet-close">×</button>
+              <button type="button" onClick={() => setSheet(false)} className="h-7 w-7 rounded-lg text-white/60 hover:bg-white/6" aria-label={tr("إغلاق", "Close")} data-testid="studio-sheet-close">×</button>
             </div>
-            {(selected || themeOpen || siteOpen) && leftTab !== "add" ? <div className="mb-3 border-b border-white/[0.08] px-1 pb-3 text-sm">{inspector()}</div> : null}
+            {(selected || themeOpen || siteOpen) && leftTab !== "add" ? <div className="mb-3 border-b border-white/8 px-1 pb-3 text-sm">{inspector()}</div> : null}
             <div className="md:hidden">
               {leftTabs}
               {leftTab === "add"
@@ -4579,7 +4709,7 @@ function StudioDocument() {
         {besidePlaced && besideLone && !dragBusy ? (
           <button
             type="button" onClick={besideToggle} aria-pressed={besideShown}
-            className={`fixed z-30 hidden h-8 w-8 place-items-center rounded-full border text-sm shadow-lg lg:grid ${besideShown ? "border-accent-400 bg-accent-500 text-white" : "border-white/[0.12] bg-surface-950/95 text-white/80 hover:bg-accent-500/30 hover:text-white"}`}
+            className={`fixed z-30 hidden h-8 w-8 place-items-center rounded-full border text-sm shadow-lg lg:grid ${besideShown ? "border-accent-400 bg-accent-500 text-white" : "border-white/12 bg-surface-950/95 text-white/80 hover:bg-accent-500/30 hover:text-white"}`}
             style={{ left: besidePlaced.panel.left + 288 - 32, top: besidePlaced.panel.top }}
             title={say("لوحة الإعدادات|The settings panel|לוח ההגדרות")} aria-label={say("لوحة الإعدادات|The settings panel|לוח ההגדרות")} data-testid="studio-insp-show"
           >
@@ -4588,7 +4718,7 @@ function StudioDocument() {
         ) : null}
         {phone ? null : (
         <aside
-          className={besidePlaced ? "fixed z-30 hidden w-72 overflow-y-auto rounded-2xl border border-white/[0.12] bg-surface-950/95 p-3 text-sm shadow-2xl backdrop-blur lg:block" : "hidden w-64 shrink-0 overflow-y-auto border-s border-white/[0.08] p-3 text-sm lg:block"}
+          className={besidePlaced ? "fixed z-30 hidden w-72 overflow-y-auto rounded-2xl border border-white/12 bg-surface-950/95 p-3 text-sm shadow-2xl backdrop-blur-sm lg:block" : "hidden w-64 shrink-0 overflow-y-auto border-s border-white/8 p-3 text-sm lg:block"}
           style={besidePlaced ? {
             left: besidePlaced.panel.left, top: besidePlaced.panel.top + (besideLone ? 40 : 0), maxHeight: besidePlaced.panel.maxHeight - (besideLone ? 40 : 0),
             // Closed (from its tab, its ✕ or its button), or nothing selected and not asked for: off the page.
@@ -4613,11 +4743,11 @@ function StudioDocument() {
 
       {/* Smaller screens: what's selected, under the canvas (a phone: its own bar, with the five jobs). */}
       {phone ? phoneBar() : selected && index ? (
-        <div className="flex items-center gap-2 border-t border-white/[0.08] px-3 py-2 text-xs lg:hidden" data-testid="studio-bar">
+        <div className="flex items-center gap-2 border-t border-white/8 px-3 py-2 text-xs lg:hidden" data-testid="studio-bar">
           <span className="min-w-0 flex-1 truncate">{label(selected)}</span>
           {selExtra?.kind === "slot" && selExtra.edit !== "media" ? <button type="button" onClick={() => startText(selected)} className="rounded-lg bg-accent-500 px-2 py-1 text-white" data-testid="studio-bar-edit">{tr("كتابة", "Write")}</button> : null}
-          <button type="button" onClick={() => setSheet(true)} className="rounded-lg bg-white/[0.06] px-2 py-1" data-testid="studio-bar-more">{tr("إعدادات", "Settings")}</button>
-          {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="rounded-lg bg-white/[0.06] px-2 py-1">{tr("الأب (Esc)", "Parent (Esc)")}</button> : null}
+          <button type="button" onClick={() => setSheet(true)} className="rounded-lg bg-white/6 px-2 py-1" data-testid="studio-bar-more">{tr("إعدادات", "Settings")}</button>
+          {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="rounded-lg bg-white/6 px-2 py-1">{tr("الأب (Esc)", "Parent (Esc)")}</button> : null}
         </div>
       ) : null}
 
@@ -4642,10 +4772,10 @@ function StudioDocument() {
         }}
       />
       {asked?.media === "video" ? (
-        <div className="fixed bottom-4 start-1/2 z-[70] w-[min(28rem,92vw)] -translate-x-1/2 space-y-1 rounded-xl border border-white/[0.1] bg-surface-950 p-3 text-xs shadow-2xl" data-testid="studio-video-link">
+        <div className="fixed bottom-4 inset-s-1/2 z-70 w-[min(28rem,92vw)] -translate-x-1/2 space-y-1 rounded-xl border border-white/10 bg-surface-950 p-3 text-xs shadow-2xl" data-testid="studio-video-link">
           <label className="block text-[11px] text-white/55">
             {tr("أو رابط فيديو (MP4، https)", "Or a video link (MP4, https)")}
-            <input dir="ltr" className="mt-1 w-full rounded-lg border border-white/[0.1] bg-surface-925 px-2 py-1.5 text-xs text-white" value={askedUrl} onChange={(e) => setAskedUrl(e.target.value)} placeholder="https://…/clip.mp4" data-testid="studio-video-link-url" />
+            <input dir="ltr" className="mt-1 w-full rounded-lg border border-white/10 bg-surface-925 px-2 py-1.5 text-xs text-white" value={askedUrl} onChange={(e) => setAskedUrl(e.target.value)} placeholder="https://…/clip.mp4" data-testid="studio-video-link-url" />
           </label>
           <div className="flex gap-1">
             <button
@@ -4733,6 +4863,12 @@ function StudioDocument() {
           }
         }}
       />
+      <LibraryBrowser
+        open={libraryOpen}
+        busy={busy || !index}
+        onClose={() => setLibraryOpen(false)}
+        onPick={(id) => { setLibraryOpen(false); addKind(`lib:${id}`); }}
+      />
       <TemplatesGallery
         open={templatesOpen}
         onClose={() => setTemplatesOpen(false)}
@@ -4749,6 +4885,11 @@ function StudioDocument() {
         makeIds={makeIds}
         onUse={placeTemplate}
         kit={templateKit}
+        onThemeApplied={(pageId) => {
+          // Every page's draft may have changed: read them all again, and open the theme's first page afresh.
+          qc.removeQueries({ queryKey: ["pages"] });
+          navigate(`/studio/${encodeURIComponent(pageId)}?v=${Date.now().toString(36)}`);
+        }}
       />
     </Shell>
     </TokensContext.Provider></StoreKitContext.Provider>
@@ -4823,7 +4964,7 @@ function Layers({ index, id, selected, hovered, sectionTypes, onPick, onHover, o
         onDropOn(id);
       } : undefined}
     >
-      <div className={`group flex items-center rounded-md ${on ? "bg-accent-500/25 text-white" : hovered === id ? "bg-white/[0.06] text-white" : "text-white/70 hover:bg-white/[0.04]"} ${isHidden ? "opacity-45" : ""}`}>
+      <div className={`group flex items-center rounded-md ${on ? "bg-accent-500/25 text-white" : hovered === id ? "bg-white/6 text-white" : "text-white/70 hover:bg-white/4"} ${isHidden ? "opacity-45" : ""}`}>
         {naming && tools ? (
           <input
             autoFocus defaultValue={n.name ?? ""} maxLength={60} aria-label={tr("اسم العنصر", "The element's name")}
@@ -4896,7 +5037,7 @@ function HistoryList({ done, undone, busy, onBack, onForward, onClose }: { done:
         </>
       ) : null}
       {[...done].reverse().map((label, i) => (
-        <button key={`d${i}`} type="button" role="menuitem" disabled={busy || i === 0} className="block w-full truncate rounded-lg px-2 py-1 text-start text-white/80 hover:bg-white/[0.06] disabled:cursor-default disabled:hover:bg-transparent" onClick={() => onBack(i)} title={i ? tr("رجوع لهون (بيتراجع عن اللي بعده)", "Back to here (undoes what came after)") : undefined} data-testid="studio-history-step">
+        <button key={`d${i}`} type="button" role="menuitem" disabled={busy || i === 0} className="block w-full truncate rounded-lg px-2 py-1 text-start text-white/80 hover:bg-white/6 disabled:cursor-default disabled:hover:bg-transparent" onClick={() => onBack(i)} title={i ? tr("رجوع لهون (بيتراجع عن اللي بعده)", "Back to here (undoes what came after)") : undefined} data-testid="studio-history-step">
           {i === 0 ? "● " : ""}{label}
         </button>
       ))}

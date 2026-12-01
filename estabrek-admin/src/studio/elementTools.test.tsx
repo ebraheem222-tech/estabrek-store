@@ -22,9 +22,9 @@ const makeIds = () => { let n = 0; return (p: string) => `${p}-${n++}`; };
 
 test("a picture, a video, a 3D model and words say where their own editors are", () => {
   setLangForTests("en");
-  expect(ids(elementTools(node("image")))).toEqual(["image-edit", "image-colours", "ai-alt", "image-fx", "image-sparkle", ...every]);
+  expect(ids(elementTools(node("image")))).toEqual(["image-edit", "image-colours", "ai-alt", "image-fx", "image-3d", "image-popout", "image-sparkle", ...every]);
   expect(elementTools(node("image")).find((t) => t.id === "image-fx")!.go).toEqual({ kind: "group", group: "motion", card: "studio-picture-fx" });
-  expect(ids(elementTools(node("video")))).toEqual(["video-editor", "video-scenes", ...every]);
+  expect(ids(elementTools(node("video")))).toEqual(["video-editor", "video-fx", "video-scenes", ...every]);
   expect(ids(elementTools(node("model3d")))).toEqual(["model-stage", "model-views", "model-spots", "model-parts", ...every]);
   expect(ids(elementTools(node("heading")))).toEqual(["ai-words", "text-curve", ...every]);
   expect(ids(elementTools(node("text")))).toEqual(["ai-words", "text-curve", ...every]);
@@ -41,8 +41,10 @@ test("a picture, a video, a 3D model and words say where their own editors are",
   // Where each one goes: an editor inside the element opened on its own, the video editor, a new scene.
   const video = elementTools(node("video"));
   expect(video[0]).toMatchObject({ label: "The video editor", go: { kind: "videoEditor" } });
-  expect(video[1].go).toEqual({ kind: "sceneFromVideo" });
-  expect(video[1].hint).toContain("any element");
+  expect(video[1].go).toEqual({ kind: "group", group: "motion", card: "studio-picture-fx" });
+  expect(video[1].hint).toContain("playing clip");
+  expect(video[2].go).toEqual({ kind: "sceneFromVideo" });
+  expect(video[2].hint).toContain("any element");
   expect(elementTools(node("image"))[0]).toMatchObject({ label: "Edit the picture", go: { kind: "focus", card: "studio-image-edit" } });
   expect(elementTools(node("model3d")).find((t) => t.id === "model-views")!.go).toEqual({ kind: "focus", card: "studio-model-views" });
   // What every element has is small, and goes to a group of the inspector or to the variables.
@@ -103,18 +105,18 @@ test("the card: big buttons for the element's own tools, small ones for the rest
   const onGo = vi.fn();
   const view = render(<div data-card=""><ElementToolsCard tools={tools} busy={false} onGo={onGo} /></div>);
   const buttons = screen.getAllByTestId("studio-tool");
-  expect(buttons.map((b) => b.dataset.tool)).toEqual(["video-editor", "video-scenes", "body-on", "motion", "recipes", "maths"]);
+  expect(buttons.map((b) => b.dataset.tool)).toEqual(["video-editor", "video-fx", "video-scenes", "body-on", "motion", "recipes", "maths"]);
   expect(buttons[0].textContent).toContain("The video editor");
   // What a tool does is its tooltip, and in its words for the search.
   expect(buttons[0].getAttribute("title")).toContain("Cut, order the clips");
   expect(buttons[0].textContent).toContain("Cut, order the clips");
-  expect(buttons[3].getAttribute("title")).toContain("Entrance");
-  expect(buttons.map((b) => b.textContent!.split(" · ")[0].replace(/^\S+\s/, ""))).toEqual(["The video editor", "Split it into scenes that follow the scroll", "Physics for this element", "Motion", "When something happens", "Maths"]);
-  fireEvent.click(buttons[1]);
-  expect(onGo).toHaveBeenCalledWith(tools[1]);
+  expect(buttons[4].getAttribute("title")).toContain("Entrance");
+  expect(buttons.map((b) => b.textContent!.split(" · ")[0].replace(/^\S+\s/, ""))).toEqual(["The video editor", "A live effect on it", "Split it into scenes that follow the scroll", "Physics for this element", "Motion", "When something happens", "Maths"]);
+  fireEvent.click(buttons[2]);
+  expect(onGo).toHaveBeenCalledWith(tools[2]);
   // While a change is being saved, only the tools that change the page wait.
   view.rerender(<div data-card=""><ElementToolsCard tools={tools} busy onGo={onGo} /></div>);
-  expect(screen.getAllByTestId("studio-tool").map((b) => (b as HTMLButtonElement).disabled)).toEqual([false, true, true, false, false, false]);
+  expect(screen.getAllByTestId("studio-tool").map((b) => (b as HTMLButtonElement).disabled)).toEqual([false, false, true, true, false, false, false]);
   // The inspector's search reads the card's words.
   const card = screen.getByTestId("studio-tools");
   expect(cardMatches(card, "video editor")).toBe(true);

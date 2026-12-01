@@ -1,17 +1,18 @@
 import { applyCustom, cleanCustom } from "./custom";
 import { themeById } from "./registry";
 import type { StoreTheme, StoreThemeChoice } from "./types";
-import { independentDesign, readThemeSnapshot } from "./snapshot";
+import { readThemeSnapshot } from "./snapshot";
 
 export { STORE_THEMES, themeById } from "./registry";
 export { themeCss, themePalette } from "./css";
 export type { StoreTheme, StoreThemeChoice } from "./types";
 export { applyCustom, cleanCustom, customFromParam, customToParam, type ThemeCustom } from "./custom";
 
-/**
- * What each kind of store wears when it hasn't picked a theme. The rose design (its hijab film,
- * seasons and guide) belongs to modest fashion stores alone: every other store gets its kind's theme.
- */
+// The rose design is one store's own theme (lib/roseTheme.ts).
+import { ROSE_THEME_ID } from "@/lib/roseTheme";
+export { ROSE_THEME_ID, roseDesignOn, roseOwned } from "@/lib/roseTheme";
+
+/** What each kind of store wears when it hasn't picked a theme: its kind's theme, never the rose design. */
 export const DEFAULT_THEME: Record<string, string> = {
   fashion: "runway-3d",
   shoes: "sneaker-lab",
@@ -37,16 +38,16 @@ export const DEFAULT_THEME: Record<string, string> = {
 
 /**
  * The store's theme from its settings (header.storeTheme), with the store's own changes; with
- * none, its kind's theme (DEFAULT_THEME). null = the rose design, for modest fashion stores only.
+ * none, its kind's theme (DEFAULT_THEME). null = the rose design, only for a store that picked it.
  */
 export function storeThemeOf(header: unknown): { theme: StoreTheme; mode: "light" | "dark" | null } | null {
-  const h = header as { storeTheme?: StoreThemeChoice; identity?: { industry?: unknown; audience?: unknown } } | null | undefined;
+  const h = header as { storeTheme?: StoreThemeChoice; identity?: { industry?: unknown } } | null | undefined;
   const choice = h?.storeTheme;
+  if (choice?.id === ROSE_THEME_ID && !choice.snapshot) return null;
   const theme = readThemeSnapshot(choice?.snapshot) ?? themeById(choice?.id ?? null);
   if (!theme) {
     const industry = typeof h?.identity?.industry === "string" ? h.identity.industry : "general";
-    const modest = !independentDesign(header) && industry === "fashion" && (h?.identity?.audience ?? "everyone") === "women";
-    const fallback = modest ? null : themeById(DEFAULT_THEME[industry] ?? DEFAULT_THEME.general);
+    const fallback = themeById(DEFAULT_THEME[industry] ?? DEFAULT_THEME.general);
     return fallback ? { theme: fallback, mode: null } : null;
   }
   const mode = choice?.mode === "light" || choice?.mode === "dark" ? choice.mode : null;

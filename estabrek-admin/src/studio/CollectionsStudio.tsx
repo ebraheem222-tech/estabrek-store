@@ -21,8 +21,8 @@ import type { TreeIndex } from "./treeIndex";
 
 export const useCollections = () => useQuery({ queryKey: ["collections"], queryFn: listCollections, staleTime: 30_000, retry: false });
 
-const box = "space-y-2 rounded-xl border border-white/[0.08] p-3";
-const control = "w-full rounded-lg border border-white/[0.1] bg-surface-925 px-2 py-1.5 text-xs text-white";
+const box = "space-y-2 rounded-xl border border-white/8 p-3";
+const control = "w-full rounded-lg border border-white/10 bg-surface-925 px-2 py-1.5 text-xs text-white";
 const words = (v: Local | undefined, lang: Lang) => v?.[lang] || v?.ar || v?.en || v?.he || "";
 const PROP_NAME: Record<string, string> = { text: "الكلام|The words|הטקסט", label: "كلام الزر|The button's words|טקסט הכפתור", href: "الرابط|The link|הקישור", src: "الصورة|The picture|התמונה", alt: "وصف الصورة|Picture description|תיאור התמונה" };
 
@@ -80,7 +80,7 @@ export function CollectionListPanel({ node, collections, lang, busy, onProps }: 
       {trouble ? <p className={trouble.level === "warn" ? warn : note} data-testid="list-trouble">{trouble.level === "warn" ? "⚠ " : ""}{say(trouble.text)}</p> : null}
       <div className="grid grid-cols-3 gap-2">
         <label className="block text-[11px] text-white/55">{say("الترتيب|Order|סדר")}
-          <select className={control} disabled={busy} value={feed ? (p.sort === "oldest" ? "oldest" : "newest") : String(p.sort ?? "newest")} onChange={(e) => set({ sort: e.target.value })} data-testid="list-sort">
+          <select className={control} disabled={busy} value={feed ? (p.sort === "oldest" ? "oldest" : "newest") : String(p.sort ?? "newest")} onChange={(e) => set({ sort: e.target.value, sortBy: undefined })} data-testid="list-sort">
             <option value="newest">{say("الأحدث|Newest|החדש ביותר")}</option><option value="oldest">{say("الأقدم|Oldest|הישן ביותר")}</option>{feed ? null : <><option value="order">{say("ترتيبي|My order|הסדר שלי")}</option><option value="title">{say("أبجدي|A–Z|א–ת")}</option></>}
           </select>
         </label>

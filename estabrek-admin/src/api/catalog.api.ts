@@ -63,6 +63,8 @@ export type ProductItemImage = {
   alt?: string | null;
   position: number;
   isPrimary: boolean;
+  /** Its depth picture (grey, white = near) for the shop's 3D, made in the admin. */
+  depthUrl?: string | null;
 };
 
 export type ProductVariant = {
@@ -249,6 +251,10 @@ export type ProductDeepUpdateBody = {
     eventStartsAt?: string | null;
     eventEndsAt?: string | null;
     eventLocation?: string | null;
+    /** «شوفها على حيطك»: a piece for a wall, its real size (cm) and frame (null: not one). */
+    wallWidthCm?: number | null;
+    wallHeightCm?: number | null;
+    wallFrame?: string | null;
   };
   items?: Array<{
     id?: string;
@@ -265,6 +271,7 @@ export type ProductDeepUpdateBody = {
       position?: number;
       isPrimary?: boolean;
       view?: string | null;
+      depthUrl?: string | null;
     }>;
     variants?: Array<{
       id?: string;

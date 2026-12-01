@@ -39,6 +39,10 @@ import { previewPageId } from "../../lib/previewToken.js";
 import { storedDraft } from "../../lib/pageDraft.js";
 import { publishedDesignRegions } from "../../lib/storeDesign.js";
 import { shownPagesWhere, switchedOff } from "../../lib/featureGate.js";
+import { readSiteHome } from "../../lib/siteHome.js";
+import { shopTree } from "../../lib/siteSettings.js";
+import { gameView } from "../../lib/gameSites.js";
+import { withGameParts } from "../../lib/gameParts.js";
 
 const r = Router();
 
@@ -129,21 +133,19 @@ async function getPageBySlugCached(slug: string, locale: "ar" | "he" | "en") {
   const cached = await cacheGet<any>(key);
   if (cached) return cached;
   const now = new Date();
-
-  const page = await prisma.page.findFirst({
-    where: {
-      slug,
-      ...buildPublishedWindowWhere(now, (await switchedOff()).pages),
+  const shown = buildPublishedWindowWhere(now, (await switchedOff()).pages);
+  const include = {
+    translations: { where: { locale } },
+    sections: {
+      where: { isVisible: true },
+      orderBy: { order: "asc" as const },
+      include: { translations: { where: { locale } } },
     },
-    include: {
-      translations: { where: { locale } },
-      sections: {
-        where: { isVisible: true },
-        orderBy: { order: "asc" },
-        include: { translations: { where: { locale } } },
-      },
-    },
-  });
+  };
+  // «خلّيه الرئيسية» (admin siteHome.ts): a whole site's first page at the store's own address, while it is
+  // shown (published, its site on). Else, as always, the page at "/" (which waits behind it meanwhile).
+  const home = slug === "/" ? readSiteHome((await getPublicSettings()).site.header) : null;
+  const page = (home ? await prisma.page.findFirst({ where: { id: home.pageId, ...shown }, include }) : null) ?? (await prisma.page.findFirst({ where: { slug, ...shown }, include }));
   if (page) {
     await cacheSet(key, page, PAGE_BY_SLUG_TTL_MS);
   }
@@ -357,6 +359,20 @@ return {
   };
 }
 
+/**
+ * GET /storefront/game-status/:feature — a whole game server site's status now (lib/gameSites.ts): up or down, players,
+ * name, map, the last 24 hours and a way in. The shop's «حالة السيرفر» asks it every minute. A site that is off, or
+ * isn't a game server, answers 404.
+ */
+r.get("/game-status/:feature", asyncHandler(async (req, res) => {
+  const id = String(req.params.feature).slice(0, 40);
+  const on = await prisma.feature.findFirst({ where: { id, enabled: true }, select: { id: true } });
+  const view = on ? await gameView(id) : null;
+  if (!view) return res.status(404).json({ error: "NOT_FOUND" });
+  res.setHeader("Cache-Control", "public, max-age=30");
+  res.json(view);
+}));
+
 r.get("/page", cacheResponse("pages"), validate({ query: PageBySlugQuery }), asyncHandler(async (req, res) => {
   const slug = String((req.query as any).slug);
   const locale = String((req.query as any).locale ?? "ar") as ("ar"|"he"|"en");
@@ -369,12 +385,14 @@ r.get("/page", cacheResponse("pages"), validate({ query: PageBySlugQuery }), asy
     // A table in a feature that is switched off (a site installed as a draft) has no pages on the shop.
     if (!item || (await switchedOff()).tables.has(item.collection.id)) return res.status(404).json({ error: "NOT_FOUND" });
     const words = (v: Record<string, string> | undefined) => (v ? v[locale] ?? v.ar ?? v.en ?? v.he ?? null : null);
-    const out = pageForShop({ ...item.template, slug, sections: [], translations: [] }, { tree: await withCollections(await withComponents(await withBlocks(item.tree))) });
+    // Its site's public settings (lib/siteSettings.ts): the table's, as its rows' pages are the table's.
+    const out = pageForShop({ ...item.template, slug, sections: [], translations: [] }, { tree: await withGameParts(await shopTree(await withCollections(await withComponents(await withBlocks(item.tree))), { kind: "table", id: item.collection.id }), { kind: "table", id: item.collection.id }) });
     return res.json({ ...out, name: words(item.seo.title) ?? item.template.name, seoTitle: words(item.seo.title), seoDescription: words(item.seo.description)?.slice(0, 300) ?? null, ogImageUrl: item.seo.image ?? null, collectionItem: { collection: item.collection.slug, item: item.item.slug } });
   }
 
   const out = pageForShop(page);
-  res.json({ ...out, tree: await withCollections(await withComponents(await withBlocks(out.tree as PageTree | null))) });
+  // A whole site's page with its site's public settings (lib/siteSettings.ts): what a switch hides is left out, words bound to a setting are its own.
+  res.json({ ...out, tree: await withGameParts(await shopTree(await withCollections(await withComponents(await withBlocks(out.tree as PageTree | null))), { kind: "page", id: page.id }), { kind: "page", id: page.id }) });
 }));
 
 /** GET /storefront/store-template?kind=product|category — the store's product or category page design, as published (404: none, the shop's own page then). */

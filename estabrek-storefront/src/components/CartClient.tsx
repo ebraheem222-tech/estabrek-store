@@ -2,12 +2,15 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useCart } from "@/store/cart";
+import { lineKey, useCart, type LineDetail } from "@/store/cart";
 import { LoadingIndicator } from "@/components/LoadingIndicator";
 import { LoadingImg } from "@/components/LoadingImg";
 import { useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
 import { CheckoutProgress, CouponInput } from "@/components/CheckoutEnhancements";
 import { clearBodyScrollLocks } from "@/lib/bodyScrollLock";
+import { TermsAgree, termsMissing, useCheckoutTerms } from "@/components/TermsAgree";
+import { termsWords } from "@/lib/checkoutTerms";
+import { WON_COUPON_EVENT, forgetWonCoupon, wonCoupon } from "@/lib/wonCoupon";
 
 // Icons
 const ShoppingCartIcon = () => (
@@ -102,6 +105,7 @@ type Quote = {
   } | null;
   lines?: Array<{
     variantId: string;
+    details?: LineDetail[] | null;
     quantity: number;
     productTitle?: string;
     productSlug?: string | null;
@@ -188,6 +192,16 @@ export default function CartClient(props: {
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [note, setNote] = useState("");
+  // "I agree to the store's terms" (only when the store asks for it; the server refuses an order without it then).
+  const terms = useCheckoutTerms();
+  const [termsOk, setTermsOk] = useState(false);
+  const [termsShown, setTermsShown] = useState(false);
+  const termsBlock = () => {
+    if (!termsMissing(terms.required, termsOk)) return false;
+    setTermsShown(true);
+    setErr(termsWords(terms, "ar").needed);
+    return true;
+  };
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -204,7 +218,7 @@ export default function CartClient(props: {
   }, []);
 
   const payloadItems = useMemo(
-    () => items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+    () => items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, ...(i.details ? { details: i.details } : {}) })),
     [items]
   );
   const currencyCode = quote?.currencyCode ?? null;
@@ -227,7 +241,7 @@ export default function CartClient(props: {
   const lineByVariant = useMemo(() => {
     const map = new Map<string, NonNullable<Quote["lines"]>[number]>();
     for (const line of quote?.lines ?? []) {
-      if (line?.variantId) map.set(line.variantId, line);
+      if (line?.variantId) map.set(lineKey(line.variantId, line.details), line);
     }
     return map;
   }, [quote]);
@@ -280,11 +294,27 @@ export default function CartClient(props: {
     }
   }
 
+  // A coupon won in the page (a scratch card, a memory game: lib/wonCoupon.ts) goes in with the price, by itself;
+  // one the store doesn't take is forgotten.
+  const tryWon = async (won: string) => {
+    const data = await refreshQuote(won);
+    if (!data?.coupon?.code) {
+      if (data) forgetWonCoupon(won);
+      setCouponCode("");
+    }
+  };
   useEffect(() => {
-
-    refreshQuote();
+    const won = couponCode.trim() ? null : wonCoupon();
+    if (won) void tryWon(won);
+    else refreshQuote();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(payloadItems)]);
+  useEffect(() => {
+    const on = (e: Event) => { const won = (e as CustomEvent<string>).detail; if (typeof won === "string" && !couponCode.trim()) void tryWon(won); };
+    window.addEventListener(WON_COUPON_EVENT, on);
+    return () => window.removeEventListener(WON_COUPON_EVENT, on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [couponCode, JSON.stringify(payloadItems)]);
 
   const handleApplyCoupon = async (code: string): Promise<CouponResult> => {
     const data = await refreshQuote(code);
@@ -316,6 +346,7 @@ export default function CartClient(props: {
   const startCheckout = async (provider: "stripe" | "paypal") => {
     if (!customerName.trim() || customerName.trim().length < 2) return setErr("يرجى إدخال الاسم.");
     if (!phone.trim() || phone.trim().length < 5) return setErr("يرجى إدخال رقم هاتف صحيح.");
+                  if (termsBlock()) return;
     setErr(null);
     setSuccessMsg(null);
     setSubmitting(true);
@@ -331,6 +362,7 @@ export default function CartClient(props: {
           address: address.trim() || undefined,
           note: note.trim() || undefined,
           couponCode: couponCode.trim() || undefined,
+                        termsAccepted: termsOk,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -357,12 +389,12 @@ export default function CartClient(props: {
       {/* Cart Header */}
       <div className="cart-header">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] flex items-center justify-center text-white">
+          <div className="w-14 h-14 rounded-2xl bg-linear-to-br from-(--accent) to-(--accent-2) flex items-center justify-center text-white">
             <ShoppingCartIcon />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-[var(--text)]">سلة المشتريات</h1>
-            <p className="text-sm text-[var(--muted)]">
+            <h1 className="text-2xl font-bold text-(--text)">سلة المشتريات</h1>
+            <p className="text-sm text-(--muted)">
               {items.length === 0 ? "لا توجد منتجات" : `${items.length} منتج${items.length > 1 ? "ات" : ""}`}
             </p>
           </div>
@@ -381,14 +413,14 @@ export default function CartClient(props: {
       {/* Empty Cart State */}
       {items.length === 0 ? (
         <div className="empty-cart">
-          <div className="empty-cart-icon text-[var(--muted)]">
+          <div className="empty-cart-icon text-(--muted)">
             <EmptyCartIcon />
           </div>
-          <h3 className="text-xl font-semibold text-[var(--text)] mb-2">سلة المشتريات فارغة</h3>
-          <p className="text-sm text-[var(--muted)] mb-6">ابدأ التسوق الآن واستمتع بأفضل المنتجات</p>
+          <h3 className="text-xl font-semibold text-(--text) mb-2">سلة المشتريات فارغة</h3>
+          <p className="text-sm text-(--muted) mb-6">ابدأ التسوق الآن واستمتع بأفضل المنتجات</p>
           <Link
             href="/shop"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] text-white font-medium hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-linear-to-r from-(--accent) to-(--accent-2) text-white font-medium hover:opacity-90 transition-opacity"
           >
             <ArrowLeftIcon />
             تصفح المتجر
@@ -399,10 +431,10 @@ export default function CartClient(props: {
           {/* Cart Items */}
           <div className="space-y-4">
             {items.map((it, idx) => {
-              const line = lineByVariant.get(it.variantId);
+              const line = lineByVariant.get(it.key);
               const title = line?.productTitle ?? "منتج";
               const colorLabel = [line?.colorName, line?.boxLabel].filter(Boolean).join(" — ");
-              const metaParts = [colorLabel, line?.sizeName].filter(Boolean) as string[];
+              const metaParts = [colorLabel, line?.sizeName, ...(it.details ?? []).map((d) => `${d.label}: ${d.value}`)].filter(Boolean) as string[];
               if (line?.sku) metaParts.push(`SKU ${line.sku}`);
               const meta = metaParts.join(" • ");
               const lineAmount =
@@ -414,13 +446,13 @@ export default function CartClient(props: {
               
               return (
                 <div
-                  key={it.variantId}
+                  key={it.key}
                   className="cart-item stagger-item"
                   style={{ animationDelay: `${idx * 50}ms` }}
                 >
                   {/* Remove Button */}
                   <button
-                    onClick={() => removeItem(it.variantId)}
+                    onClick={() => removeItem(it.key)}
                     className="cart-item-remove"
                     title="إزالة"
                   >
@@ -438,8 +470,8 @@ export default function CartClient(props: {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="h-full w-full flex items-center justify-center bg-white/[0.03]">
-                        <svg className="w-8 h-8 text-[var(--muted)] opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+                      <div className="h-full w-full flex items-center justify-center bg-white/3">
+                        <svg className="w-8 h-8 text-(--muted) opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                       </div>
@@ -453,19 +485,19 @@ export default function CartClient(props: {
                         {line?.productSlug ? (
                           <Link 
                             href={`/p/${line.productSlug}`} 
-                            className="text-[var(--text)] font-semibold hover:text-[var(--accent)] transition-colors line-clamp-2"
+                            className="text-(--text) font-semibold hover:text-(--accent) transition-colors line-clamp-2"
                           >
                             {title}
                           </Link>
                         ) : (
-                          <div className="text-[var(--text)] font-semibold line-clamp-2">{title}</div>
+                          <div className="text-(--text) font-semibold line-clamp-2">{title}</div>
                         )}
                         {meta && (
-                          <div className="mt-1 text-xs text-[var(--muted)]">{meta}</div>
+                          <div className="mt-1 text-xs text-(--muted)">{meta}</div>
                         )}
                         {unitPrice && (
-                          <div className="mt-2 text-sm text-[var(--muted)]">
-                            سعر الوحدة: <span className="text-[var(--text)]">{unitPrice}</span>
+                          <div className="mt-2 text-sm text-(--muted)">
+                            سعر الوحدة: <span className="text-(--text)">{unitPrice}</span>
                           </div>
                         )}
                       </div>
@@ -478,10 +510,10 @@ export default function CartClient(props: {
 
                     {/* Quantity Controls */}
                     <div className="mt-4 flex items-center gap-4">
-                      <span className="text-xs text-[var(--muted)]">الكمية:</span>
+                      <span className="text-xs text-(--muted)">الكمية:</span>
                       <div className="qty-controls">
                         <button
-                          onClick={() => setQty(it.variantId, Math.max(1, it.quantity - 1))}
+                          onClick={() => setQty(it.key, Math.max(1, it.quantity - 1))}
                           disabled={it.quantity <= 1}
                         >
                           <MinusIcon />
@@ -490,10 +522,10 @@ export default function CartClient(props: {
                           type="number"
                           min={1}
                           value={it.quantity}
-                          onChange={(e) => setQty(it.variantId, Math.max(1, Number(e.target.value || 1)))}
+                          onChange={(e) => setQty(it.key, Math.max(1, Number(e.target.value || 1)))}
                           dir="ltr"
                         />
-                        <button onClick={() => setQty(it.variantId, it.quantity + 1)}>
+                        <button onClick={() => setQty(it.key, it.quantity + 1)}>
                           <PlusIcon />
                         </button>
                       </div>
@@ -507,12 +539,12 @@ export default function CartClient(props: {
           {/* Cart Summary */}
           <aside className="cart-summary">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent)] to-[var(--accent-2)] flex items-center justify-center text-white">
+              <div className="w-10 h-10 rounded-xl bg-linear-to-br from-(--accent) to-(--accent-2) flex items-center justify-center text-white">
                 <TagIcon />
               </div>
               <div>
-                <h3 className="font-bold text-[var(--text)]">ملخص الطلب</h3>
-                <p className="text-xs text-[var(--muted)]">{items.length} منتج</p>
+                <h3 className="font-bold text-(--text)">ملخص الطلب</h3>
+                <p className="text-xs text-(--muted)">{items.length} منتج</p>
               </div>
             </div>
 
@@ -527,18 +559,18 @@ export default function CartClient(props: {
                 />
               ) : (
                 <>
-                  <label className="text-xs text-[var(--muted)] mb-2 block">رمز الخصم</label>
+                  <label className="text-xs text-(--muted) mb-2 block">رمز الخصم</label>
                   <div className="flex gap-2">
                     <input
                       value={couponCode}
                       onChange={(e) => setCouponCode(e.target.value)}
                       placeholder="أدخل كود الخصم"
-                      className="flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none transition-colors"
+                      className="flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-(--text) placeholder:text-(--muted) focus:border-(--accent) focus:outline-hidden transition-colors"
                       dir="ltr"
                     />
                     <button
                       onClick={() => void refreshQuote()}
-                      className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 transition-opacity"
+                      className="px-4 py-2.5 rounded-xl bg-(--accent) text-white text-sm font-medium hover:opacity-90 transition-opacity"
                     >
                       تطبيق
                     </button>
@@ -552,7 +584,7 @@ export default function CartClient(props: {
               <div className="py-4">
                 <LoadingIndicator
                   className="flex items-center justify-center"
-                  fallback={<div className="text-sm text-[var(--muted)]">يتم الحساب...</div>}
+                  fallback={<div className="text-sm text-(--muted)">يتم الحساب...</div>}
                 />
               </div>
             ) : err ? (
@@ -567,7 +599,7 @@ export default function CartClient(props: {
                 )}
                 <div className="h-px bg-white/10 my-3" />
                 <div className="flex items-center justify-between py-2">
-                  <span className="font-semibold text-[var(--text)]">الإجمالي</span>
+                  <span className="font-semibold text-(--text)">الإجمالي</span>
                   <span className="cart-summary-total price-gradient">{formatAmount(quote.total, currencyCode)}</span>
                 </div>
               </div>
@@ -576,44 +608,46 @@ export default function CartClient(props: {
             {/* Customer Info Form */}
             <div className="space-y-4 mb-6">
               <div>
-                <label className="text-xs text-[var(--muted)] mb-2 block">الاسم الكامل *</label>
+                <label className="text-xs text-(--muted) mb-2 block">الاسم الكامل *</label>
                 <input
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="أدخل اسمك"
-                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none transition-colors"
+                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-(--text) placeholder:text-(--muted) focus:border-(--accent) focus:outline-hidden transition-colors"
                 />
               </div>
               <div>
-                <label className="text-xs text-[var(--muted)] mb-2 block">رقم الهاتف *</label>
+                <label className="text-xs text-(--muted) mb-2 block">رقم الهاتف *</label>
                 <input
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="05XXXXXXXX"
-                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none transition-colors"
+                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-(--text) placeholder:text-(--muted) focus:border-(--accent) focus:outline-hidden transition-colors"
                   dir="ltr"
                 />
               </div>
               <div>
-                <label className="text-xs text-[var(--muted)] mb-2 block">العنوان</label>
+                <label className="text-xs text-(--muted) mb-2 block">العنوان</label>
                 <input
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="أدخل عنوان التوصيل"
-                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none transition-colors"
+                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-(--text) placeholder:text-(--muted) focus:border-(--accent) focus:outline-hidden transition-colors"
                 />
               </div>
               <div>
-                <label className="text-xs text-[var(--muted)] mb-2 block">ملاحظات</label>
+                <label className="text-xs text-(--muted) mb-2 block">ملاحظات</label>
                 <textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="أي ملاحظات إضافية..."
                   rows={3}
-                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none transition-colors resize-none"
+                  className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-(--text) placeholder:text-(--muted) focus:border-(--accent) focus:outline-hidden transition-colors resize-none"
                 />
               </div>
             </div>
+
+            <TermsAgree agreed={termsOk} onChange={(v) => { setTermsOk(v); if (v) setErr(null); }} lang="ar" invalid={termsShown && !termsOk} className="mb-3 text-(--text)" />
 
             {/* Action Buttons */}
             <div className="space-y-3">
@@ -623,7 +657,7 @@ export default function CartClient(props: {
                     <button
                       disabled={submitting || !items.length || !quote?.lines?.length}
                       onClick={() => void startCheckout("stripe")}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+                      className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-linear-to-r from-indigo-500 to-purple-600 text-white font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
                     >
                       <CreditCardIcon />
                       {submitting ? "جارٍ التحويل للدفع..." : "الدفع بالبطاقة"}
@@ -655,6 +689,7 @@ export default function CartClient(props: {
                 onClick={async () => {
                   if (!customerName.trim() || customerName.trim().length < 2) return setErr("يرجى إدخال الاسم.");
                   if (!phone.trim() || phone.trim().length < 5) return setErr("يرجى إدخال رقم هاتف صحيح.");
+                  if (termsBlock()) return;
                   setErr(null);
                   setSuccessMsg(null);
                   setSubmitting(true);
@@ -670,6 +705,7 @@ export default function CartClient(props: {
                         address: address.trim() || undefined,
                         note: note.trim() || undefined,
                         couponCode: couponCode.trim() || undefined,
+                        termsAccepted: termsOk,
                         source: "WHATSAPP_CART",
                       }),
                     });
@@ -731,6 +767,7 @@ export default function CartClient(props: {
                 onClick={async () => {
                   if (!customerName.trim() || customerName.trim().length < 2) return setErr("يرجى إدخال الاسم.");
                   if (!phone.trim() || phone.trim().length < 5) return setErr("يرجى إدخال رقم هاتف صحيح.");
+                  if (termsBlock()) return;
                   setErr(null);
                   setSuccessMsg(null);
                   setSubmitting(true);
@@ -745,6 +782,7 @@ export default function CartClient(props: {
                         address: address.trim() || undefined,
                         note: note.trim() || undefined,
                         couponCode: couponCode.trim() || undefined,
+                        termsAccepted: termsOk,
                         source: "DIRECT_CART",
                       }),
                     });
@@ -758,7 +796,7 @@ export default function CartClient(props: {
                     setSubmitting(false);
                   }
                 }}
-                className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)] text-white font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-linear-to-r from-(--accent) to-(--accent-2) text-white font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
               >
                 <SendIcon />
                 {submitting ? "جارٍ الإرسال..." : "إرسال الطلب"}
@@ -771,6 +809,7 @@ export default function CartClient(props: {
                   onClick={async () => {
                     if (!customerName.trim() || customerName.trim().length < 2) return setErr("يرجى إدخال الاسم.");
                     if (!phone.trim() || phone.trim().length < 5) return setErr("يرجى إدخال رقم هاتف صحيح.");
+                  if (termsBlock()) return;
                     setErr(null);
                     setSuccessMsg(null);
                     setSubmitting(true);
@@ -785,6 +824,7 @@ export default function CartClient(props: {
                           address: address.trim() || undefined,
                           note: note.trim() || undefined,
                           couponCode: couponCode.trim() || undefined,
+                        termsAccepted: termsOk,
                           source: "EMAIL_CART",
                         }),
                       });
@@ -826,7 +866,7 @@ export default function CartClient(props: {
                       setSubmitting(false);
                     }
                   }}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-[var(--text)] font-medium hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-(--text) font-medium hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <MailIcon />
                   إرسال عبر البريد
@@ -864,8 +904,8 @@ function Row({
   const display = formatAmount(value, currencyCode);
   return (
     <div className="cart-summary-row">
-      <span className="text-[var(--muted)]">{label}</span>
-      <span className={isDiscount ? "text-emerald-400" : "text-[var(--text)]"} dir="ltr">
+      <span className="text-(--muted)">{label}</span>
+      <span className={isDiscount ? "text-emerald-400" : "text-(--text)"} dir="ltr">
         {isDiscount ? `-${display}` : display}
       </span>
     </div>

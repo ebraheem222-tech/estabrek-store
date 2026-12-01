@@ -46,10 +46,13 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
     add("image-colours", "🎨", "ألوان من الصورة|Colours from the picture|צבעים מהתמונה", "بنقرا الصورة وبنطلّع ألوانها الأساسية مع نسبة كل لون: زيدهم للمتغيرات أو لبّس القسم فيهم|The picture is read and its main colours found, each with its share: add them to the variables or dress the part in them|קוראים את התמונה ומוצאים את צבעיה העיקריים: הוסף למשתנים או הלבש את החלק", { kind: "pictureColours" });
     add("ai-alt", "🤖", "وصف الصورة بالذكاء|Describe it with AI|תיאור עם AI", "بيشوف الصورة وبيكتب وصفها (للي ما بيشوفوها، ولمحركات البحث). إنت بتوافق قبل ما ينحط|It looks at the picture and writes its description (for people who can't see it, and for search engines). You approve before it is put|מסתכל על התמונה וכותב את התיאור שלה. אתה מאשר לפני שהוא נכנס", { kind: "aiWords" });
     add("image-fx", "🌊", "تأثير حيّ عليها|A live effect on it|אפקט חי עליה", "تموّج مي، سائل أو انفصال ألوان لما يمرّ الزبون عليها، أو كشف ناعم لما تبيّن بالسكرول (بيرسمه كرت الشاشة)|A water ripple, a flow or a colour split when the shopper is on it, or a soft reveal when it scrolls into view (the graphics card draws it)|אדוות מים, זרימה או פיצול צבעים כשהקונה עליה, או חשיפה רכה בגלילה", { kind: "group", group: "motion", card: "studio-picture-fx" });
+    add("image-3d", "🧊", "خلّيها 3D|Make it 3D|הפוך לתלת־ממד", "عمق حقيقي للصورة بالذكاء على جهازك (مجاني): القريب لقدّام والبعيد لورا، بتلف مع الماوس والسكرول وضو بيمشي عليها|Real depth for the picture by AI on your device (free): near forward, far back; it turns with the pointer and the scroll, a light moves over it|עומק אמיתי לתמונה עם AI במכשיר שלך (חינם): הקרוב קדימה, הרחוק אחורה; מסתובבת עם העכבר והגלילה", { kind: "group", group: "motion", card: "studio-photo3d" });
+    add("image-popout", "✂️", "طلّع الغرض من الصورة|Bring the thing out of the picture|הוצא את הפריט מהתמונה", "كبسة على الغرض والذكاء على جهازك بيقصّه طبقة لحالها فوق الصورة، بتطلع لقدّام مع الماوس أو السكرول (مجاني)|Click the thing and AI on your device cuts it into a layer of its own over the picture, coming forward with the pointer or the scroll (free)|לחיצה על הפריט וה־AI במכשיר שלך גוזר אותו לשכבה משלו מעל התמונה, שיוצאת קדימה עם העכבר או הגלילה (חינם)", { kind: "group", group: "motion", card: "studio-popout" });
     add("image-sparkle", "✨", "نجوم براقة على الصورة|Sparkling stars on the picture|כוכבים נוצצים על התמונה", "لمعات بتتحرك على أماكن بتختارها من الصورة|Glints that move on places you choose in the picture|נצנוצים שזזים על מקומות שבחרת בתמונה", { kind: "focus", card: "studio-sparkle" });
   }
   if (node.type === "video") {
     add("video-editor", "🎬", "محرّر الفيديو|The video editor|עורך הווידאו", "قص، ترتيب المقاطع، سرعة، كلام على الفيديو، موسيقى|Cut, order the clips, speed, words on the video, music|חיתוך, סדר הקטעים, מהירות, מילים על הווידאו, מוזיקה", { kind: "videoEditor" });
+    add("video-fx", "🌊", "تأثير حيّ عليه|A live effect on it|אפקט חי עליו", "تموّج مي، سائل أو انفصال ألوان على الفيديو وهو شغّال لما يمرّ الزبون عليه، أو كشف ناعم لما يبيّن بالسكرول (بيرسمه كرت الشاشة)|A water ripple, a flow or a colour split on the playing clip when the shopper is on it, or a soft reveal when it scrolls into view (the graphics card draws it)|אדוות מים, זרימה או פיצול צבעים על הווידאו המתנגן כשהקונה עליו, או חשיפה רכה בגלילה", { kind: "group", group: "motion", card: "studio-picture-fx" });
     add("video-scenes", "⏯", "قسّمه لمشاهد مع السكرول|Split it into scenes that follow the scroll|חלק אותו לסצנות עם הגלילה", "الفيديو بيمشي مع نزول الصفحة، وبكل مشهد بتحط أي عنصر بدك (كلام، زر، صورة…) بيطلع بوقته|The video plays as the page scrolls, and in each scene you put any element (words, a button, a picture…) that shows at its moment|הווידאו מתנגן עם הגלילה, ובכל סצנה שמים כל רכיב שמופיע בזמנו", { kind: "sceneFromVideo" });
   }
   if (node.type === "scrollScene") {
@@ -60,6 +63,9 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
     add("model-views", "🎥", "زوايا الكاميرا|Camera views|זוויות מצלמה", "احفظ زوايا، والمجسّم بينتقل بينها مع السكرول أو بكبسة|Save views, and the model moves between them on scroll or on a press|שמור זוויות, והמודל עובר ביניהן", { kind: "focus", card: "studio-model-views" });
     add("model-spots", "📍", "نقاط على المجسّم|Spots on the model|נקודות על המודל", "نقطة بكلام ورابط على أي مكان منه|A spot with words and a link anywhere on it|נקודה עם מילים וקישור בכל מקום עליו", { kind: "focus", card: "studio-model-spots" });
     add("model-parts", "🎨", "أجزاء المجسّم|The model's parts|חלקי המודל", "اكبس على جزء منه: لوّنه، خبّيه أو ضوّيه|Press a part of it: colour it, hide it or make it glow|לחץ על חלק: צבע, הסתר או האר אותו", { kind: "focus" });
+  }
+  if (node.type === "glScene") {
+    add("gl-build", "✨", "ابنِ المشهد|Build the scene|בנה את הסצנה", "تصاميم جاهزة، طبقات جزيئات (أشكال بتتحوّل، كلامك وصورتك من نقاط، مطر، ألعاب نارية…)، الخلفية، الكاميرا، الماوس والسكرول|Ready designs, layers of particles (forms that morph, your words and picture in dots, rain, fireworks…), the background, camera, pointer and scroll|עיצובים מוכנים, שכבות חלקיקים, רקע, מצלמה, עכבר וגלילה", { kind: "group", group: "content", card: "studio-gl" });
   }
   if (node.type === "svg") {
     add("svg-parts", "✏", "أشكال الرسمة|The drawing's shapes|צורות הציור", "كل شكل لحاله: لونه، خطّه، حركته، وتحوّله لشكل تاني|Each shape on its own: its colour, its line, its motion, and morphing into another|כל צורה בנפרד: צבע, קו, תנועה והתמרה", { kind: "focus" });
@@ -83,6 +89,11 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
   if (parent && WORLD_HOSTS.has(parent.type) && !NOT_A_BODY.has(node.type)) {
     if (worldOfNode(parent)) add("body", "🧲", "جسم فيزيائي|A physics body|גוף פיזיקלי", "شكله، وزنه، نطّه، ثابت بمكانه، معلّق بحبل أو نابض، مربوط بعنصر تاني|Its shape, weight, bounce, fixed in place, hung from a rope or a spring, tied to another element|צורה, משקל, קפיצות, קבוע במקום, תלוי בחבל או קפיץ", { kind: "group", group: "motion", card: "studio-body" });
     else if (!WORLD_HOSTS.has(node.type)) add("body-on", "🧲", "فيزياء لهالعنصر|Physics for this element|פיזיקה לרכיב הזה", `${parentName ? `«${parentName}» ` : ""}${say("بيصير عالم فيزيائي: كل اللي جوّاه بيصيروا أجسام، وهالعنصر واحد منهم|becomes a physics world: everything it holds becomes a body, this element one of them|הופך לעולם פיזיקלי: כל מה שבתוכו הופך לגופים")}`, { kind: "worldOn", hostId: parent.id, card: "studio-body" });
+  }
+
+  // A section's background built of particles (after physics, which a section shows first).
+  if (node.type === "section") {
+    add("gl-bg", "✨", "خلفية WebGL تبنيها|A WebGL background you build|רקע WebGL שבונים", "جزيئات بأشكال وحركات ورا كلام القسم: كلام من نجوم، مجرّة، تلج، ألعاب نارية…|Particles in forms and motions behind the section's words: words in stars, a galaxy, snow, fireworks…|חלקיקים בצורות ותנועות מאחורי מילות המקטע", { kind: "group", group: "decor", card: "studio-gl" });
   }
 
   // What every element has.

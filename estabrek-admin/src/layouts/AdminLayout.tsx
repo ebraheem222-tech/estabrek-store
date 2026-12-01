@@ -10,10 +10,17 @@ import { cn } from "../components/ui/cn";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Spinner } from "../components/ui/Spinner";
 import { applyAdminTheme } from "../theme/adminTheme";
-import { applyCursorTheme } from "../theme/cursorTheme";
+import { applyCursorTheme } from "../../../estabrek-storefront/src/theme/cursorTheme";
 import { applyButtonTheme, clearButtonTheme } from "../theme/buttonTheme";
 import { applySkin, useSkin } from "../theme/skin";
 import { Icons, NAV_GROUPS, type NavItem } from "./adminNav";
+import { ownsRose } from "../studio/storeThemes";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getAdminOverview } from "../api/dashboard.api";
+import { getSettings, updateSettings } from "../api/settings.api";
+import { isSiteStore, showsShop } from "./siteKind";
+import { listSitePanels, type PanelIcon } from "../api/sitePanels.api";
+import { adminLang } from "../lib/lang";
 import { CommandPalette } from "./shell/CommandPalette";
 import { MobileTabBar } from "./shell/MobileTabBar";
 import { SkinPicker, SkinToggleButton } from "./shell/SkinSwitch";
@@ -52,27 +59,27 @@ function NavItemLink({ to, label, icon }: NavItem) {
           "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",
           collapsed ? "justify-center" : "",
           isActive
-            ? "bg-accent-500/[0.12] text-white"
-            : "text-white/60 hover:bg-white/[0.05] hover:text-white/90"
+            ? "bg-accent-500/12 text-white"
+            : "text-white/60 hover:bg-white/5 hover:text-white/90"
         )
       }
     >
       {({ isActive }) => (
         <>
           {isActive && (
-            <span className="absolute start-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-accent-500 rounded-e-full" />
+            <span className="absolute inset-s-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-accent-500 rounded-e-full" />
           )}
           <span className={cn("transition-colors", isActive ? "text-accent-400" : "text-white/45 group-hover:text-white/70")}>
             {icon}
           </span>
           {!collapsed && <span>{label}</span>}
           {badge > 0 && (
-            <span className={cn("rounded-full bg-sky-500 px-1.5 text-center text-[10px] font-bold leading-4 text-white", collapsed ? "absolute end-1.5 top-1.5" : "ms-auto min-w-[1.2rem]")} aria-label={tr(`${badge} جديد`, "{0} new", [badge])}>
+            <span className={cn("rounded-full bg-sky-500 px-1.5 text-center text-[10px] font-bold leading-4 text-white", collapsed ? "absolute inset-e-1.5 top-1.5" : "ms-auto min-w-[1.2rem]")} aria-label={tr(`${badge} جديد`, "{0} new", [badge])}>
               {badge}
             </span>
           )}
           {collapsed && (
-            <span className="absolute start-full ms-2 px-2 py-1 text-xs bg-surface-800 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50 border border-white/10">
+            <span className="absolute inset-s-full ms-2 px-2 py-1 text-xs bg-surface-800 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-50 border border-white/10">
               {label}
             </span>
           )}
@@ -111,7 +118,7 @@ function BrandMark({ name, logoUrl }: { name: string; logoUrl?: string | null })
     );
   }
   return (
-    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-500 to-accent-600 text-white shadow-glow" title={name}>
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-accent-500 to-accent-600 text-white shadow-glow" title={name}>
       {/* a small rose */}
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M12 13.5c-2.6 0-4.5-1.9-4.5-4.4 0-1.6.9-3 2.3-3.7.6 1.2 1.3 1.8 2.2 1.8s1.6-.6 2.2-1.8c1.4.7 2.3 2.1 2.3 3.7 0 2.5-1.9 4.4-4.5 4.4Z" />
@@ -153,6 +160,7 @@ const PAGE_TITLES: Array<[string, string]> = [
   ["/nav", tr("القوائم", "Menus")],
   ["/pages", tr("الصفحات", "Pages")],
   ["/themes", tr("ثيمات المتجر", "Store themes")],
+  ["/library", say("مكتبة الثيمات|Theme library|ספריית העיצובים")],
   ["/ugc/comments", tr("التعليقات", "Comments")],
   ["/ugc/reviews", tr("التقييمات", "Reviews")],
   ["/profile", tr("الملف الشخصي", "Profile")],
@@ -277,22 +285,55 @@ export default function AdminLayout() {
   const pageTitle = PAGE_TITLES.find(([p]) => location.pathname.includes(p))?.[1] ?? tr("لوحة التحكم", "Dashboard");
   const isHome = location.pathname === "/admin" || location.pathname.startsWith("/admin/dashboard");
 
+  // The rose design's own pages (its guide) show only in the store that owns it.
+  const roseOwner = ownsRose(qSettings.data?.header);
+  // A whole site that sells nothing: the shop's pages tucked away until its owner asks for them (siteKind.ts).
+  const siteStore = isSiteStore(qSettings.data?.header);
+  const seesCounts = hasPermission("dashboard:read");
+  const overview = useQuery({ queryKey: ["admin", "overview"], queryFn: getAdminOverview, staleTime: 30_000, enabled: siteStore && seesCounts });
+  const products: number | null | undefined = !seesCounts || overview.isError ? null : (overview.data?.counts?.products as number | undefined);
+  const shopShown = showsShop(qSettings.data?.header, products);
+  const qc = useQueryClient();
+  const [showingShop, setShowingShop] = useState(false);
+  const showShop = async () => {
+    setShowingShop(true);
+    try {
+      const latest = await getSettings();
+      await updateSettings({ header: { ...((latest.header ?? {}) as Record<string, unknown>), adminShop: true } } as never);
+      await qc.invalidateQueries({ queryKey: ["settings"] });
+    } finally {
+      setShowingShop(false);
+    }
+  };
   const canViewNavItem = useCallback(
     (item: NavItem): boolean =>
-      !item.requirePermissions?.length || item.requirePermissions.every((permission) => hasPermission(permission)),
-    [hasPermission]
+      (!item.roseOnly || roseOwner) &&
+      (!item.shop || shopShown) &&
+      (!item.requirePermissions?.length || item.requirePermissions.every((permission) => hasPermission(permission))),
+    [hasPermission, roseOwner, shopShown]
   );
   const can = useCallback((p: "orders:read" | "catalog:read" | "catalog:write") => hasPermission(p), [hasPermission]);
 
-  const navGroups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(canViewNavItem) })).filter((group) => group.items.length > 0);
+  // Each whole site installed here with a panel: a group under its name, with the pages this member sees (sites wave 1.2).
+  const panels = useQuery({ queryKey: ["site-panels"], queryFn: listSitePanels, staleTime: 30_000, retry: false });
+  const lang = adminLang();
+  const PANEL_ICON: Record<PanelIcon, React.ReactNode> = { today: Icons.dashboard, lists: Icons.pages, settings: Icons.settings, calendar: Icons.calendar, people: Icons.profile, chart: Icons.forecast };
+  const siteGroups = (panels.data?.sites ?? []).map((s) => ({
+    id: `site-${s.featureId}`,
+    title: s.name,
+    items: s.pages.map((p): NavItem => ({ to: `/admin/site/${encodeURIComponent(s.featureId)}/${encodeURIComponent(p.key)}`, label: p.name[lang] || p.name.ar || p.name.en || p.key, icon: PANEL_ICON[p.icon] ?? Icons.pages })),
+  }));
+  const staticGroups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(canViewNavItem) })).filter((group) => group.items.length > 0);
+  // Right after the overview: a site's day-to-day is the first thing its owner opens.
+  const navGroups = staticGroups[0]?.id === "main" ? [staticGroups[0], ...siteGroups, ...staticGroups.slice(1)] : [...siteGroups, ...staticGroups];
 
   const renderShell = (ordersBadge: number) => (
     <SidebarContext.Provider value={{ collapsed, setCollapsed }}>
       <div className="min-h-screen bg-surface-950" data-skin-shell={skin}>
         {/* Soft background glow */}
         <div className="fixed inset-0 pointer-events-none">
-          <div className="absolute top-0 start-0 w-[500px] h-[500px] bg-accent-500/[0.04] rounded-full blur-3xl" />
-          <div className="absolute bottom-0 end-0 w-[400px] h-[400px] bg-accent-600/[0.03] rounded-full blur-3xl" />
+          <div className="absolute top-0 inset-s-0 w-[500px] h-[500px] bg-accent-500/4 rounded-full blur-3xl" />
+          <div className="absolute bottom-0 inset-e-0 w-[400px] h-[400px] bg-accent-600/3 rounded-full blur-3xl" />
         </div>
 
         <div className="relative flex min-h-screen">
@@ -308,7 +349,7 @@ export default function AdminLayout() {
           {/* Sidebar */}
           <aside
             className={cn(
-              "fixed top-0 start-0 z-50 flex h-full flex-col border-e border-white/[0.07] bg-surface-950/95 backdrop-blur-xl transition-all duration-300 lg:z-40 lg:translate-x-0 lg:bg-surface-950/80",
+              "fixed top-0 inset-s-0 z-50 flex h-full flex-col border-e border-white/[0.07] bg-surface-950/95 backdrop-blur-xl transition-all duration-300 lg:z-40 lg:translate-x-0 lg:bg-surface-950/80",
               // Off-screen on its own side: the right in Arabic and Hebrew, the left in English.
               mobileOpen ? "translate-x-0" : "rtl:translate-x-full ltr:-translate-x-full lg:rtl:translate-x-0 lg:ltr:translate-x-0",
               "w-[82vw] max-w-[320px]",
@@ -335,6 +376,19 @@ export default function AdminLayout() {
               {navGroups.map((group) => (
                 <NavGroup key={group.id} title={group.title} items={group.items} collapsed={collapsed} />
               ))}
+              {/* The shop's pages, tucked away from a site that sells nothing: one click brings them back. */}
+              {!shopShown && !collapsed && products !== undefined && hasPermission("settings:write") ? (
+                <button
+                  type="button"
+                  data-testid="show-shop"
+                  onClick={(event) => { event.stopPropagation(); void showShop(); }}
+                  disabled={showingShop}
+                  title={say("موقعك ما بيبيع إشي هلّق، فأقسام المتجر مخبّاية. بترجعهم بكبسة.|Your site sells nothing yet, so the shop's sections are tucked away. One click brings them back.|האתר שלך עוד לא מוכר כלום, אז חלקי החנות מוסתרים. לחיצה אחת מחזירה אותם.")}
+                  className="w-full rounded-xl border border-dashed border-white/12 px-3 py-2.5 text-start text-xs text-white/55 hover:text-white hover:border-white/25 transition-colors"
+                >
+                  {say("＋ أقسام المتجر (منتجات، طلبات، مخزون)|+ The shop's sections (products, orders, stock)|+ חלקי החנות (מוצרים, הזמנות, מלאי)")}
+                </button>
+              ) : null}
             </div>
 
             {/* User + look */}
@@ -360,7 +414,7 @@ export default function AdminLayout() {
                   <button
                     onClick={onLogout}
                     disabled={logout.isPending}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-white/60 hover:text-white hover:bg-white/[0.05] rounded-lg transition-colors"
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
                   >
                     {logout.isPending ? (
                       <span className="w-4 h-4 border-2 border-white/20 border-t-white/60 rounded-full animate-spin" />
@@ -376,7 +430,7 @@ export default function AdminLayout() {
                   <button
                     onClick={onLogout}
                     disabled={logout.isPending}
-                    className="w-full flex items-center justify-center p-2 text-white/60 hover:text-white hover:bg-white/[0.05] rounded-lg transition-colors"
+                    className="w-full flex items-center justify-center p-2 text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
                     title={tr("تسجيل الخروج", "Sign out")}
                   >
                     {logout.isPending ? (
@@ -392,7 +446,7 @@ export default function AdminLayout() {
             {/* Collapse button */}
             <button
               onClick={() => setCollapsed(!collapsed)}
-              className="absolute -end-3 top-20 hidden h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-surface-800 text-white/40 shadow-lg transition-all hover:bg-surface-700 hover:text-white lg:flex"
+              className="absolute -inset-e-3 top-20 hidden h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-surface-800 text-white/40 shadow-lg transition-all hover:bg-surface-700 hover:text-white lg:flex"
               aria-label={collapsed ? tr("توسيع القائمة", "Expand the menu") : tr("تصغير القائمة", "Collapse the menu")}
             >
               <span className={cn("transition-transform duration-300 ltr:-scale-x-100", collapsed ? "rotate-180" : "")}>
@@ -409,7 +463,7 @@ export default function AdminLayout() {
                 <div className="flex min-w-0 items-center gap-3">
                   <button
                     type="button"
-                    className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/[0.08] sm:inline-flex lg:hidden"
+                    className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/4 text-white/70 hover:bg-white/8 sm:inline-flex lg:hidden"
                     onClick={() => setMobileOpen(true)}
                     aria-label={tr("فتح القائمة", "Open the menu")}
                   >
@@ -425,7 +479,7 @@ export default function AdminLayout() {
                 <button
                   type="button"
                   onClick={() => setPaletteOpen(true)}
-                  className="hidden h-10 w-full max-w-sm items-center gap-2 rounded-xl border border-white/[0.09] bg-white/[0.03] px-3 text-sm text-white/45 transition hover:border-white/15 hover:text-white/70 md:flex [&_svg]:h-4 [&_svg]:w-4"
+                  className="hidden h-10 w-full max-w-sm items-center gap-2 rounded-xl border border-white/9 bg-white/3 px-3 text-sm text-white/45 transition hover:border-white/15 hover:text-white/70 md:flex [&_svg]:h-4 [&_svg]:w-4"
                   data-testid="open-search"
                 >
                   {Icons.search}
@@ -437,7 +491,7 @@ export default function AdminLayout() {
                   <button
                     type="button"
                     onClick={() => setPaletteOpen(true)}
-                    className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-white/60 hover:bg-white/[0.06] md:hidden [&_svg]:h-[18px] [&_svg]:w-[18px]"
+                    className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-white/60 hover:bg-white/6 md:hidden [&_svg]:h-[18px] [&_svg]:w-[18px]"
                     aria-label={tr("بحث", "Search")}
                   >
                     {Icons.search}
@@ -480,9 +534,9 @@ export default function AdminLayout() {
 
         <MobileTabBar
           ordersBadge={ordersBadge}
-          canOrders={canSeeOrders}
-          canAddProduct={hasPermission("catalog:write")}
-          canProducts={hasPermission("catalog:read")}
+          canOrders={canSeeOrders && shopShown}
+          canAddProduct={hasPermission("catalog:write") && shopShown}
+          canProducts={hasPermission("catalog:read") && shopShown}
           onSearch={() => setPaletteOpen(true)}
           onMenu={() => setMobileOpen(true)}
         />

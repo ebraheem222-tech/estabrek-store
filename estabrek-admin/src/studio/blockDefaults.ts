@@ -49,7 +49,7 @@ const HELP: Array<[Words, string]> = [
 ];
 const RUNNING: Words[] = [w("شحن مجاني فوق ₪200", "Free delivery over ₪200", "משלוח חינם מעל ₪200"), w("خصم 20٪ على الجديد", "20% off what's new", "20% הנחה על החדש"), w("إرجاع خلال 14 يوم", "Returns within 14 days", "החזרה תוך 14 יום")];
 
-export const BLOCK_KINDS = ["accordion", "testimonials", "pricing", "schedule", "comparison", "team", "logos", "alert", "marquee", "tabs", "countdown", "beforeAfter", "hotspots", "map", "search", "menu", "showcase", "filterGallery", "toc", "flipBox", "share", "progress", "headline", "storyBar"] as const;
+export const BLOCK_KINDS = ["accordion", "testimonials", "pricing", "schedule", "comparison", "team", "logos", "alert", "marquee", "tabs", "countdown", "beforeAfter", "hotspots", "map", "search", "menu", "showcase", "filterGallery", "toc", "flipBox", "share", "progress", "headline", "storyBar", "scratchCard", "memoryGame", "giftCard", "configurator", "bookingCalendar"] as const;
 /** A moving headline's words, ready to change. */
 const TURNS: Words[] = [w("ناعمة", "soft", "רכים"), w("أنيقة", "elegant", "אלגנטיים"), w("لكل يوم", "for every day", "לכל יום")];
 /** Links under a menu link, ready to change. */
@@ -208,7 +208,7 @@ export function newBlock(kind: BlockKind, lang: Lang, id: Ids, src?: string): Pa
         id: id("flipcard"), type: "flipBox",
         props: {
           title: one(lang, w("قطعة الموسم", "This season's piece", "הפריט של העונה")), text: one(lang, w("مرّري فوقها لتشوفي أكتر", "Hover to see more", "העבירו מעליו כדי לראות עוד")), icon: "sparkle",
-          backTitle: one(lang, w("مصنوعة بحب", "Made with care", "נעשה באהבה")), backText: one(lang, w("قماش ناعم وقصّة مريحة لكل يوم.", "Soft fabric and an easy cut for every day.", "בד רך וגזרה נוחה לכל יום.")),
+          backTitle: one(lang, w("مصنوعة بحب", "Made with care", "נעשה באהבה")), backText: one(lang, w("جودة بتدوم وتفاصيل مدروسة لكل يوم.", "Quality that lasts, and details thought through for every day.", "איכות שנשארת, ופרטים מחושבים לכל יום.")),
           button: one(lang, w("تسوّقي", "Shop now", "לקנייה")), href: "/shop", effect: "flip", direction: "start", height: 300,
           ...(src ? { image: src } : {}),
         },
@@ -220,6 +220,39 @@ export function newBlock(kind: BlockKind, lang: Lang, id: Ids, src?: string): Pa
     case "storyBar":
       // All the store's live story circles (admin → القصص), in its order.
       return { id: id("stories"), type: "storyBar", props: { look: "circles", size: "m" } };
+    case "scratchCard":
+      // The code is the owner's own coupon («الخصومات»): left empty until they write it, the prize shows without one.
+      return {
+        id: id("scratch"), type: "scratchCard",
+        props: {
+          title: one(lang, w("اخدشي واربحي", "Scratch and win", "גרדו וזכו")), prize: one(lang, w("خصم 10% على طلبك", "10% off your order", "10% הנחה על ההזמנה")),
+          look: "silver", height: 220, once: true, save: true,
+        },
+      };
+    case "memoryGame":
+      return {
+        id: id("memory"), type: "memoryGame",
+        props: {
+          title: one(lang, w("لاقي الأزواج واربحي", "Match the pairs and win", "מצאו את הזוגות וזכו")), prize: one(lang, w("خصم 10% على طلبك", "10% off your order", "10% הנחה על ההזמנה")),
+          faces: ["heart", "star", "gift", "sparkle", "bag", "truck"].map((icon) => ({ icon })), moves: 14, look: "cards", once: true, save: true,
+        },
+      };
+    case "giftCard":
+      // Its product is picked in its settings (a "gift card" product whose sizes are the amounts).
+      return { id: id("gift"), type: "giftCard", props: { title: one(lang, w("بطاقة هدية", "A gift card", "כרטיס מתנה")), text: one(lang, w("اختاري القيمة واكتبي رسالتك، وإحنا منوصّلها.", "Pick the amount and write your message; we'll deliver it.", "בחרו סכום וכתבו הודעה, ואנחנו נעביר אותה.")), look: "rose" } };
+    case "configurator":
+      return {
+        id: id("build"), type: "configurator",
+        props: {
+          title: one(lang, w("صمّميها على ذوقك", "Make it yours", "עצבו בטעם שלכם")),
+          parts: [{ name: one(lang, w("الشريطة", "The ribbon", "הסרט")), options: [
+            { name: one(lang, w("زهري", "Pink", "ורוד")), color: "#e7a3bd" }, { name: one(lang, w("دهبي", "Gold", "זהב")), color: "#d4b35a" }, { name: one(lang, w("أسود", "Black", "שחור")), color: "#222222" },
+          ] }],
+        },
+      };
+    case "bookingCalendar":
+      // Its service product is picked in its settings; Sunday to Thursday, 10 to 6, an hour each, a month ahead.
+      return { id: id("booking"), type: "bookingCalendar", props: { title: one(lang, w("احجزي موعدك", "Book your time", "קבעו תור")), days: [0, 1, 2, 3, 4], from: "10:00", to: "18:00", every: 60, ahead: 30 } };
     case "headline":
       return { id: id("headline"), type: "headline", props: { before: one(lang, w("قطع", "Pieces", "פריטים")), words: TURNS.map((t) => one(lang, t)), level: 2, mode: "rotate", effect: "slide", seconds: 2.5 } };
   }

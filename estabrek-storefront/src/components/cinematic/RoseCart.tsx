@@ -3,7 +3,7 @@ import { bagItems, rememberPurchase, trackBeginCheckout, trackLead } from "@/lib
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { gsap } from "gsap";
-import { useCart } from "@/store/cart";
+import { lineKey, useCart, type LineDetail } from "@/store/cart";
 import { useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
 import { LqipImage } from "@/components/LqipImage";
 import { cldUrl } from "@/lib/cloudinary";
@@ -11,6 +11,8 @@ import { whatsappLink } from "@/lib/whatsapp";
 import { deliveryCities, deliveryFor, hasDeliveryPrices, lowestFee, normalizeDelivery, rememberCity, rememberedCity } from "@/lib/delivery";
 import { clearBodyScrollLocks } from "@/lib/bodyScrollLock";
 import { useLanguage } from "./Language";
+import { TermsAgree, termsMissing, useCheckoutTerms } from "@/components/TermsAgree";
+import { termsWords } from "@/lib/checkoutTerms";
 import { Icon } from "./Icons";
 import { useOptionalAccount } from "@/store/account";
 import { rememberRemoved } from "@/lib/razanHistory";
@@ -23,9 +25,12 @@ import { localizeCartLine } from "@/lib/localize";
 import { toneAr } from "@/lib/words";
 import { blendColours, isHex } from "@/lib/colourMix";
 import { selectStorefrontColor } from "@/lib/storefrontColor";
+import { WON_COUPON_EVENT, forgetWonCoupon, wonCoupon } from "@/lib/wonCoupon";
 
 type Line = {
   variantId: string;
+  /** The shopper's own details for this line (a gift card's name and message…). */
+  details?: LineDetail[] | null;
   quantity: number;
   productTitle?: string;
   /** The product's other languages (src/lib/localize.ts). */
@@ -221,6 +226,9 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
     rememberDetails(remember ? { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), city: form.city.trim(), address: form.address.trim() } : null);
   };
   const [touched, setTouched] = useState(false);
+  // "I agree to the store's terms" (only when the store asks for it; the server refuses an order without it then).
+  const terms = useCheckoutTerms();
+  const [termsOk, setTermsOk] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<{ orderId?: string; via: "whatsapp" | "direct" | "email"; handover?: string } | null>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -229,18 +237,19 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
   const wantsPaypal = (checkoutMode === "PAYPAL" || checkoutMode === "PAYMENTS") && !!paypalEnabled;
   const allowManual = checkoutMode === "WHATSAPP" || settings.allowManualCheckoutWithPayments === true;
   const waReady = Boolean(whatsappLink(whatsappNumber, undefined, countryCode));
-  const payload = useMemo(() => items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })), [items]);
+  const payload = useMemo(() => items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, ...(i.details ? { details: i.details } : {}) })), [items]);
   const currency = quote?.currencyCode ?? null;
-  const lineBy = useMemo(() => new Map((quote?.lines ?? []).map((l) => [l.variantId, l])), [quote]);
+  // By the line's key (its variant, or its variant and the shopper's details: two gift cards for two people).
+  const lineBy = useMemo(() => new Map((quote?.lines ?? []).map((l) => [lineKey(l.variantId, l.details), l])), [quote]);
   const count = items.reduce((a, b) => a + b.quantity, 0);
   const discount = Number(quote?.discountAmount ?? 0);
   // Pieces asked in a larger quantity than is left (the store refuses those orders).
-  const shortLines = items.filter((i) => { const a = lineBy.get(i.variantId)?.available; return typeof a === "number" && i.quantity > a; });
+  const shortLines = items.filter((i) => { const a = lineBy.get(i.key)?.available; return typeof a === "number" && i.quantity > a; });
   const fitToStock = () => {
     for (const i of shortLines) {
-      const a = lineBy.get(i.variantId)?.available ?? 0;
-      if (a <= 0) removeItem(i.variantId);
-      else setQty(i.variantId, a);
+      const a = lineBy.get(i.key)?.available ?? 0;
+      if (a <= 0) removeItem(i.key);
+      else setQty(i.key, a);
     }
     setErr(null);
   };
@@ -293,15 +302,36 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
       setLoading(false);
     }
   }
-  useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [JSON.stringify(payload)]);
+  // A coupon won in the page (a scratch card, a memory game: lib/wonCoupon.ts) goes in with the price, by itself;
+  // one the store doesn't take is forgotten.
+  const tryWon = async (won: string) => {
+    const data = await refresh(won);
+    if (data?.coupon?.code) {
+      setCoupon(won);
+      setCouponOpen(true);
+      setCouponMsg(tr(lang, `تم تطبيق الكوبون ${data.coupon.code}`, "Coupon {0} applied", [data.coupon.code]));
+    } else if (data) forgetWonCoupon(won);
+  };
+  useEffect(() => {
+    const won = coupon.trim() ? null : wonCoupon();
+    if (won) void tryWon(won);
+    else void refresh();
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [JSON.stringify(payload)]);
+  useEffect(() => {
+    const on = (e: Event) => { const won = (e as CustomEvent<string>).detail; if (typeof won === "string" && !coupon.trim()) void tryWon(won); };
+    window.addEventListener(WON_COUPON_EVENT, on);
+    return () => window.removeEventListener(WON_COUPON_EVENT, on);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [coupon, JSON.stringify(payload)]);
 
-  const remove = (variantId: string) => {
+  const remove = (key: string) => {
     // Razan's history: "شلتيها من الحقيبة" (only while the owner has it on).
-    const l = lineBy.get(variantId);
-    if (l) rememberRemoved({ id: variantId, title: l.productTitle ?? "", slug: l.productSlug, image: l.imageUrl, color: l.colorName, size: l.sizeName });
-    const row = list.current?.querySelector<HTMLElement>(`[data-variant="${CSS.escape(variantId)}"]`);
-    if (!row) return removeItem(variantId);
-    gsap.to(row, { opacity: 0, x: isRtl(lang) ? 40 : -40, height: 0, marginBottom: 0, paddingBlock: 0, duration: 0.35, ease: "power2.in", onComplete: () => removeItem(variantId) });
+    const l = lineBy.get(key);
+    if (l) rememberRemoved({ id: l.variantId, title: l.productTitle ?? "", slug: l.productSlug, image: l.imageUrl, color: l.colorName, size: l.sizeName });
+    const row = list.current?.querySelector<HTMLElement>(`[data-line="${CSS.escape(key)}"]`);
+    if (!row) return removeItem(key);
+    gsap.to(row, { opacity: 0, x: isRtl(lang) ? 40 : -40, height: 0, marginBottom: 0, paddingBlock: 0, duration: 0.35, ease: "power2.in", onComplete: () => removeItem(key) });
   };
 
   const applyCoupon = async (event: FormEvent) => {
@@ -320,6 +350,10 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
     : code === "COUPON_EXPIRED" ? (tr(lang, "هالكوبون خلصت مدته.", "This coupon has expired."))
     : code === "COUPON_NOT_FOUND" || code === "COUPON_INACTIVE" ? (tr(lang, "الكوبون مش صالح.", "This coupon isn't valid."))
     : null;
+  /** A booked time another order holds, or a day gone (the booking calendar). */
+  const slotMessage = (data: any) => data?.error === "SLOT_TAKEN"
+    ? tr(lang, `موعد «${data?.details?.slot ?? ""}» انحجز قبل شوي. شيليه من الحقيبة واختاري موعد تاني.`, "The time {0} was just booked; remove it from your bag and pick another.", [data?.details?.slot ?? ""])
+    : data?.error === "SLOT_PAST" ? tr(lang, `موعد «${data?.details?.slot ?? ""}» مرق. شيليه من الحقيبة.`, "The time {0} has passed; remove it from your bag.", [data?.details?.slot ?? ""]) : null;
   const eventOverMessage = (data: any) => {
     const t = data?.details?.productTitle ?? "";
     return tr(lang, `موعد «${t}» مرق، فما عاد فينا نحجزه. شيليه من الحقيبة.`, "\"{0}\" has already taken place; please remove it from your bag.", [t]);
@@ -365,6 +399,7 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
     setTouched(true);
     if (!nameOk || !phoneOk) { setErr(tr(lang, "أكملي الاسم ورقم الهاتف حتى نتواصل معكِ.", "Add your name and phone so we can reach you.")); return; }
     if (!emailOk) { setErr(tr(lang, "الإيميل مش مكتوب صح.", "That email doesn't look right.")); return; }
+    if (termsMissing(terms.required, termsOk)) { setErr(termsWords(terms, lang).needed); return; }
     setErr(null);
     setSubmitting(true);
     const tracked = bagItems(quote?.lines ?? []);
@@ -387,12 +422,14 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
           address: noShipping ? undefined : form.address.trim() || undefined,
           note: form.note.trim() || undefined,
           couponCode: coupon.trim() || undefined,
+          termsAccepted: termsOk,
           source: via === "whatsapp" ? "WHATSAPP_CART" : via === "email" ? "EMAIL_CART" : "DIRECT_CART",
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.error === "OUT_OF_STOCK") throw new Error(stockMessage(data));
       if (res.status === 409 && data?.error === "EVENT_OVER") throw new Error(eventOverMessage(data));
+      if (slotMessage(data)) throw new Error(slotMessage(data)!);
       if (couponMessage(data?.error)) throw new Error(couponMessage(data?.error)!);
       if (!res.ok) throw new Error(tr(lang, `تعذّر إرسال الطلب (${res.status})`, "Could not send the order ({0})", [res.status]));
       const orderId = data?.id ? String(data.id) : undefined;
@@ -421,13 +458,14 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
     setTouched(true);
     if (!nameOk || !phoneOk) { setErr(tr(lang, "أكملي الاسم ورقم الهاتف.", "Add your name and phone.")); return; }
     if (!emailOk) { setErr(tr(lang, "الإيميل مش مكتوب صح.", "That email doesn't look right.")); return; }
+    if (termsMissing(terms.required, termsOk)) { setErr(termsWords(terms, lang).needed); return; }
     setSubmitting(true);
     setErr(null);
     try {
       const res = await fetch(`${apiBase()}/storefront/checkout/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...((await account?.authHeaders()) ?? {}) },
-        body: JSON.stringify({ provider, items: payload, lang, customerName: form.name.trim(), phone: form.phone.trim(), email: form.email.trim() || undefined, address: noShipping ? undefined : [form.city.trim(), form.address.trim()].filter(Boolean).join("، ") || undefined, note: form.note.trim() || undefined, couponCode: coupon.trim() || undefined }),
+        body: JSON.stringify({ provider, items: payload, lang, customerName: form.name.trim(), phone: form.phone.trim(), email: form.email.trim() || undefined, address: noShipping ? undefined : [form.city.trim(), form.address.trim()].filter(Boolean).join("، ") || undefined, note: form.note.trim() || undefined, couponCode: coupon.trim() || undefined, termsAccepted: termsOk }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data?.error === "OUT_OF_STOCK") throw new Error(stockMessage(data));
@@ -491,11 +529,11 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
         <div>
           <ul ref={list} className="rose-cart-lines">
             {items.map((it) => {
-              const l = lineBy.get(it.variantId);
+              const l = lineBy.get(it.key);
               const href = l?.productSlug ? `/p/${encodeURIComponent(l.productSlug)}` : "/shop";
               const color = [l?.colorLabel ?? l?.colorName, l?.boxLabel].filter(Boolean).join(" — ");
               return (
-                <li key={it.variantId} data-variant={it.variantId} className="rose-cart-line">
+                <li key={it.key} data-variant={it.variantId} data-line={it.key} className="rose-cart-line">
                   <Link href={href} className="rose-cart-thumb">
                     {l?.imageUrl ? <LqipImage src={cldUrl(l.imageUrl, { w: 240, h: 300, c: "fill", g: "auto" })} alt={l.productTitle ?? ""} fill sizes="110px" blurDataUrl={l.imageBlurDataUrl ?? undefined} className="object-cover" /> : <span className="rose-image-placeholder"><StoreMark /></span>}
                   </Link>
@@ -505,6 +543,7 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
                       {color && color.toLowerCase() !== "default" && <span>{tr(lang, "اللون", "Colour")}: {color}</span>}
                       {l?.sizeName && l.sizeName.toLowerCase() !== "default" && <span>{tr(lang, "المقاس", "Size")}: {l.sizeName}</span>}
                       {l?.fulfillment === "DIGITAL" && <span data-testid="cart-digital">{tr(lang, "⬇️ تنزيل رقمي", "⬇️ Digital download")}</span>}
+                      {it.details?.map((d) => <span key={d.label} data-testid="cart-detail">{d.label}: {d.value}</span>)}
                       {l?.fulfillment === "BOOKING" && <span data-testid="cart-booking">🎟️ {l.eventStartsAt ? eventDate(l.eventStartsAt, lang) : tr(lang, "حجز", "Booking")}</span>}
                     </div>
                     <span className="rose-cart-unit">{money(l?.unitPrice, currency)}</span>
@@ -515,13 +554,13 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
                     ) : null}
                   </div>
                   <div data-cms-part="cart-quantity" className="rose-cart-qty" aria-label={tr(lang, "الكمية", "Quantity")}>
-                    <button data-cms-part="cart-more" type="button" aria-label={tr(lang, "زيادة", "More")} onClick={() => setQty(it.variantId, it.quantity + 1)}>+</button>
+                    <button data-cms-part="cart-more" type="button" aria-label={tr(lang, "زيادة", "More")} onClick={() => setQty(it.key, it.quantity + 1)}>+</button>
                     <span data-cms-part="cart-quantity-value" aria-live="polite">{it.quantity}</span>
-                    <button data-cms-part="cart-less" type="button" aria-label={tr(lang, "إنقاص", "Less")} onClick={() => (it.quantity <= 1 ? remove(it.variantId) : setQty(it.variantId, it.quantity - 1))}>−</button>
+                    <button data-cms-part="cart-less" type="button" aria-label={tr(lang, "إنقاص", "Less")} onClick={() => (it.quantity <= 1 ? remove(it.key) : setQty(it.key, it.quantity - 1))}>−</button>
                   </div>
                   <div className="rose-cart-line-end">
                     <strong>{money(l?.lineTotal ?? l?.lineSubtotal, currency)}</strong>
-                    <button type="button" className="rose-cart-remove" onClick={() => remove(it.variantId)} aria-label={`${tr(lang, "إزالة", "Remove")} ${l?.productTitle ?? ""}`}>
+                    <button type="button" className="rose-cart-remove" onClick={() => remove(it.key)} aria-label={`${tr(lang, "إزالة", "Remove")} ${l?.productTitle ?? ""}`}>
                       {tr(lang, "إزالة", "Remove")}
                     </button>
                   </div>
@@ -671,6 +710,7 @@ export function RoseCart({ checkoutMode = "WHATSAPP", whatsappNumber, ordersEmai
           )}
           {err && <p className="rose-cart-error" role="alert">{err}</p>}
 
+          <TermsAgree agreed={termsOk} onChange={(v) => { setTermsOk(v); if (v) setErr(null); }} lang={lang} invalid={touched && terms.required && !termsOk} className="rose-cart-terms" />
           <div className="rose-cart-actions">
             {wantsStripe && <button data-cms-part="cart-submit" type="button" className="atelier-button button-dark" disabled={!canOrder} onClick={() => void pay("stripe")}>{tr(lang, "الدفع بالبطاقة", "Pay by card")}<Icon name="arrow" /></button>}
             {wantsPaypal && <button data-cms-part="cart-submit" type="button" className="atelier-button button-dark" disabled={!canOrder} onClick={() => void pay("paypal")}>{tr(lang, "الدفع عبر PayPal", "Pay with PayPal")}<Icon name="arrow" /></button>}

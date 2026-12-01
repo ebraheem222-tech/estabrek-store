@@ -107,6 +107,13 @@ export async function prefetchProductQuickAdd(opts: { slug?: string; id?: string
 }
 
 
+/** «تسوّق باللون»: the products nearest a colour, the nearest first (the server's catalog/products/by-colour). */
+export async function productsByColourClient(hex: string, opts?: { signal?: AbortSignal; lang?: Lang }): Promise<{ hex: string; products: CatalogProduct[]; matches: Array<{ productId: string; distance: number }> }> {
+  const url = `${apiBaseClient()}/catalog/products/by-colour?hex=${encodeURIComponent(hex.replace(/^#/, ""))}&limit=24`;
+  const data = (await fetchJson(url, { signal: opts?.signal })) as { hex: string; products: CatalogProduct[]; matches: Array<{ productId: string; distance: number }> };
+  return opts?.lang ? { ...data, products: localizeList({ items: data.products } as never, opts.lang).items as CatalogProduct[] } : data;
+}
+
 export async function listProductsClient(
   params: Record<string, any>,
   opts?: { signal?: AbortSignal; cacheMs?: number; bypassCache?: boolean; lang?: Lang }

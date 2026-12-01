@@ -12,6 +12,8 @@
  * GET    /v1/data/:table               — a page of rows: ?page ?pageSize ?sort=-price,title ?search ?lang
  *                                        ?status ?fields ?expand ?mine ?shown, filters as field[question]=value, ?match=any
  * GET    /v1/data/:table/:row          — one row, by id or address
+ * GET    /v1/data/:table/per/:every    — how many rows were added each minute, hour or day (?last=1…60 of them):
+ *                                        a page's live chart (only counts, of the rows this caller could list)
  * POST   /v1/data/:table               { values, slug?, status?, lang? } — a new row (without a key: a draft)
  * PATCH  /v1/data/:table/:row          { values?, slug?, status?, lang? } — some of a row; the rest stays
  * DELETE /v1/data/:table/:row          — to the trash (30 days), as the relations linking it allow
@@ -49,7 +51,7 @@ import { FILE_LIMITS, fileIssues, privateLinks, saveUpload } from "../../lib/sho
 import { UPLOAD_MAX_MB, fileRefId } from "../../lib/fileKinds.js";
 import { openApi } from "../../lib/apiDocs.js";
 import { API_LIMITS, DATA_API_BASE, allow, apiRow, askable, docTables, fieldView, isOpen, listAsk, mineAsked, privateOf, reachFields, seenFields, shapeAsk, tableFrom, type ApiRow, type ApiTable, type As, type LinkModes, type ListAsk, type Mine, type Viewer } from "../../lib/dataApi.js";
-import { queryRows } from "../../lib/dataQuery.js";
+import { queryRows, rowsPer } from "../../lib/dataQuery.js";
 import { LANGS } from "../../lib/dataRows.js";
 import { switchedOff } from "../../lib/featureGate.js";
 import { emitRow } from "../../lib/fnTriggers.js";
@@ -57,6 +59,7 @@ import { hit } from "../../lib/hitLimit.js";
 import { namedRows, relationsOf, trashRows, withLinks } from "../../lib/links.js";
 import { LONG, StatusIn, addRow, changeRow, refresh } from "../../lib/rowWrites.js";
 import { shownRow } from "../../lib/schemaChange.js";
+import { heldBack, heldWords } from "../../lib/siteWaits.js";
 
 const r = Router();
 const MINUTE = 60_000;
@@ -289,6 +292,43 @@ r.get(
   }),
 );
 
+/**
+ * A live chart's counts (the shop's pageTree/ChartKinds.tsx): the rows added in each of the last `last` minutes,
+ * hours or days, of the ones this caller could list (anyone: the published rows; a shopper: their own where the
+ * table is theirs). Only how many, never which. What anyone asks is kept a few seconds: every visitor of a page
+ * asks the same at once when a row is added.
+ */
+const PER_EVERY = ["minute", "hour", "day"] as const;
+const PER_MS = { minute: MINUTE, hour: 60 * MINUTE, day: 24 * 60 * MINUTE } as const;
+const perKept = new Map<string, { at: number; body: unknown }>();
+r.get(
+  "/:table/per/:every",
+  asyncHandler(async (req: Request, res: Response) => {
+    const every = String(req.params.every) as (typeof PER_EVERY)[number];
+    if (!PER_EVERY.includes(every)) throw new AppError(400, "BAD_QUERY", "every: minute, hour or day");
+    const rawLast = req.query.last === undefined ? "24" : String(req.query.last);
+    const last = /^\d{1,2}$/.test(rawLast) ? Number(rawLast) : NaN;
+    if (!(last >= 1 && last <= 60)) throw new AppError(400, "BAD_QUERY", "last: 1 to 60");
+    const { table, as, fields, who } = await enter(req, "read");
+    const { sees, owner, email, part } = reach(as, who, req.query as Record<string, unknown>);
+    const step = PER_MS[every];
+    const since = new Date(Math.floor(Date.now() / step) * step - (last - 1) * step);
+    const key = sees === "public" ? `${table.id}|${every}|${last}|${since.getTime()}` : "";
+    const kept = key ? perKept.get(key) : undefined;
+    if (kept && Date.now() - kept.at < 5000) return res.json(kept.body);
+    const ask = listAsk(fields, {}, sees);
+    const by = owner && part !== "tome" ? await adders(table, owner, who) : owner ? [owner] : [];
+    const rows = await rowsPer(prisma, { id: table.id, fields: askable(fields, as) }, ask.q, every, since, owner ? theirs(owner, email, reachFields(fields), part, by) : undefined);
+    const counts = rows.map((x) => ({ at: new Date(x.at).toISOString(), n: x.n }));
+    const body = { every, last, since: since.toISOString(), counts, total: counts.reduce((s, x) => s + x.n, 0) };
+    if (key) {
+      if (perKept.size > 500) perKept.clear();
+      perKept.set(key, { at: Date.now(), body });
+    }
+    res.json(body);
+  }),
+);
+
 r.get(
   "/:table/:row",
   asyncHandler(async (req: Request, res: Response) => {
@@ -307,13 +347,14 @@ const Lang = z.enum(LANGS).default("ar");
 const AnyCase = z.preprocess((v) => (typeof v === "string" ? v.toUpperCase() : v), StatusIn);
 const CreateBody = z.object({ slug: z.string().max(100).optional(), status: AnyCase.optional(), values: z.record(z.string().max(60), z.unknown()).default({}), lang: Lang }).strict();
 const ChangeBody = z.object({ slug: z.string().max(100).optional(), status: AnyCase.optional(), values: z.record(z.string().max(40), z.unknown()).optional(), lang: Lang }).strict();
-type Problem = { field: string; message: string; value?: string };
+/** `say`: what is wrong in each language, where the server has the words (a site's rule). */
+type Problem = { field: string; message: string; value?: string; say?: { ar: string; en: string; he: string } };
 const invalid = (issues: Problem[]) => new AppError(400, "ROW_INVALID", "Some values are wrong", { issues });
 const plain = { lang: null, pick: null, expand: [] as string[] };
 
 /**
- * What only a key may write: a row's status and address (a role's holder may too), and the private fields
- * (named as columns that aren't there: the same answer a misspelt one gets).
+ * What only a key may write: a row's status and address (a role's holder may too), the private fields
+ * (named as columns that aren't there: the same answer a misspelt one gets), and the locked ones (a role's holder may).
  */
 function keyOnly(table: ApiTable, as: As, body: { status?: unknown; slug?: unknown; values?: Record<string, unknown> }): Problem[] {
   if (as === "key") return [];
@@ -322,6 +363,7 @@ function keyOnly(table: ApiTable, as: As, body: { status?: unknown; slug?: unkno
     ...(body.status !== undefined && !role ? [{ field: "status", message: "Only a key sets the status" }] : []),
     ...(body.slug !== undefined && !role ? [{ field: "slug", message: "Only a key sets the address" }] : []),
     ...Object.keys(body.values ?? {}).filter((k) => table.private.includes(k.split(".")[0])).map((k) => ({ field: k, message: "No such column" })),
+    ...(role ? [] : Object.keys(body.values ?? {}).filter((k) => !table.private.includes(k.split(".")[0]) && (table.locked ?? []).includes(k.split(".")[0])).map((k) => ({ field: k, message: "Only the store sets this" }))),
   ];
 }
 
@@ -380,6 +422,14 @@ r.post(
     if (links.length) throw invalid(links);
     const files = await fileIssues(table, fields, body.values, { key: as === "key", shopper: who.customer });
     if (files.length) throw invalid(files);
+    // A site's rule (lib/siteWaits.ts): a shopper's application waits while their last is being read, and for some days after it.
+    if (as === "customer" && who.customer) {
+      const held = await heldBack(table.id, who.customer, body.values);
+      if (held) {
+        const say = heldWords(held.held);
+        throw invalid([{ field: held.wait.same[0] ?? "$row", message: say.en, say }]);
+      }
+    }
     // A signed-in shopper's row is theirs, also where anyone may add.
     const row = await addRow(table, { slug: body.slug, status: body.status, values: body.values, ownerId: as === "key" ? null : who.customer }, body.lang);
     if (!row) throw new AppError(500, "ROW_NOT_SAVED", "The row wasn't saved");
