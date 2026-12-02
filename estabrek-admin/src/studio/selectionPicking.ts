@@ -35,7 +35,15 @@ export class PointSelection {
  * but when the pointer is on an inner part (a section's headline) that lies over another piece of the same owner
  * (the section's picture behind it), the owner is the object, not the piece behind what was clicked.
  */
-export function clickPick(ids: string[], before: string | null, o: { deep: boolean; deepest: boolean; cycle: boolean; isPart: (id: string) => boolean; pathOf: (id: string) => string[]; boxOf?: (id: string) => Box | undefined }): string | null {
+export function clickPick(ids: string[], before: string | null, o: {
+  deep: boolean; deepest: boolean; cycle: boolean; isPart: (id: string) => boolean; pathOf: (id: string) => string[]; boxOf?: (id: string) => Box | undefined;
+  /**
+   * Objects picked through: a click on one picks what's under the pointer inside it at once. A piece of the theme
+   * library is one object as big as the page (a whole website), so "the object first" made every click pick the
+   * page; the owner clicks a headline, a button or a card and has it. The piece itself: the path above, or Esc.
+   */
+  through?: (id: string) => boolean;
+}): string | null {
   if (!ids.length) return null;
   if (o.cycle) return cycleCandidate(ids, before);
   let object = ids.find(id => !o.isPart(id)) ?? null;
@@ -48,6 +56,14 @@ export function clickPick(ids: string[], before: string | null, o: { deep: boole
   }
   if (!o.deep) return object;
   if (o.deepest || !object) return ids[0];
+  if (o.through?.(object)) {
+    const under = ids.filter(id => id !== object && o.isPart(id) && o.pathOf(id).includes(object));
+    if (under.length) {
+      // A whole text for one of its words (a heading whose words come in one by one); again on it, the word itself.
+      const block = textBlockOf(under[0], under);
+      return before === block && block !== under[0] ? under[0] : block;
+    }
+  }
   if (!before) return object;
   const within = before === object || (o.isPart(before) && o.pathOf(before).includes(object));
   if (!within) return object;
@@ -66,6 +82,27 @@ export function clickPick(ids: string[], before: string | null, o: { deep: boole
       .sort((a, b) => o.pathOf(b).length - o.pathOf(a).length)[0] ?? first;
   }
   return inside[0];
+}
+const INLINE_TAG = /^(span|strong|em|small|b|i|u|mark|sup|sub)$/;
+const TEXT_BLOCK_TAG = /^(h[1-6]|p|a|button|li|label|blockquote|figcaption|summary|th|td|dt|dd)$/;
+/**
+ * The text a piece of words belongs to. An inner part is named by its place ("detail:<owner>:~div.1.h1.1.span.2":
+ * tags and their turn); a word or a letter on its own inside a heading, a paragraph or a button (up to four levels
+ * of such pieces) is that text when it is one of the candidates, else itself.
+ */
+export function textBlockOf(id: string, ids: string[]): string {
+  const at = id.lastIndexOf(":~");
+  if (at < 0) return id;
+  const head = id.slice(0, at + 2), steps = id.slice(at + 2).split(".");
+  if (steps.length < 4 || steps.length % 2 || !INLINE_TAG.test(steps[steps.length - 2])) return id;
+  for (let i = steps.length - 4; i >= 0 && i >= steps.length - 10; i -= 2) {
+    if (TEXT_BLOCK_TAG.test(steps[i])) {
+      const block = head + steps.slice(0, i + 2).join(".");
+      return ids.includes(block) ? block : id;
+    }
+    if (!INLINE_TAG.test(steps[i])) return id;
+  }
+  return id;
 }
 /** Two boxes drawn on the same place, within 2 px on every side. */
 export const sameBox = (a: Box, b: Box) => Math.abs(a.x - b.x) <= 2 && Math.abs(a.y - b.y) <= 2 && Math.abs(a.x + a.w - b.x - b.w) <= 2 && Math.abs(a.y + a.h - b.y - b.h) <= 2;

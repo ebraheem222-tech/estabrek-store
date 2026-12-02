@@ -4,7 +4,7 @@
 export type LibItem = { id: string; kind: string; cat?: string; name: string; brand: string; minH: number; blurb?: string; tags?: string[]; colors?: string[]; js: string; css: string; draws?: 1; fresh?: 1 };
 
 /** The styles' version (their content), so a new build of them is fetched again. */
-export const LIB_CSS_VERSION = "c9f57c50c5";
+export const LIB_CSS_VERSION = "10ae3fad5e";
 
 export const LIB_INDEX: readonly LibItem[] = [
  {"id":"site-solsticeisle","kind":"site","cat":"Dynamic","name":"Solstice Isle","brand":"Solstice Isle","minH":900,"blurb":"Floating-island retreat on one live raymarched 3D island where the four seasons are four whole themes: switch and it ripples out from your click as blossom turns green, orange, then bare under snow, the pond freezes and an aurora comes out; petals, pollen, leaves or snow drift past, scroll flies you round the island, then seasonal prices, rituals, a climate chart and booking.","tags":["4 season themes","Raymarched island","Ripple switch","Weather"],"colors":["#fdf1f4","#db2777","#7dd3fc"],"css":"templates-sites-solsticeisle","fresh":1,"js":"site-solsticeisle-NCVCGADS.js"},

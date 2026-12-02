@@ -149,7 +149,7 @@ const WHERE: Array<[Where, () => string]> = [
   ["inside", () => tr("جوّاه / فوقه", "Inside / over it")],
 ];
 
-export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, onDragKind, onSplit, motionNode, motion, onMotion, onBrowse }: {
+export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, onDragKind, onSplit, motionNode, motion, onMotion, onBrowse, onDynamic }: {
   where: Where;
   /** Which places are open for the selection. */
   canWhere: Record<Where, boolean>;
@@ -169,6 +169,8 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
   onMotion: (p: MotionPreset) => void;
   /** Opens the theme library to browse (LibraryBrowser). */
   onBrowse?: () => void;
+  /** Opens the dynamic theme maker (DynamicThemeDialog). */
+  onDynamic?: () => void;
 }) {
   const [q, setQ] = useState("");
   const find = q.trim().toLowerCase();
@@ -207,6 +209,16 @@ export function AddPanel({ where, canWhere, target, busy, can, onWhere, onAdd, o
           <span className="min-w-0 flex-1">
             <span className="block font-medium">{say("مكتبة الثيمات|The theme library|ספריית העיצובים")}</span>
             <span className="block text-[10px] text-white/55">{say(`${sites} موقع كامل و${LIB_ITEMS.length - sites} قسم، كلامها وألوانها إلك|${sites} whole websites and ${LIB_ITEMS.length - sites} sections, their words and colours yours|${sites} אתרים שלמים ו-${LIB_ITEMS.length - sites} מקטעים, המילים והצבעים שלך`)}</span>
+          </span>
+        </button>
+      ) : null}
+
+      {onDynamic ? (
+        <button type="button" disabled={busy} onClick={onDynamic} className="flex w-full items-center gap-2 rounded-xl border border-amber-300/30 bg-linear-to-r from-amber-400/15 to-fuchsia-500/10 px-3 py-2.5 text-start text-xs text-white hover:from-amber-400/25 disabled:opacity-40" data-testid="studio-dynamic-open">
+          <span className="text-base" aria-hidden="true">◐</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{say("اعملي ثيم ديناميكي|Make a dynamic theme|יצירת ערכה דינמית")}</span>
+            <span className="block text-[10px] text-white/55">{say("صفحة بتغيّر شكلها كله بكبسة: جاهزة أو مولّدة، وكل شي فيها بيتعدّل|A page that changes its whole look in a press: ready or generated, all of it editable|דף שמחליף את כל המראה בלחיצה: מוכן או נוצר, והכול ניתן לעריכה")}</span>
           </span>
         </button>
       ) : null}

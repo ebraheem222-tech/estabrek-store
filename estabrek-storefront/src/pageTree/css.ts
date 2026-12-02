@@ -637,6 +637,36 @@ function transitionDecls(style: Partial<Record<Screen, ScreenStyle>> | undefined
 /** Whether a screen's look or one of its states turns or moves the element. */
 const turnsOn = (sc: ScreenStyle | undefined) =>
   Boolean(sc && (TURNS.some((k) => sc[k] !== undefined) || (sc.layer && typeof sc.layer === "object") || STATES.some((st) => TURNS.some((k) => obj(sc[st])?.[k] !== undefined))));
+/**
+ * A part of a theme library piece (LibBlock) moved, sized or turned flat by the owner: placed by the properties of
+ * their own (translate, scale, rotate), never by transform. The piece's motion writes transform on the element itself
+ * (where no stylesheet reaches), and its Tailwind classes move by translate (lib.css: --tw-translate-x/y, lengths):
+ * the owner's place adds to both, so what they dragged goes where they dropped it and still comes in, hovers and
+ * centres as the piece made it. Null when it isn't moved, or is tipped in 3D (then the transform, as any part).
+ * A size the owner gave wins over the piece's own limits (max-w-xl, min-h-screen), or a handle dragged did nothing.
+ */
+const LIB_FLAT = ["moveX", "moveY", "scale", "rotateZ"] as const;
+function libPlace(screens: Array<ScreenStyle | undefined>): string | null {
+  const has = (k: string) => screens.some((sc) => sc && ((sc as Record<string, unknown>)[k] !== undefined || STATES.some((st) => obj(sc[st])?.[k] !== undefined)));
+  if (["rotateX", "rotateY", "perspective", "layer"].some(has)) return null;
+  const d: string[] = [];
+  if (LIB_FLAT.some(has)) d.push("--pt-x:0px;--pt-y:0px;--pt-s:1;--pt-rz:0deg");
+  if (has("moveX") || has("moveY")) d.push("translate:calc(var(--tw-translate-x,0px) + var(--pt-x)) calc(var(--tw-translate-y,0px) + var(--pt-y))");
+  if (has("scale")) d.push("scale:calc(var(--tw-scale-x,1)*var(--pt-s)) calc(var(--tw-scale-y,1)*var(--pt-s))");
+  if (has("rotateZ")) d.push("rotate:var(--pt-rz)");
+  if (has("width")) d.push("max-width:none;min-width:0;flex-shrink:0");
+  if (has("height")) d.push("max-height:none;min-height:0;flex-shrink:0");
+  return d.length ? d.join(";") : null;
+}
+/**
+ * The same while the editor tries a place on a part of a piece (StudioBridge previewLook): each property, and the
+ * variables it reads (it is tried only with one of them: a turn alone never moves the part).
+ */
+export const LIB_PLACE_PREVIEW: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+  ["translate", "calc(var(--tw-translate-x,0px) + var(--pt-x,0px)) calc(var(--tw-translate-y,0px) + var(--pt-y,0px))", ["--pt-x", "--pt-y"]],
+  ["scale", "calc(var(--tw-scale-x,1)*var(--pt-s,1)) calc(var(--tw-scale-y,1)*var(--pt-s,1))", ["--pt-s"]],
+  ["rotate", "var(--pt-rz,0deg)", ["--pt-rz"]],
+];
 /** Whether a state of it turns or moves (then the turn's values are typed, so it glides). */
 const glidesOn = (sc: ScreenStyle | undefined) => Boolean(sc && STATES.some((st) => TURNS.some((k) => obj(sc[st])?.[k] !== undefined)));
 const coveredOn = (sc: ScreenStyle | undefined) => Boolean(sc && (sc.overlay || STATES.some((st) => obj(sc[st])?.overlay)));
@@ -916,6 +946,10 @@ export function treeCss(tree: PageTree, site: SiteStyle[] = [], previewPart = fa
     n.children?.forEach((c) => walk(c, n, linksBelow));
   };
   walk(tree.root, null);
+  // The theme library's pieces on the page: their parts are placed their own way (libPlace).
+  const libs = new Set<string>();
+  const findLibs = (n: TreeNode) => { if (n.type === "lib") libs.add(n.id); n.children?.forEach(findLibs); };
+  findLibs(tree.root);
   // Parts of old sections and scenes (the editor's looks): their own look, per screen.
   for (const [target, look] of looksOf(tree)) {
     const sel = `:is(${lookSelector(target)!}):where(${previewPart ? "[data-pt-part-preview]" : ":not([data-pt-part-preview])"})`;
@@ -923,7 +957,10 @@ export function treeCss(tree: PageTree, site: SiteStyle[] = [], previewPart = fa
     drawn++;
     const node = lookNode(target, look);
     const screens = [look.style?.base, look.style?.tablet, look.style?.mobile];
-    if (motionOf(node) || screens.some(turnsOn)) turned.push(sel);
+    const owner = /^n:([^/]+)\//.exec(target)?.[1];
+    const place = owner && libs.has(owner) && !motionOf(node) ? libPlace(screens) : null;
+    if (place) base.push(`${sel}{${place}}`);
+    else if (motionOf(node) || screens.some(turnsOn)) turned.push(sel);
     if (screens.some(glidesOn)) glides = true;
     const media = look.kind === "image" || look.kind === "video";
     const keys = stateKeysOf(look.style);

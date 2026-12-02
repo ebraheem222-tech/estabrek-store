@@ -40,7 +40,16 @@ export type InsertCtx = {
   ids: Ids;
 };
 
-const parentOf = (c: InsertCtx, id: string) => (c.index.nodes.has(id) ? c.index.nodes.get(id)!.parentId : c.up.get(id) ?? null);
+/**
+ * An inner part's element by its name alone ("detail:n:<element>:~div.1.h1.1"): a part picked inside a widget or a
+ * theme library piece that isn't measured this moment (the piece draws itself again after its words change) still
+ * says what holds it, so adding beside it goes beside its element, never nowhere.
+ */
+const ownerOfPart = (c: InsertCtx, id: string): string | null => {
+  const m = /^detail:n:([A-Za-z0-9_-]{1,80}):/.exec(id);
+  return m && c.index.nodes.has(m[1]) ? m[1] : null;
+};
+const parentOf = (c: InsertCtx, id: string) => (c.index.nodes.has(id) ? c.index.nodes.get(id)!.parentId : c.up.get(id) ?? ownerOfPart(c, id));
 
 /** The page item around an element (itself when it's one): an old section, a scene or a section. */
 export function pageItemOf(c: InsertCtx, id: string | null): string | null {

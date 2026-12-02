@@ -114,7 +114,9 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
     else delete next[hex];
     setProps({ colours: Object.keys(next).length ? next : undefined }, say("ألوان قطعة المكتبة|The library piece's colours|הצבעים של פריט הספרייה"));
   };
-  const changed = Object.keys(own).length + Object.keys(families).length + Object.keys(colours).length + (p.brand ? 1 : 0) + (p.dir === "rtl" ? 1 : 0) + (p.textSize ? 1 : 0) + (p.drawnSize ? 1 : 0);
+  // The parts the owner moved, sized or restyled on the page (their looks, kept on the piece).
+  const parts = Object.keys(rec(p.partLooks)).length;
+  const changed = Object.keys(own).length + Object.keys(families).length + Object.keys(colours).length + (p.brand ? 1 : 0) + (p.dir === "rtl" ? 1 : 0) + (p.textSize ? 1 : 0) + (p.drawnSize ? 1 : 0) + parts;
   // A size as a percentage of the piece's own (100 = as made: no setting at all).
   const pct = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : 100);
   const setSize = (key: "textSize" | "drawnSize", v: number) => setProps({ [key]: v === 100 ? undefined : Math.min(2, Math.max(0.5, v / 100)) }, say("حجم كلام قطعة المكتبة|The library piece's words size|גודל המילים של פריט הספרייה"));
@@ -142,7 +144,7 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
             <div className="text-[10px] text-white/40">{say("من المكتبة: كل كلمة ولون فيها إلك تغيّرها|From the library: every word and colour in it is yours to change|מהספרייה: כל מילה וצבע בה שלך לשנות")}</div>
           </div>
           {changed ? (
-            <button type="button" className={small} disabled={busy} onClick={() => setProps({ words: undefined, colours: undefined, families: undefined, brand: undefined, dir: undefined, textSize: undefined, drawnSize: undefined }, say("رجّع القطعة متل ما كانت|Put the piece back as it was|החזרת הפריט כפי שהיה"))} data-testid="studio-lib-reset">
+            <button type="button" className={small} disabled={busy} onClick={() => setProps({ words: undefined, colours: undefined, families: undefined, brand: undefined, dir: undefined, textSize: undefined, drawnSize: undefined, partLooks: undefined }, say("رجّع القطعة متل ما كانت|Put the piece back as it was|החזרת הפריט כפי שהיה"))} data-testid="studio-lib-reset">
               {say("رجّعها متل ما كانت|As it was|כפי שהיה")}
             </button>
           ) : null}
@@ -171,6 +173,24 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
           <p className="text-[10px] leading-4 text-white/35">{say("أغلب القطع بتنقلب منيح؛ جرّب وشوف بالمعاينة.|Most pieces turn well; try it and look at the preview.|רוב הפריטים מתהפכים יפה; נסו ובדקו בתצוגה.")}</p>
         </div>
       </div>
+
+      <section className="space-y-2 rounded-xl border border-accent-400/25 bg-accent-500/8 p-3" aria-label={say("عدّلي كل شي فيها|Edit anything in it|עריכת כל דבר בו")} data-testid="studio-lib-edit-hint">
+        <h4 className="text-[11px] font-medium text-white/85">{say("عدّلي كل شي فيها عالصفحة نفسها|Edit anything in it, right on the page|עריכת כל דבר, ישר בדף")}</h4>
+        <ul className="list-disc space-y-0.5 ps-4 text-[11px] leading-5 text-white/65">
+          <li>{say("كبسة على أي إشي (عنوان، زر، كرت، رسمة) بتختاره.|A click on anything (a headline, a button, a card, a drawing) picks it.|לחיצה על כל דבר (כותרת, כפתור, כרטיס, ציור) בוחרת אותו.")}</li>
+          <li>{say("اسحبيه لتحرّكيه، ومن أطرافه كبّريه وصغّريه، ومن الدائرة فوقه دوّريه.|Drag it to move it, pull its sides to size it, and turn it by the knob above it.|גררו כדי להזיז, משכו את הצדדים לשינוי גודל, וסובבו בידית שמעליו.")}</li>
+          <li>{say("من هاللوحة: خطّه، حجمه، لونه، خلفيته، زواياه وحركته.|From this panel: its font, size, colour, background, corners and motion.|מהלוח הזה: גופן, גודל, צבע, רקע, פינות ותנועה.")}</li>
+          <li>{say("دبل كليك على الكلام لتكتبي مكانه.|Double-click words to write over them.|לחיצה כפולה על מילים כדי לכתוב במקומן.")}</li>
+        </ul>
+        {parts ? (
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-white/60" data-testid="studio-lib-parts-count">{say(`${parts} أجزاء غيّرتيها|${parts} parts changed|${parts} חלקים שונו`)}</span>
+            <button type="button" className={small} disabled={busy} onClick={() => setProps({ partLooks: undefined }, say("رجّعي أجزاء القطعة لمكانها|Put the piece's parts back|החזרת חלקי הפריט למקומם"))} data-testid="studio-lib-parts-reset">
+              {say("رجّعي الأجزاء لمكانها|Put the parts back|החזרת החלקים")}
+            </button>
+          </div>
+        ) : null}
+      </section>
 
       <section className={box} aria-label={say("حجم الكلام|Words size|גודל המילים")} data-testid="studio-lib-sizes">
         <h4 className="text-[11px] font-medium text-white/70">{say("حجم الكلام|Words size|גודל המילים")}</h4>

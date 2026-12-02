@@ -97,6 +97,9 @@ if (new URLSearchParams(location.search).has("legacyParts")) {
   initial.sections = [{ id: "old", type: "CUSTOM_HTML", order: 0, isVisible: true, data: { html: '<p>Legacy copy</p><div><span>Nested legacy text</span></div>' } }] as any;
   initial.tree.root.children = [{ id: "old-node", type: "legacy", props: { sectionId: "old" } }];
 }
+// Pieces of the theme library on the page, as the library puts them (?lib=site-solsticeisle,faq-classic).
+const libFixture = new URLSearchParams(location.search).get("lib");
+if (libFixture) initial.tree.root.children = libFixture.split(",").filter(Boolean).slice(0, 6).map((item, i) => ({ id: `lib-${i + 1}`, type: "lib", props: { item } }));
 if (new URLSearchParams(location.search).has("deepWidgets")) {
   initial.tree.root.children = [
     { id: "widgets", type: "section", props: { contained: true }, style: { base: { pad: [24, 24, 24, 24], minHeight: "500px" } }, children: [
