@@ -562,6 +562,9 @@ const Looks = z
   .record(z.string().regex(LOOK_TARGET, "Not a part of a section or scene"), LookEntry)
   .refine((r) => Object.keys(r).length <= LOOKS_LIMIT, `At most ${LOOKS_LIMIT} looks on a page`);
 const PartLooks = z.record(z.string().regex(PART_TARGET), LookEntry).refine(r => Object.keys(r).length <= LOOKS_LIMIT, `At most ${LOOKS_LIMIT} looks on a page`);
+/** A part of a theme library piece that leads somewhere (lib.links): its place among the piece's elements, and how many a piece holds. */
+const LIB_LINK_PART = new RegExp(`^${DOM_PART_SOURCE}$`);
+export const LIB_LINKS_LIMIT = 80;
 
 /* ------------------------------------------------- pieces and triggers */
 
@@ -1408,6 +1411,9 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     // The size of its words (1 as the library made them), and of the big words it draws on a canvas.
     textSize: z.number().min(0.5).max(2).optional(),
     drawnSize: z.number().min(0.5).max(2).optional(),
+    // Where its buttons lead: a part of it (its place among the piece's own elements, as in partLooks: "~div.1.a.2")
+    // → a safe link. The library's own buttons lead nowhere ("#"); the shop takes the visitor there when one is pressed.
+    links: z.record(z.string().regex(LIB_LINK_PART), z.object({ href, newTab: z.boolean().optional() }).strict()).refine((l) => Object.keys(l).length <= LIB_LINKS_LIMIT, `At most ${LIB_LINKS_LIMIT} links in a piece`).optional(),
   }),
   rive: z.object({
     src: src.refine((v) => /\.riv([?#]|$)/i.test(v), "A Rive file ends in .riv").optional(),

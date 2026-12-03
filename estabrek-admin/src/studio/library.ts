@@ -37,6 +37,62 @@ export function withLibWord(props: Record<string, unknown>, from: string, lang: 
   return { ...props, words: Object.keys(words).length ? words : undefined };
 }
 
+/** Where a part of a piece leads when pressed (the shop's src/library/links.ts): its place in the piece → the address. */
+export type LibLink = { href: string; newTab?: boolean };
+/** At most this many in a piece (the server's LIB_LINKS_LIMIT). */
+export const LIB_LINKS_LIMIT = 80;
+const SAFE_LINK = /^(\/(?!\/)|#|https?:\/\/|mailto:|tel:)[^\s<>"'`\\]*$/i;
+
+/**
+ * An address as the owner typed it, made one the shop takes: a page of the shop (/shop), a place on the page
+ * (#contact), another site, a mail or a phone; a bare site (instagram.com/noor), a mail address or a phone number is
+ * completed. Null: it is none of those.
+ */
+export function tidyLibLink(text: string): string | null {
+  const t = text.trim();
+  if (!t || t.length > 500) return null;
+  if (SAFE_LINK.test(t)) return t;
+  if (/\s/.test(t) ? /^\+?[\d\s()-]{6,24}$/.test(t) : /^\+?[\d()-]{6,24}$/.test(t)) return `tel:${t.replace(/[^\d+]/g, "")}`;
+  if (/^[^\s@/:]+@[^\s@/:]+\.[a-z]{2,}$/i.test(t)) return `mailto:${t}`;
+  const site = `https://${t}`;
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t) && site.length <= 500 && SAFE_LINK.test(site) ? site : null;
+}
+
+/**
+ * The part of a piece that takes the link, for a part picked on the page: the button or the link that holds it (its
+ * words or its icon picked: the whole button leads there), else the part itself (a picture, a card).
+ */
+export function libLinkPart(path: string): string {
+  const steps = path.slice(1).split(".");
+  for (let i = steps.length - 2; i >= 0; i -= 2) if (steps[i] === "a" || steps[i] === "button") return `~${steps.slice(0, i + 2).join(".")}`;
+  return path;
+}
+
+/** The links a piece holds: each part's place → where it leads. */
+export function libLinksOf(props: Record<string, unknown> | undefined): Record<string, LibLink> {
+  const raw = props?.links;
+  const out: Record<string, LibLink> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [path, v] of Object.entries(raw as Record<string, unknown>)) {
+    const href = v && typeof v === "object" ? (v as { href?: unknown }).href : undefined;
+    if (typeof href === "string" && href) out[path] = { href, ...((v as { newTab?: unknown }).newTab === true ? { newTab: true } : {}) };
+  }
+  return out;
+}
+
+/**
+ * A piece's props with where one of its parts leads; no link: that part leads nowhere again, as the library made it.
+ * Null when the piece holds as many links as it may.
+ */
+export function withLibLink(props: Record<string, unknown>, path: string, link: LibLink | null): Record<string, unknown> | null {
+  const links = libLinksOf(props);
+  if (link) {
+    if (!(path in links) && Object.keys(links).length >= LIB_LINKS_LIMIT) return null;
+    links[path] = { href: link.href, ...(link.newTab ? { newTab: true } : {}) };
+  } else delete links[path];
+  return { ...props, links: Object.keys(links).length ? links : undefined };
+}
+
 /** A piece's own name, as the library wrote it (a design's name, like a font's). */
 export const libName = (i: LibItem) => i.name;
 

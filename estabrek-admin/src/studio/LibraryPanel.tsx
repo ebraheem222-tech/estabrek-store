@@ -2,12 +2,13 @@
  * The owner's theme library in the editor (docs/themes-library-plan.ar.md): its pieces in the Add panel ("من
  * المكتبة"), and a piece's panel — the store's name for the piece's made-up one, the piece's words in the owner's
  * (each text as the library wrote it, in the language being edited), and its colours (a whole colour family from one
- * colour, or the store theme's accent; or one colour as the library wrote it). The shop draws it (LibBlock.tsx).
+ * colour, or the store theme's accent; or one colour as the library wrote it), and where a part of it picked on the
+ * page leads when pressed (its buttons lead nowhere as the library made them). The shop draws it (LibBlock.tsx).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PageDraftOp, PageTreeNode } from "../api/pages.api";
 import type { Lang } from "../lib/lang";
-import { LIB_KIND_NAME, libDetails, libItemOf, libName, withLibWord, type LibDetails } from "./library";
+import { LIB_KIND_NAME, LIB_LINKS_LIMIT, libDetails, libItemOf, libLinkPart, libLinksOf, libName, tidyLibLink, withLibLink, withLibWord, type LibDetails } from "./library";
 import { Field } from "./StudioPanels";
 import { Range } from "./LookPanels";
 import { say } from "./say";
@@ -66,11 +67,17 @@ function Swatch({ value, was, busy, label, onPick, testId, data }: { value: stri
 
 const SHOWN = 40;
 
+/** The shop's own pages, a press away for a part's link. */
+const QUICK_LINKS: ReadonlyArray<readonly [string, string]> = [
+  ["/", "الرئيسية|Home|בית"], ["/shop", "المتجر|Shop|חנות"], ["/cart", "السلة|Cart|עגלה"], ["/about", "عن المتجر|About|אודות"], ["/contact", "تواصل|Contact|צור קשר"],
+];
+
 /**
  * A part of the piece picked on the page (a text, a button, a canvas): the words it shows or draws, offered first,
- * so a click on them is one step from changing them (before: a canvas was only a "box").
+ * so a click on them is one step from changing them (before: a canvas was only a "box"). And its place among the
+ * piece's own elements (`path`: "~div.1.main.1.a.2"), by which the piece keeps where it leads.
  */
-export type LibPart = { words: ReadonlyArray<{ src: string; shown: string }>; drawing?: "canvas" | "svg" };
+export type LibPart = { words: ReadonlyArray<{ src: string; shown: string }>; drawing?: "canvas" | "svg"; path?: string };
 
 export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops; part?: LibPart }) {
   const p = rec(node.props);
@@ -87,6 +94,10 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
     return () => { live = false; };
   }, [item?.id]);
   const words = useMemo(() => (details?.words ?? []).filter((w) => w.length <= 400), [details]);
+  // Where the part picked leads: kept on the button or the link that holds it (its words picked: the whole button leads).
+  const linkAt = part?.path?.startsWith("~") ? libLinkPart(part.path) : null;
+  const [linkNote, setLinkNote] = useState<"bad" | "full" | null>(null);
+  useEffect(() => setLinkNote(null), [linkAt]);
   if (!item) return <p className="text-[11px] text-amber-200/80">{say("هالقطعة مش موجودة بالمكتبة.|This piece isn't in the library.|הפריט הזה לא נמצא בספרייה.")}</p>;
 
   const setProps = (patch: Record<string, unknown>, label = say("تعديل قطعة المكتبة|Edit the library piece|עריכת פריט הספרייה")) =>
@@ -116,7 +127,21 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
   };
   // The parts the owner moved, sized or restyled on the page (their looks, kept on the piece).
   const parts = Object.keys(rec(p.partLooks)).length;
-  const changed = Object.keys(own).length + Object.keys(families).length + Object.keys(colours).length + (p.brand ? 1 : 0) + (p.dir === "rtl" ? 1 : 0) + (p.textSize ? 1 : 0) + (p.drawnSize ? 1 : 0) + parts;
+  const links = libLinksOf(p);
+  const linked = Object.keys(links).length;
+  const link = linkAt ? links[linkAt] : undefined;
+  const linkLabel = say("رابط جزء من قطعة المكتبة|A library piece part's link|קישור של חלק בפריט הספרייה");
+  const setLink = (text: string, newTab = link?.newTab === true) => {
+    if (!linkAt) return;
+    const href = text.trim() ? tidyLibLink(text) : null;
+    if (text.trim() && !href) return setLinkNote("bad");
+    if (!href && !link) return setLinkNote(null);
+    const next = withLibLink(p, linkAt, href ? { href, newTab } : null);
+    if (!next) return setLinkNote("full");
+    setLinkNote(null);
+    onOps(linkLabel, [{ op: "setProps", nodeId: node.id, props: next }]);
+  };
+  const changed = Object.keys(own).length + Object.keys(families).length + Object.keys(colours).length + (p.brand ? 1 : 0) + (p.dir === "rtl" ? 1 : 0) + (p.textSize ? 1 : 0) + (p.drawnSize ? 1 : 0) + parts + linked;
   // A size as a percentage of the piece's own (100 = as made: no setting at all).
   const pct = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : 100);
   const setSize = (key: "textSize" | "drawnSize", v: number) => setProps({ [key]: v === 100 ? undefined : Math.min(2, Math.max(0.5, v / 100)) }, say("حجم كلام قطعة المكتبة|The library piece's words size|גודל המילים של פריט הספרייה"));
@@ -136,6 +161,46 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
       ) : part?.drawing === "canvas" ? (
         <p className="rounded-xl border border-white/8 p-3 text-[11px] leading-5 text-white/55" data-testid="studio-lib-part-drawing">{say("هاد رسم متحرك من القطعة: ما بيرسم كلام هلق. ألوانه تحت، أو اختار القطعة كلها لإعداداتها.|This is a live drawing of the piece: it draws no words now. Its colours are below, or pick the whole piece for its settings.|זה ציור חי של הפריט: הוא לא מצייר מילים עכשיו. הצבעים שלו למטה, או בחירת הפריט כולו להגדרות שלו.")}</p>
       ) : null}
+      {linkAt ? (
+        <section className={box} aria-label={say("وين بيودّي لما ينكبس|Where it leads when pressed|לאן זה מוביל בלחיצה")} data-testid="studio-lib-link" data-part={linkAt} data-linked={link ? link.href : undefined}>
+          <h4 className="text-[11px] font-medium text-white/70">🔗 {say("وين بيودّي لما ينكبس|Where it leads when pressed|לאן זה מוביל בלחיצה")}</h4>
+          <Field
+            label={say("الرابط: صفحة بمتجرك (/shop)، موقع، إيميل أو رقم تلفون|The link: a page of your store (/shop), a site, an email or a phone number|הקישור: עמוד בחנות (/shop), אתר, אימייל או מספר טלפון")}
+            value={link?.href ?? ""}
+            maxLength={500}
+            onSave={(v) => setLink(v)}
+            testId="studio-lib-link-href"
+          />
+          <div className="flex flex-wrap gap-1" role="group" aria-label={say("صفحات متجرك|Your store's pages|עמודי החנות")}>
+            {QUICK_LINKS.map(([href, name]) => (
+              <button key={href} type="button" disabled={busy} aria-pressed={link?.href === href} onClick={() => setLink(href)} className={`${small} ${link?.href === href ? "bg-accent-500/30 text-white" : ""}`} data-testid="studio-lib-link-quick" data-href={href}>
+                {say(name)}
+              </button>
+            ))}
+          </div>
+          {linkNote ? (
+            <p className="text-[11px] leading-4 text-amber-200/90" role="alert" data-testid="studio-lib-link-error">
+              {linkNote === "bad"
+                ? say("هاد مش رابط بنعرفه. جرّبي: /shop، أو https://instagram.com/…، أو إيميل، أو رقم تلفون.|That isn't a link we know. Try: /shop, https://instagram.com/…, an email or a phone number.|זה לא קישור מוכר. נסו: /shop, https://instagram.com/…, אימייל או מספר טלפון.")
+                : say(`القطعة فيها ${LIB_LINKS_LIMIT} رابط، وهاد أكتر إشي. شيلي رابط لتحطّي غيره.|The piece holds ${LIB_LINKS_LIMIT} links, the most it may. Remove one to add another.|בפריט ${LIB_LINKS_LIMIT} קישורים, המקסימום. הסירו אחד כדי להוסיף אחר.`)}
+            </p>
+          ) : null}
+          {link ? (
+            <>
+              <label className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-white/75">{say("بيفتح بصفحة جديدة|Opens in a new tab|נפתח בלשונית חדשה")}</span>
+                <input type="checkbox" disabled={busy} checked={link.newTab === true} onChange={(e) => setLink(link.href, e.target.checked)} data-testid="studio-lib-link-newtab" />
+              </label>
+              <button type="button" className={small} disabled={busy} onClick={() => setLink("")} data-testid="studio-lib-link-remove">
+                {say("شيلي الرابط|Remove the link|הסרת הקישור")}
+              </button>
+            </>
+          ) : (
+            <p className="text-[10px] leading-4 text-white/40">{say("هلق ما بيودّي لمكان (متل ما المكتبة عملته). الرابط بيشتغل بالمتجر، مش جوّا المحرر.|It leads nowhere now (as the library made it). The link works in the store, not inside the editor.|כרגע זה לא מוביל לשום מקום (כפי שהספרייה בנתה). הקישור פועל בחנות, לא בתוך העורך.")}</p>
+          )}
+          {part?.path && linkAt !== part.path ? <p className="text-[10px] leading-4 text-white/40" data-testid="studio-lib-link-holder">{say("الرابط على الزر كله، مش بس على هالكلمة.|The link is on the whole button, not only on these words.|הקישור על כל הכפתור, לא רק על המילים האלה.")}</p> : null}
+        </section>
+      ) : null}
       <div className={box}>
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -144,7 +209,7 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
             <div className="text-[10px] text-white/40">{say("من المكتبة: كل كلمة ولون فيها إلك تغيّرها|From the library: every word and colour in it is yours to change|מהספרייה: כל מילה וצבע בה שלך לשנות")}</div>
           </div>
           {changed ? (
-            <button type="button" className={small} disabled={busy} onClick={() => setProps({ words: undefined, colours: undefined, families: undefined, brand: undefined, dir: undefined, textSize: undefined, drawnSize: undefined, partLooks: undefined }, say("رجّع القطعة متل ما كانت|Put the piece back as it was|החזרת הפריט כפי שהיה"))} data-testid="studio-lib-reset">
+            <button type="button" className={small} disabled={busy} onClick={() => setProps({ words: undefined, colours: undefined, families: undefined, brand: undefined, dir: undefined, textSize: undefined, drawnSize: undefined, partLooks: undefined, links: undefined }, say("رجّع القطعة متل ما كانت|Put the piece back as it was|החזרת הפריט כפי שהיה"))} data-testid="studio-lib-reset">
               {say("رجّعها متل ما كانت|As it was|כפי שהיה")}
             </button>
           ) : null}
@@ -181,12 +246,21 @@ export function LibraryPanel({ node, lang, busy, onOps, part }: { node: PageTree
           <li>{say("اسحبيه لتحرّكيه، ومن أطرافه كبّريه وصغّريه، ومن الدائرة فوقه دوّريه.|Drag it to move it, pull its sides to size it, and turn it by the knob above it.|גררו כדי להזיז, משכו את הצדדים לשינוי גודל, וסובבו בידית שמעליו.")}</li>
           <li>{say("من هاللوحة: خطّه، حجمه، لونه، خلفيته، زواياه وحركته.|From this panel: its font, size, colour, background, corners and motion.|מהלוח הזה: גופן, גודל, צבע, רקע, פינות ותנועה.")}</li>
           <li>{say("دبل كليك على الكلام لتكتبي مكانه.|Double-click words to write over them.|לחיצה כפולה על מילים כדי לכתוב במקומן.")}</li>
+          <li>{say("اختاري زر (أو صورة أو كرت) وحطّيله رابط: وين بيودّي لما ينكبس.|Pick a button (or a picture, or a card) and give it a link: where it leads when pressed.|בחרו כפתור (או תמונה, או כרטיס) ותנו לו קישור: לאן הוא מוביל בלחיצה.")}</li>
         </ul>
         {parts ? (
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[11px] text-white/60" data-testid="studio-lib-parts-count">{say(`${parts} أجزاء غيّرتيها|${parts} parts changed|${parts} חלקים שונו`)}</span>
             <button type="button" className={small} disabled={busy} onClick={() => setProps({ partLooks: undefined }, say("رجّعي أجزاء القطعة لمكانها|Put the piece's parts back|החזרת חלקי הפריט למקומם"))} data-testid="studio-lib-parts-reset">
               {say("رجّعي الأجزاء لمكانها|Put the parts back|החזרת החלקים")}
+            </button>
+          </div>
+        ) : null}
+        {linked ? (
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-white/60" data-testid="studio-lib-links-count">{say(`${linked} روابط حطّيتيها|${linked} links set|${linked} קישורים הוגדרו`)}</span>
+            <button type="button" className={small} disabled={busy} onClick={() => setProps({ links: undefined }, say("شيلي روابط القطعة|Remove the piece's links|הסרת קישורי הפריט"))} data-testid="studio-lib-links-reset">
+              {say("شيلي الروابط|Remove the links|הסרת הקישורים")}
             </button>
           </div>
         ) : null}

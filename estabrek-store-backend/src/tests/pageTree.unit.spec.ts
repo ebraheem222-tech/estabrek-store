@@ -525,6 +525,22 @@ describe("checking a page tree", () => {
     expect(issuesOf(one({ item: "premium-particle-text", drawnSize: "big" })).length).toBeGreaterThan(0);
   });
 
+  test("a theme library piece's buttons lead where the owner says: safe links, by the part's place in the piece", () => {
+    const one = (links: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-maison", links } }] } });
+    const kept = checkTree(one({ "~div.1.main.1.a.2": { href: "/shop", newTab: true }, "~div.1.header.1.nav.1.button.1": { href: "https://wa.me/972500000000" }, "~div.1.footer.1.a.1": { href: "mailto:hello@example.com" }, "~div.1.a.1": { href: "#contact" } }));
+    expect(kept.ok && kept.tree.root.children![0].props.links).toEqual({ "~div.1.main.1.a.2": { href: "/shop", newTab: true }, "~div.1.header.1.nav.1.button.1": { href: "https://wa.me/972500000000" }, "~div.1.footer.1.a.1": { href: "mailto:hello@example.com" }, "~div.1.a.1": { href: "#contact" } });
+    // Never a script, another site's page by a bare "//", or a part that isn't a place in the piece.
+    expect(issuesOf(one({ "~div.1.a.1": { href: "javascript:alert(1)" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "//evil.example" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "data:text/html,x" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "/shop", onclick: "x" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "a[href]": { href: "/shop" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "@card": { href: "/shop" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 81 }, (_, i) => [`~div.1.a.${i + 1}`, { href: "/shop" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`~div.1.a.${i + 1}`, { href: "/shop" }])))).ok).toBe(true);
+  });
+
   test("a section's WebGL background from the theme library, in the owner's colours", () => {
     const one = (shader: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "s", type: "section", props: { shader }, children: [] }] } });
     const ok = (shader: unknown) => checkTree(one(shader)).ok;

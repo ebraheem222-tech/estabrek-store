@@ -6,8 +6,10 @@
  * - colours: a colour as the library wrote it (6 digits) → the owner's (the --lx-… variables, cv() and lib.css).
  * - families: a Tailwind colour family the item uses → one colour (or "theme": the store theme's accent), its
  *   whole scale made from it (--color-<family>-50 … 950).
+ * - links: where its buttons lead (links.ts): a part of it → a page of the shop, another site, a mail, a phone.
  */
-import { Component, useEffect, useMemo, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { wireLibLinks, type LibLink } from "./links";
 import { loadPiece } from "./loader";
 import { LibWordsProvider, hexKey, libHost, type Drawn, type LibWords, type Spelled } from "./runtime";
 
@@ -65,7 +67,7 @@ class Guard extends Component<{ onError: () => void; children: ReactNode }, { fa
 const sizeOf = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v - 1) > 0.001 ? Math.min(2, Math.max(0.5, v)) : 1);
 
 /** What the server's list (meta.ts) says of the piece: a page never downloads the whole library's list. */
-export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "ltr", words, colours, families, brand, textSize, drawnSize, draws, fresh, className, ...rest }: {
+export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "ltr", words, colours, families, brand, textSize, drawnSize, draws, fresh, links, className, ...rest }: {
   item: string;
   kind: string;
   /** The piece's made-up brand (a site's name), the store's name replaces. */
@@ -90,6 +92,8 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
   draws?: boolean;
   /** It reads its words once (a canvas, an effect, a timer: convert.mjs): it starts again when they change. */
   fresh?: boolean;
+  /** Where its parts lead when pressed (links.ts): a part's place in the piece → the address. */
+  links?: Record<string, LibLink>;
   className?: string;
   [data: `data-${string}`]: unknown;
 }) {
@@ -143,11 +147,19 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
   const shownOnly = useMemo<LibWords>(() => ({ ...own, shownOnly: true }), [own]);
   const plain = useMemo<LibWords>(() => ({ map: {}, swaps: [], marks: studio, drawn, seen, paint: own.paint }), [studio, drawn, seen, own.paint]);
   const ts = sizeOf(textSize);
+  // The owner's links, on the parts as the piece draws them (and draws them again).
+  const host = useRef<HTMLDivElement | null>(null);
+  const linksKey = JSON.stringify(links ?? {});
+  useEffect(() => {
+    const map = JSON.parse(linksKey) as Record<string, LibLink>;
+    if (!host.current || !Piece || safe >= 3 || !Object.keys(map).length) return;
+    return wireLibLinks(host.current, map, window.parent !== window && /\/studio-frame/.test(window.location.pathname));
+  }, [linksKey, Piece, safe]);
   // A whole website brings its own bar and footer: on its page the store's step aside (drawn with the page, no flash).
   const site = kind === "site";
   return (
     <div
-      ref={(el) => libHost(el, own)}
+      ref={(el) => { host.current = el; libHost(el, own); }}
       className={`lx-scope lx-f-${css}${className ? ` ${className}` : ""}`}
       dir={dir}
       data-lib={item}
@@ -161,7 +173,7 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
       <link rel="stylesheet" href={FONTS} />
       {site ? <style>{".atelier-announcement,.atelier-header,.atelier-footer{display:none!important}[data-lib-kind=site]{width:calc(100vw - var(--lx-sbw,0px));margin-inline:calc(50% - 50vw + var(--lx-sbw,0px) / 2)}"}</style> : null}
       {/* What scrolls inside a piece (a carousel, a scrolling phone…) scrolls without a bar showing. */}
-      <style>{".lx-scope,.lx-scope *{scrollbar-width:none}.lx-scope::-webkit-scrollbar,.lx-scope *::-webkit-scrollbar{display:none}"}</style>
+      <style>{".lx-scope,.lx-scope *{scrollbar-width:none}.lx-scope::-webkit-scrollbar,.lx-scope *::-webkit-scrollbar{display:none}.lx-scope [data-lx-link]{cursor:pointer}"}</style>
       {Piece ? (
         <LibWordsProvider words={safe === 1 ? shownOnly : safe ? plain : own}>
           <Guard key={safe} onError={() => setSafe((s) => (s < 2 && (wordsKey !== "{}" || brand) ? s + 1 : 3))}>
