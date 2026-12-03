@@ -10,6 +10,7 @@
  */
 import type { PageTreeNode } from "../api/pages.api";
 import type { InspectorGroupId } from "./InspectorNav";
+import { nodesIn, wordPieces } from "../../../shared/wordPieces";
 import { WORLD_HOSTS, worldOfNode } from "./PhysicsPanels";
 import { say } from "./say";
 
@@ -29,7 +30,9 @@ export type ToolGo =
   /** Read the picture's pixels and show its main colours (to add to the variables, or to dress its part in). */
   | { kind: "pictureColours" }
   /** The words helper (AiWordsCard.tsx): options for the element's words, or a picture's description. */
-  | { kind: "aiWords" };
+  | { kind: "aiWords" }
+  /** A whole part's words at once (AiSectionCard.tsx): written, better, shorter or translated. */
+  | { kind: "aiSection" };
 export type ElementTool = { id: string; icon: string; label: string; hint: string; go: ToolGo; small?: boolean };
 
 /** What is never offered as a body: a scroll scene holds the screen still, a popup sits over the page. */
@@ -77,6 +80,10 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
   if (node.type === "heading" || node.type === "text" || node.type === "button") {
     add("ai-words", "🤖", "كتابة بالذكاء|Write with AI|כתיבה עם AI", "اقتراحات لكلام هالعنصر: كتابة عن موضوع، تحسين، تقصير، تطويل، أو ترجمة للغة تانية من لغات المتجر. إنت بتختار واحد|Options for this element's words: about a subject, better, shorter, longer, or into another of the shop's languages. You pick one|הצעות למילים של הרכיב: על נושא, טוב יותר, קצר, ארוך, או בשפה אחרת של החנות. אתה בוחר", { kind: "aiWords" });
   }
+  // Two pieces of words or more in it (a section, columns, a list of cards or questions…): all of them at once.
+  if (wordPieces(nodesIn(node)).length >= 2) {
+    add("ai-section", "🤖", "كلامه كلّه بالذكاء|All its words with AI|כל המילים שלו עם AI", "كل العناوين والنصوص والأزرار اللي فيه دفعة وحدة، أو كلام الصفحة كلها: كتابة عن موضوع، تحسين، تقصير أو ترجمة. بتشوف كل وحدة قبل وبعد وبتختار|All the headings, texts and buttons in it at once, or the whole page's: written about a subject, better, shorter or translated. You see each one before and after and choose|כל הכותרות, הטקסטים והכפתורים שבו בבת אחת, או של כל הדף: על נושא, טוב יותר, קצר או מתורגם. רואים כל אחד לפני ואחרי ובוחרים", { kind: "aiSection" });
+  }
   if (node.type === "heading" || node.type === "text") {
     add("text-curve", "⌒", "كلام على قوس أو موجة|Words on an arc or a wave|מילים על קשת או גל", "الكلام بيمشي على قوس، دائرة أو موجة|The words run along an arc, a circle or a wave|המילים רצות לאורך קשת, עיגול או גל", { kind: "focus", card: "studio-curve" });
   }
@@ -111,6 +118,7 @@ export const TOOL_GUIDE: Array<[icon: string, what: string, where: string]> = [
   ["🎬", "محرّر الفيديو|The video editor|עורך הווידאו", "اختار فيديو ← «محرّر الفيديو»|Pick a video → «The video editor»|בחר וידאו ← «עורך הווידאו»"],
   ["⏯", "فيديو بمشاهد مع السكرول|A video in scenes that follow the scroll|וידאו בסצנות עם הגלילה", "اختار فيديو ← «قسّمه لمشاهد»، أو + إضافة ← مشهد تمرير|Pick a video → «Split it into scenes», or + Add → Scroll scene|בחר וידאו ← «חלק אותו לסצנות», או + הוספה ← סצנת גלילה"],
   ["🤖", "كتابة بالذكاء، ووصف الصور|Writing with AI, and pictures' descriptions|כתיבה עם AI, ותיאורי תמונות", "اختار عنوان أو نص أو زر ← «كتابة بالذكاء»؛ صورة ← «وصف الصورة بالذكاء»|Pick a heading, a text or a button → «Write with AI»; a picture → «Describe it with AI»|בחר כותרת, טקסט או כפתור ← «כתיבה עם AI»; תמונה ← «תיאור עם AI»"],
+  ["🤖", "كلام قسم كامل أو الصفحة كلها بالذكاء|A whole part's words, or the whole page's, with AI|המילים של חלק שלם או של כל הדף עם AI", "اختار قسم ← «كلامه كلّه بالذكاء»|Pick a section → «All its words with AI»|בחר מקטע ← «כל המילים שלו עם AI»"],
   ["🧲", "الفيزياء|Physics|פיזיקה", "اختار قسم أو أي عنصر ← «فيزياء»|Pick a part or any element → «Physics»|בחר חלק או רכיב ← «פיזיקה»"],
   ["🧊", "مجسّم ثلاثي الأبعاد|A 3D model|מודל תלת־ממדי", "+ إضافة ← مجسّم 3D، وبعدها اختاره: المنصّة، الزوايا، النقاط، الأجزاء|+ Add → 3D model, then pick it: stage, views, spots, parts|+ הוספה ← מודל תלת־ממדי, ואז בחר אותו"],
   ["🎞", "الحركة والسكرول|Motion and scroll|תנועה וגלילה", "اختار أي عنصر ← «الحركة»|Pick any element → «Motion»|בחר רכיב ← «תנועה»"],

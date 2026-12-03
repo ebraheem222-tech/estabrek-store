@@ -4,7 +4,7 @@
  *   /v1/admin/ai-catalog  product writer, photo studio (catalog area)
  *   /v1/admin/ai-orders   WhatsApp reply ideas, order flags (orders area)
  *   /v1/admin/ai-ask      questions about the shop in plain words (dashboard)
- *   /v1/admin/ai-pages    the page editor's words helper: options for an element's words, a picture's description
+ *   /v1/admin/ai-pages    the page editor's words helper: options for an element's words, a whole part's words at once, a picture's description
  */
 import { Router } from "express";
 import { z } from "zod";
@@ -21,8 +21,9 @@ import { AI_SERVER_KINDS, AiServerSchema, aiServerOf, aiServerView, ownEmbed, ow
 import { searchIndexStatus, startSearchIndex } from "../../lib/productTextEmbeddings.js";
 import { seal } from "../../lib/secretBox.js";
 import { needFeature } from "../ai/ai.guard.js";
-import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, orderFlags, pageWords, photoStudio, pictureAlt, replySuggestions, translateTexts, writeProduct } from "../ai/ai.service.js";
+import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, orderFlags, pageWords, photoStudio, pictureAlt, replySuggestions, sectionWords, translateTexts, writeProduct } from "../ai/ai.service.js";
 import { PAGE_WORD_ACTIONS, PAGE_WORD_KINDS } from "../ai/pageWords.js";
+import { SECTION_ACTIONS, SECTION_LIMITS } from "../ai/sectionWords.js";
 import { PLATFORMS, POST_TONES } from "../ai/socialPosts.js";
 import { productUrl, seoApply, seoFix, seoScan, socialPosts, weekPlan } from "../ai/marketing.service.js";
 import { CONTENT_LANGS } from "../../lib/translations.js";
@@ -308,6 +309,28 @@ aiPagesAdmin.post(
   asyncHandler(async (req, res) => {
     await needFeature("pageWriter");
     res.json(await pageWords(req.body));
+  }),
+);
+
+/** A part of a page's words at once: the pieces (where their words are), and the elements they are in. */
+aiPagesAdmin.post(
+  "/section",
+  validate({
+    body: z.object({
+      action: z.enum(SECTION_ACTIONS),
+      lang: z.enum(CONTENT_LANGS),
+      to: z.enum(CONTENT_LANGS).optional(),
+      about: z.string().max(400).optional(),
+      nodes: z.array(z.object({ id: z.string().min(1).max(40), type: z.string().min(1).max(40), props: z.record(z.string(), z.unknown()) })).min(1).max(SECTION_LIMITS.nodes),
+      pieces: z
+        .array(z.object({ node: z.string().min(1).max(40), path: z.array(z.union([z.string().min(1).max(60), z.number().int().min(0).max(1000)])).min(1).max(10) }))
+        .min(1)
+        .max(SECTION_LIMITS.pieces),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    await needFeature("pageWriter");
+    res.json(await sectionWords(req.body));
   }),
 );
 

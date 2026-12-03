@@ -416,6 +416,18 @@ api.defaults.adapter = async (config) => {
         : [`${said} (${body.action} 1)`, `${said} (${body.action} 2)`, `${said} (${body.action} 3)`];
     return response(config, { options });
   }
+  if (path === "/admin/ai-pages/section" && method === "POST") {
+    ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
+    const nodes = new Map<string, { props: Record<string, unknown> }>((body.nodes as Array<{ id: string; props: Record<string, unknown> }>).map((n) => [n.id, n]));
+    const pieces = body.pieces as Array<{ node: string; path: Array<string | number> }>;
+    const words = pieces.map((p, i) => {
+      const held = p.path.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string | number, unknown>)[k] : undefined), nodes.get(p.node)?.props) as Record<string, string> | undefined;
+      const said = String(held?.[body.lang as string] ?? "");
+      const text = body.action === "translate" ? `[${body.to}] ${said}` : body.action === "write" ? `${body.about} ${i + 1}` : `${said} (${body.action})`;
+      return { node: p.node, path: p.path, text };
+    });
+    return response(config, { words, left: [] });
+  }
   if (path === "/admin/ai-pages/alt" && method === "POST") {
     ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
     return response(config, { alt: "A red disc beside a navy one on a pale ground" });

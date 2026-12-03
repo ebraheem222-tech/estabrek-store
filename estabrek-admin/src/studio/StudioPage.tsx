@@ -53,7 +53,9 @@ import { PictureFxPanel } from "./PictureFxPanel";
 import { Photo3dPanel } from "./Photo3dPanel";
 import { PopOutPanel } from "./PopOutPanel";
 import { AiWordsCard, plainWords, type AiWordsKind } from "./AiWordsCard";
-import { pageWords, pagesAiStatus, pictureAlt } from "../api/ai.api";
+import { AiSectionCard } from "./AiSectionCard";
+import { withWordsAt } from "../../../shared/wordPieces";
+import { pageWords, pagesAiStatus, pictureAlt, sectionWords } from "../api/ai.api";
 import { backdropOf, type PictureColour, type PicturePoint, type PictureRoles } from "../../../shared/pictureSense";
 import { VariablesPanel } from "./VariablesPanel";
 import { say } from "./say";
@@ -425,7 +427,9 @@ function StudioDocument() {
   const [pictureLook, setPictureLook] = useState<PictureLook | null>(null);
   // The words helper (AiWordsCard.tsx): the element it is open for; whether the store's switch is on is asked then.
   const [aiFor, setAiFor] = useState<string | null>(null);
-  const aiStatusQ = useQuery({ queryKey: ["ai-pages-status"], queryFn: pagesAiStatus, enabled: aiFor !== null, staleTime: 60_000, retry: false });
+  // The whole part's words (AiSectionCard.tsx): the element it is open for.
+  const [aiSectionFor, setAiSectionFor] = useState<string | null>(null);
+  const aiStatusQ = useQuery({ queryKey: ["ai-pages-status"], queryFn: pagesAiStatus, enabled: aiFor !== null || aiSectionFor !== null, staleTime: 60_000, retry: false });
   // A picture's sparkling stars in focus mode: the frame's search for their places, what it said, and the pen.
   const sparkleWait = useRef<{ requestId: string; done: (points: Array<{ x: number; y: number; s?: number }> | null, problem?: string) => void } | null>(null);
   const [sparkleFinding, setSparkleFinding] = useState(false);
@@ -3056,6 +3060,9 @@ function StudioDocument() {
     } else if (go.kind === "aiWords") {
       setAiFor(selFree.id);
       showCard("studio-ai-words");
+    } else if (go.kind === "aiSection") {
+      setAiSectionFor(selFree.id);
+      showCard("studio-ai-section");
     } else if (go.kind === "pictureColours") {
       const nodeId = selFree.id;
       void askPicture(nodeId).then((r) => {
@@ -3212,6 +3219,35 @@ function StudioDocument() {
             />
           );
         })() : null}
+        {aiSectionFor && selFree && aiSectionFor === selFree.id && !focus ? (
+          <AiSectionCard
+            key={`ai-section:${selFree.id}`}
+            part={selFree}
+            page={nodeOf(index.root) ?? null}
+            lang={shopLang}
+            others={(langs.enabled as Lang[]).filter((l) => l !== shopLang)}
+            status={aiStatusQ.isSuccess ? (aiStatusQ.data.pageWriter ? "on" : "off") : aiStatusQ.isError ? "off" : "wait"}
+            busy={busy}
+            nameOf={(nid) => nodeOf(nid)?.name || crumb(nid)}
+            ask={async (body) => {
+              try {
+                return await sectionWords(body);
+              } catch (e) {
+                throw new Error(getApiErrorMessage(e));
+              }
+            }}
+            onApply={(picked, to) => {
+              // Each element once, with every piece of it that was ticked.
+              const props = new Map<string, Record<string, unknown>>();
+              for (const w of picked) {
+                const n = nodeOf(w.node);
+                if (n) props.set(w.node, withWordsAt(props.get(w.node) ?? n.props ?? {}, w.path, to, w.text));
+              }
+              if (props.size) void change(say("كلام الجزء بالذكاء|The part's words with AI|המילים של החלק עם AI"), [...props].map(([nodeId, p]) => ({ op: "setProps" as const, nodeId, props: p })));
+            }}
+            onClose={() => setAiSectionFor(null)}
+          />
+        ) : null}
         <dl className="grid grid-cols-2 gap-2 text-xs">
           <dt className="text-white/45">{tr("الحجم", "Size")}</dt>
           <dd dir="ltr" className="text-end">{selShape ? `${Math.round(selShape.box.w / zoom)} × ${Math.round(selShape.box.h / zoom)}` : "—"}</dd>

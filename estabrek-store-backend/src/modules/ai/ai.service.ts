@@ -15,6 +15,7 @@ import { stylePieces } from "../razan/styleQuiz.service.js";
 import { identityOf, storeBrief, storeName, type Audience, type Industry } from "../identity/identity.js";
 import { mainLanguage, type ContentLang } from "../../lib/translations.js";
 import { cleanAlt, cleanOptions, pageWordsProblem, pageWordsPrompt, pictureAltPrompt, type PageWordsInput } from "./pageWords.js";
+import { cleanSection, fitToElements, sectionPieces, sectionPrompt, type SectionInput, type SectionLeft, type SectionWord } from "./sectionWords.js";
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
@@ -474,6 +475,23 @@ export async function pageWords(input: PageWordsInput): Promise<{ options: strin
   const options = cleanOptions(raw, input);
   if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no words, try again");
   return { options };
+}
+
+/**
+ * A whole part of a page's words at once (sectionWords.ts): new words, better, shorter or another language for
+ * every piece sent, each checked against its element's own rules. Nothing is saved: the editor shows each piece
+ * before and after, and the owner picks.
+ */
+export async function sectionWords(input: SectionInput): Promise<{ words: SectionWord[]; left: SectionLeft[] }> {
+  const { pieces, left, problem } = sectionPieces(input);
+  if (problem) throw new AppError(400, "NOTHING_TO_WRITE", problem);
+  const { brief, audience } = await shop();
+  const target = input.action === "translate" ? input.to ?? input.lang : input.lang;
+  const raw = await aiJson<unknown>("pageWriter", sectionPrompt(input, pieces, brief, target === "en" ? "" : addressing(audience)));
+  const cleaned = cleanSection(raw, pieces, input.action);
+  const fitted = fitToElements(cleaned.words, input.nodes, target);
+  if (!fitted.words.length && !cleaned.left.some((l) => l.why === "same")) throw new AppError(502, "AI_EMPTY", "The AI gave no words, try again");
+  return { words: fitted.words, left: [...left, ...cleaned.left, ...fitted.left] };
 }
 
 /** A picture's description for its alt text, from the picture itself (an address the provider can open). */
