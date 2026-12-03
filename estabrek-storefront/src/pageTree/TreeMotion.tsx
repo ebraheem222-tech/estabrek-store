@@ -726,24 +726,45 @@ export function TreeMotion({ revision = 0 }: { revision?: number }) {
           off.forEach((f) => f());
           ctx.revert();
         };
-        ctx.add(() => {
-          for (const el of els) {
-            let spec: TreeMotionSpec | null = null;
-            try {
-              spec = motionOf({ id: el.dataset.treeNode ?? el.dataset.ptLook ?? "", type: "", props: {}, motion: JSON.parse(el.dataset.ptMotion ?? "null") });
-            } catch {
-              spec = null;
-            }
-            if (spec) {
-              const previousEngine = el.dataset.ptEngine;
-              el.dataset.ptEngine = spec.engine === "anime" && adapter ? "anime" : "gsap";
-              off.push(() => { if (previousEngine === undefined) delete el.dataset.ptEngine; else el.dataset.ptEngine = previousEngine; });
-              animate(spec.engine === "anime" && adapter ? adapter.engine : gsap, ScrollTrigger, SplitText, el, spec, env, off, ctx);
-              // Keyframes always run on GSAP itself (its timelines are what scenes and triggers move).
-              if (spec.keys && !(env.phone && spec.phone === "off")) playKeys(gsap, ScrollTrigger, el, spec.keys, env, off);
-            }
+        const setUp = (el: HTMLElement, off: Array<() => void>, ctx: ReturnType<Gsap["context"]>) => {
+          let spec: TreeMotionSpec | null = null;
+          try {
+            spec = motionOf({ id: el.dataset.treeNode ?? el.dataset.ptLook ?? "", type: "", props: {}, motion: JSON.parse(el.dataset.ptMotion ?? "null") });
+          } catch {
+            spec = null;
           }
+          if (!spec) return;
+          const previousEngine = el.dataset.ptEngine;
+          el.dataset.ptEngine = spec.engine === "anime" && adapter ? "anime" : "gsap";
+          off.push(() => { if (previousEngine === undefined) delete el.dataset.ptEngine; else el.dataset.ptEngine = previousEngine; });
+          animate(spec.engine === "anime" && adapter ? adapter.engine : gsap, ScrollTrigger, SplitText, el, spec, env, off, ctx);
+          // Keyframes always run on GSAP itself (its timelines are what scenes and triggers move).
+          if (spec.keys && !(env.phone && spec.phone === "off")) playKeys(gsap, ScrollTrigger, el, spec.keys, env, off);
+        };
+        // What shows in some of the page's looks only (props.onLooks, the look switcher): it gets its motion while
+        // its look is on, and again each time the look changes. A headline split into words while it's hidden has
+        // no layout to split by and lost its spaces ("Goldenhour"); and its coming in is seen when its look comes.
+        const inLook = (el: HTMLElement) => el.closest<HTMLElement>("[data-pt-looks]");
+        const perLook = els.filter((el) => inLook(el));
+        ctx.add(() => {
+          for (const el of els) if (!perLook.includes(el)) setUp(el, off, ctx);
         });
+        if (perLook.length) {
+          let lookRevert = () => {};
+          const buildLooks = () => {
+            lookRevert();
+            const lookOff: Array<() => void> = [];
+            const lookCtx = gsap.context(() => {});
+            lookRevert = () => { lookOff.forEach((f) => f()); lookCtx.revert(); lookRevert = () => {}; };
+            lookCtx.add(() => {
+              for (const el of perLook) if (getComputedStyle(inLook(el)!).display !== "none") setUp(el, lookOff, lookCtx);
+            });
+          };
+          buildLooks();
+          const onLook = () => { if (dead) return; buildLooks(); ScrollTrigger.refresh(); };
+          window.addEventListener("pt-look", onLook);
+          off.push(() => { window.removeEventListener("pt-look", onLook); lookRevert(); });
+        }
         done();
       };
       build();

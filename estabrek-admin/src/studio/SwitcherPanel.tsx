@@ -11,7 +11,9 @@ import { say } from "./say";
 
 type Ops = (label: string, ops: PageDraftOp[]) => void;
 type Words = Partial<Record<Lang, string>>;
-export type SwitchLookSpec = { name?: Words; bg?: string; text?: string; accent?: string };
+export type SwitchLookSpec = { name?: Words; bg?: string; text?: string; accent?: string; font?: string };
+/** A family of the fonts library, as the picker lists it. */
+export type LookFont = { slug: string; name: string };
 export type PageSwitcherSpec = { looks: SwitchLookSpec[]; reveal?: string; place?: "side" | "bottom" | "top"; tour?: boolean; keys?: boolean; label?: Words };
 
 /** The reveals, in the order the panel shows them (the shop's REVEALS), each with its name and a mark. */
@@ -62,12 +64,23 @@ export const switcherOp = (root: PageTreeNode, switcher: PageSwitcherSpec | null
 /** A look is the store's own when it has no colours of its own. */
 const ownColours = (l: SwitchLookSpec) => !(l.bg && l.text && l.accent && HEX.test(l.bg) && HEX.test(l.text) && HEX.test(l.accent));
 
-export function PageSwitcherPanel({ root, lang, busy, onOps }: { root: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops }) {
+export function PageSwitcherPanel({ root, lang, busy, onOps, fonts, onPreview }: {
+  root: PageTreeNode;
+  lang: Lang;
+  busy: boolean;
+  onOps: Ops;
+  /** The fonts library (a look's headings' font); none: no font choice. */
+  fonts?: LookFont[];
+  /** Shows a look on the editor's page (to see it, and to edit what shows in it alone). */
+  onPreview?: (index: number) => void;
+}) {
   const sw = switcherOfPage(root);
+  const [shown, setShown] = useState(0);
   const save = (next: PageSwitcherSpec | null, label = say("مبدّل الشكل|Look switcher|מחליף מראה")) => onOps(label, [switcherOp(root, next)]);
   const setLook = (i: number, patch: Partial<SwitchLookSpec> | null) => {
     if (!sw) return;
-    const looks = sw.looks.map((l, k) => (k !== i ? l : patch === null ? { ...(l.name ? { name: l.name } : {}) } : { ...l, ...patch }));
+    // The store's own colours: the look keeps only its name and font.
+    const looks = sw.looks.map((l, k) => (k !== i ? l : patch === null ? { ...(l.name ? { name: l.name } : {}), ...(l.font ? { font: l.font } : {}) } : { ...l, ...patch }));
     save({ ...sw, looks });
   };
   const nameOf = (l: SwitchLookSpec) => l.name?.[lang] ?? "";
@@ -122,6 +135,19 @@ export function PageSwitcherPanel({ root, lang, busy, onOps }: { root: PageTreeN
                       ))}
                     </div>
                   ) : null}
+                  {fonts?.length ? (
+                    <label className="flex items-center gap-1.5 text-[11px] text-white/60">
+                      <span className="shrink-0">{say("خط العناوين|Headings' font|גופן הכותרות")}</span>
+                      <select
+                        disabled={busy} value={l.font ?? ""} data-switch-font={i}
+                        onChange={(e) => setLook(i, { font: e.target.value || undefined })}
+                        className="min-w-0 flex-1 rounded-md border border-white/10 bg-surface-925 px-1.5 py-1 text-xs text-white"
+                      >
+                        <option value="">{say("خط المتجر|The store's font|הגופן של החנות")}</option>
+                        {fonts.map((f) => <option key={f.slug} value={f.slug}>{f.name}</option>)}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
               );
             })}
@@ -131,6 +157,20 @@ export function PageSwitcherPanel({ root, lang, busy, onOps }: { root: PageTreeN
               </button>
             ) : null}
           </div>
+
+          {onPreview ? (
+            <div className="space-y-1" data-testid="studio-switch-preview">
+              <div className="text-[11px] text-white/60">{say("فرجيني بالمحرر|Show on the editor's page|הצג בעורך")}</div>
+              <div className="flex flex-wrap gap-1">
+                {sw.looks.map((l, i) => (
+                  <button key={i} type="button" aria-pressed={shown === i} data-switch-show={i} onClick={() => { setShown(i); onPreview(i); }} className={`rounded-full px-2.5 py-1 text-[11px] ${shown === i ? "bg-accent-500/30 text-white ring-1 ring-accent-400" : "bg-white/5 text-white/70 hover:bg-white/10"}`}>
+                    {i + 1}. {nameOf(l) || say("شكل|Look|מראה")}
+                  </button>
+                ))}
+              </div>
+              <span className="block text-[10px] text-white/35">{say("بالمحرر الشكل بيتغيّر بلا حركة. العنصر اللي بيبيّن بأشكال معيّنة بس بتختاريه من إعداداته (بيبيّن بأي شكل).|On the editor's page the look changes without its reveal. An element shown in some looks only is set in its own settings (Shows in which looks).|בעורך המראה מתחלף בלי אנימציה. רכיב שמופיע רק בחלק מהמראות נקבע בהגדרות שלו.")}</span>
+            </div>
+          ) : null}
 
           <div className="space-y-1">
             <div className="text-[11px] text-white/60">{say("الحركة لما يتغيّر الشكل|How the new look shows|איך המראה החדש מופיע")}</div>
@@ -194,5 +234,47 @@ function ColourBox({ value, busy, onSave, testId }: { value: string; busy: boole
       }}
       className="h-6 w-full cursor-pointer rounded border-0 bg-transparent"
     />
+  );
+}
+
+/**
+ * Which of the page's looks an element shows in (props.onLooks; the shop hides it in the others: css.ts). So each look
+ * can have its own headline, picture or section, as the theme library's Dynamic sites do. Only on a page with a look
+ * switcher; every look ticked = always shown.
+ */
+export function ElementLooksPanel({ node, root, lang, busy, onOps, onPreview }: { node: PageTreeNode; root: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops; onPreview?: (index: number) => void }) {
+  const sw = switcherOfPage(root);
+  if (!sw) return null;
+  const n = sw.looks.length;
+  const raw = Array.isArray(node.props?.onLooks) ? (node.props.onLooks as unknown[]) : [];
+  const on = raw.filter((k): k is number => Number.isInteger(k) && (k as number) >= 0 && (k as number) < n);
+  const all = !on.length;
+  const save = (next: number[]) => {
+    const list = [...new Set(next)].filter((k) => k < n).sort((a, b) => a - b);
+    const props = { ...node.props, onLooks: list.length && list.length < n ? list : undefined };
+    onOps(say("بيبيّن بأي شكل|Shows in which looks|מופיע באילו מראות"), [{ op: "setProps", nodeId: node.id, props }]);
+    // Seen on the editor's page in a look it shows in.
+    if (list.length && list.length < n) onPreview?.(list[0]);
+  };
+  return (
+    <div className="space-y-1.5 rounded-xl border border-white/8 p-3 text-xs" data-testid="studio-element-looks">
+      <div className="text-white/75">
+        {say("بيبيّن بأي شكل من أشكال الصفحة|Shows in which of the page's looks|מופיע באילו ממראות הדף")}
+        <span className="block text-[10px] text-white/40">{say("مثلاً عنوان للربيع وعنوان للصيف: كل واحد بشكله، وبيتبدّلوا لما الزبون يغيّر الشكل.|For example a headline for spring and another for summer: each in its look, swapped when the shopper changes the look.|למשל כותרת לאביב וכותרת לקיץ: כל אחת במראה שלה.")}</span>
+      </div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label={say("الأشكال|The looks|המראות")}>
+        <button type="button" disabled={busy} aria-pressed={all} onClick={() => save([])} className={`rounded-full px-2.5 py-1 text-[11px] ${all ? "bg-accent-500/30 text-white ring-1 ring-accent-400" : "bg-white/5 text-white/70 hover:bg-white/10"}`} data-element-look="all">
+          {say("كل الأشكال|Every look|כל המראות")}
+        </button>
+        {sw.looks.map((l, k) => {
+          const ticked = !all && on.includes(k);
+          return (
+            <button key={k} type="button" disabled={busy} aria-pressed={ticked} onClick={() => save(ticked ? on.filter((x) => x !== k) : [...on, k])} className={`rounded-full px-2.5 py-1 text-[11px] ${ticked ? "bg-accent-500/30 text-white ring-1 ring-accent-400" : "bg-white/5 text-white/70 hover:bg-white/10"}`} data-element-look={k}>
+              {k + 1}. {l.name?.[lang] || say("شكل|Look|מראה")}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

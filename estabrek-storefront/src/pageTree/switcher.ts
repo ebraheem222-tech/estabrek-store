@@ -5,14 +5,21 @@
  * store's own colours). Saved in the page root's props.switcher; the backend checks it (lib/pageTree.ts).
  * No "@/" imports here, so the tests can load this file directly.
  */
+import { fontStack } from "./fonts";
 import { REVEALS, type Reveal } from "./reveals";
 import { pickText, type TreeLang } from "./tree";
 
 export const SWITCH_PLACES = ["side", "bottom", "top"] as const;
 export type SwitchPlace = (typeof SWITCH_PLACES)[number];
 export const SWITCH_LOOKS_MAX = 4;
-/** What the shop draws: each look's name, the colours it sets (null = the store's own), and its swatch. */
-export type SwitchLook = { name: string; vars: Record<string, string> | null; swatch: [string, string] | null; dark?: boolean };
+/** What the shop draws: each look's name, the colours it sets (null = the store's own), its swatch, and its headings' font (a CSS stack). */
+export type SwitchLook = { name: string; vars: Record<string, string> | null; swatch: [string, string] | null; dark?: boolean; font?: string };
+
+/** The looks an element shows in (props.onLooks: 0–3, each once, in order); empty = every look. */
+export function lookIndexes(v: unknown): number[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((k): k is number => Number.isInteger(k) && k >= 0 && k < SWITCH_LOOKS_MAX))].sort((a, b) => a - b);
+}
 export type SwitchSpec = { looks: SwitchLook[]; reveal: Reveal; place: SwitchPlace; tour: boolean; keys: boolean; label: string };
 
 const HEX = /^#([0-9a-f]{6})$/i;
@@ -62,10 +69,12 @@ export function switcherOf(raw: unknown, lang: TreeLang, main: TreeLang): Switch
     const o = l as Record<string, unknown>;
     const bg = hex(o.bg), text = hex(o.text), accent = hex(o.accent);
     const name = pickText(o.name, lang, main).slice(0, 24) || `${looks.length + 1}`;
+    const font = fontStack(o.font);
+    const withFont = font ? { font } : {};
     if (bg && text && accent) {
       const { vars, dark } = lookVars(bg, text, accent);
-      looks.push({ name, vars, swatch: [bg, accent], dark });
-    } else looks.push({ name, vars: null, swatch: null });
+      looks.push({ name, vars, swatch: [bg, accent], dark, ...withFont });
+    } else looks.push({ name, vars: null, swatch: null, ...withFont });
   }
   if (looks.length < 2) return null;
   const reveal = (REVEALS as readonly unknown[]).includes(r.reveal) ? (r.reveal as Reveal) : "ripple";

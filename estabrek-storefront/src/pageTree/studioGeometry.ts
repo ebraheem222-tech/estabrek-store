@@ -156,7 +156,7 @@ export function planeTrouble(el:HTMLElement):PlaneTrouble {
 }
 
 export function nodeGeometry(el:HTMLElement,cache:Map<Element,MeasuredPlane|null>):NodeGeometry {
-  const plane=measurePlane(el,cache);if(!plane)return {unsupported:true,why:planeTrouble(el)};
+  const plane=measurePlane(el,cache);if(!plane)return {unsupported:true,why:planeTrouble(el),inline:getComputedStyle(el).display==="inline"};
   const holder=getComputedStyle(el).position==="absolute"?el.offsetParent as HTMLElement|null:el.parentElement?.closest<HTMLElement>(".pt-inner,.pt-stack,.pt-grid,.pt-cell,.pt-popup,.pt-columns,.pt-section")??null;
   const inner=el.matches(".pt-section,.pt-stack,.pt-grid,.pt-cell,.pt-popup,.pt-columns")?(el.matches(".pt-section")?el.querySelector<HTMLElement>(":scope > .pt-inner")??el:el):null;
   const holderFrame=holder?layoutPlane(holder,cache):null,innerFrame=inner?layoutPlane(inner,cache):null;

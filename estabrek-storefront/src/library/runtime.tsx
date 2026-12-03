@@ -5,7 +5,10 @@
  * the original; only what's shown changes), and names swapped wherever they appear (the item's made-up brand →
  * the store's name, in any text); its colours are CSS variables its wrapper sets (LibBlock).
  */
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
+
+/** The editor's mark around a text of a piece (T): it takes no room, and no place among the piece's own elements. */
+export const WORD_MARK = "lx-w";
 
 export type LibWords = {
   map: Readonly<Record<string, string>>;
@@ -101,7 +104,10 @@ export function T({ s, svg }: { s: unknown; svg?: boolean }) {
   // spelled out to move letter by letter): the word is found whole (spelledAt).
   if (words?.marks && typeof s === "string" && typeof v === "string" && /\p{L}/u.test(s) && [...s.trim()].length > 1) {
     const { src, typed } = sourceOf(words, s);
-    if (!typed) return svg ? <tspan data-lx-src={src}>{v}</tspan> : <span data-lx-src={src} style={{ display: "contents" }}>{v}</span>;
+    // The box is an element of its own name, never a span: a part of the piece is named by its place among its
+    // like (selectionParts.ts: "span.2"), and a span here made a real span the third in the editor and the second
+    // in the shop, so a part moved in the editor was another part, or none, on the store.
+    if (!typed) return svg ? <tspan data-lx-src={src}>{v}</tspan> : createElement(WORD_MARK, { "data-lx-src": src, style: { display: "contents" } }, v);
   }
   return (v === undefined ? null : v) as ReactNode;
 }

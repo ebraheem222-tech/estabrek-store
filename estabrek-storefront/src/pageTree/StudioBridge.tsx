@@ -12,7 +12,7 @@ import { useEffect, useRef } from "react";
 import { nodeGeometry,type NodeGeometry,type MeasuredPlane } from "./studioGeometry";
 import { studioLink } from "./studioLink";
 import { PREVIEW_VARS, SITE_STYLE_KINDS, TREE_TRANSFORM, TREE_TRANSFORM_REST, lookSelector, type SiteStyle, type TreeNode } from "./tree";
-import { BASE_CSS, nodeCss, siteTarget, treeCss } from "./css";
+import { BASE_CSS, LIB_PLACE_PREVIEW, nodeCss, siteTarget, treeCss } from "./css";
 import { geometryPreviewCss, geometryPreviewNodes } from "./geometryPreview";
 import { htmlToRich } from "./rich";
 import { INTERACTION_EVENTS } from "@/lib/visualControls";
@@ -1196,7 +1196,19 @@ export function StudioBridge({ origins, pageId, lang, onRefresh }: { origins: st
             if (colon > 0) previewProperty(el, declaration.slice(0, colon), declaration.slice(colon + 1));
           }
           if ((e.data as { inlineBox?: boolean }).inlineBox) previewProperty(el, "display", "inline-block");
-          previewProperty(el, "transform", TREE_TRANSFORM);
+          // A part of a theme library piece: placed by translate / scale / rotate (css.ts libPlace), unless tipped in 3D.
+          if (el.closest(".lx-scope") && !["--pt-rx", "--pt-ry", "--pt-p"].some((k) => k in vars)) {
+            for (const [name, value, reads] of LIB_PLACE_PREVIEW) if (reads.some((k) => k in vars)) previewProperty(el, name, value);
+          } else previewProperty(el, "transform", TREE_TRANSFORM);
+          // A size being dragged (the editor's handles on a part): shown at once, over the piece's own limits.
+          const size = (e.data as { size?: { w?: unknown; h?: unknown } }).size;
+          for (const [side, v] of [["width", size?.w], ["height", size?.h]] as const) {
+            if (typeof v !== "number" || !(v >= 1 && v <= 4000)) continue;
+            previewProperty(el, side, `${Math.round(v * 100) / 100}px`);
+            previewProperty(el, `max-${side}`, "none");
+            previewProperty(el, `min-${side}`, "0");
+            previewProperty(el, "flex-shrink", "0");
+          }
           for (const [k, v] of Object.entries(vars)) {
             if (k === "opacity" && typeof v === "number" && v >= 0 && v <= 1) previewProperty(el, k, String(v));
             else if ((PREVIEW_VARS as readonly string[]).includes(k) && typeof v === "string" && /^-?\d{1,4}(\.\d{1,3})?(px|deg)?$/.test(v)) previewProperty(el, k, v);

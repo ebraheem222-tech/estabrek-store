@@ -118,6 +118,13 @@ const shopRules = (scope, part, page = ".lx-scope") => ({
       }
       rule.selector = scopeSelector(rule.selector, scope, page);
     });
+    // Tailwind's translate is two variables that start at a bare 0. The editor moves a part of a piece by adding
+    // to them (pageTree/css.ts libPlace: calc(var(--tw-translate-x) + …)), and a bare 0 can't be added to a
+    // length: they start at 0px.
+    root.walkDecls((d) => {
+      const at = d.parent?.type === "atrule" && d.parent.name === "property" ? d.parent.params.trim() : d.prop;
+      if (/^--tw-translate-[xyz]$/.test(at) && (d.prop === "initial-value" || d.prop === at) && d.value.trim() === "0") d.value = "0px";
+    });
     root.walkDecls((d) => {
       let p = d.parent;
       while (p) {

@@ -1217,9 +1217,12 @@ export const SWITCH_REVEALS = [
   "crt", "wiper", "slice", "flicker", "dive", "sweep", "doors", "tiles", "pluck", "none",
 ] as const;
 const hex6 = z.string().trim().regex(/^#[0-9a-f]{6}$/i, "A colour like #1a2b3c");
+/** The looks of the page's switcher an element shows in (0–3, each once); left out = every look. */
+const OnLooks = z.array(z.number().int().min(0).max(3)).min(1).max(4).refine((l) => new Set(l).size === l.length, "Each look once");
 const PageSwitcher = z
   .object({
-    looks: z.array(z.object({ name: local(24).optional(), bg: hex6.optional(), text: hex6.optional(), accent: hex6.optional() }).strict()).min(2).max(4),
+    // `font`: the look's headings' family (the fonts library's name, as a text style's `family`).
+    looks: z.array(z.object({ name: local(24).optional(), bg: hex6.optional(), text: hex6.optional(), accent: hex6.optional(), font: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional() }).strict()).min(2).max(4),
     reveal: z.enum(SWITCH_REVEALS).optional(),
     place: z.enum(["side", "bottom", "top"]).optional(),
     tour: z.boolean().optional(),
@@ -1908,7 +1911,7 @@ NODE_PROPS.page = (NODE_PROPS.page as z.ZodObject).safeExtend({ interactions: In
 for (const t of NODE_TYPES) {
   if (t !== "page") NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ partLooks: PartLooks.optional() });
   if (t === "page" || t === "legacy" || t === "roseBlock" || t === "block") continue;
-  NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ cursorText: local(24).optional(), bind: NodeBind.optional(), styleId: STYLE_REF.optional(), edges: NodeEdges.optional(), interactions: InteractionPolicy.optional(), triggers: NodeTriggers.optional(), layers: NodeLayers.optional(), ...(["page", "shop", "products"].includes(t) ? { cardDesign: CardDesign.nullable().optional() } : {}) });
+  NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ cursorText: local(24).optional(), onLooks: OnLooks.optional(), bind: NodeBind.optional(), styleId: STYLE_REF.optional(), edges: NodeEdges.optional(), interactions: InteractionPolicy.optional(), triggers: NodeTriggers.optional(), layers: NodeLayers.optional(), ...(["page", "shop", "products"].includes(t) ? { cardDesign: CardDesign.nullable().optional() } : {}) });
 }
 
 /**

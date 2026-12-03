@@ -54,6 +54,8 @@ const kindOf = (el: Element, name?: string): PartKind => {
   if (/^(button|summary|input|select|textarea)$/.test(el.localName) || el.getAttribute("role") === "button") return "button";
   if (/^(h[1-6]|p|span|strong|em|small|label|legend|figcaption|blockquote|th|td)$/.test(el.localName)) return "text";
   if (el.localName === "a" && !el.querySelector("img,svg,video,canvas")) return "button";
+  // In a theme library piece a link is often its words and a small icon ("Book now →"): still a button.
+  if (el.localName === "a" && el.closest(".lx-scope") && !el.querySelector("img,video,canvas,a,button,h1,h2,h3,h4,h5,h6,p") && [...el.childNodes].some(n => n.nodeType === 3 ? Boolean(n.textContent?.trim()) : n instanceof Element && n.matches("[data-lx-src]"))) return "button";
   if (!el.children.length && el.textContent?.trim()) return "text";
   return "box";
 };

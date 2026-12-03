@@ -219,8 +219,24 @@ export function ShaderView({ spec, colours }: { spec: ShaderSpec; colours: { bg?
       }
     }, { rootMargin: "200px" });
     io.observe(el);
+    // The page's look switcher changed the theme's colours (TreeSwitch "pt-look"): a background drawn in them reads
+    // them again and starts over in them (one in colours of its own stays as it is).
+    const themed = [colours.bg, colours.c1, colours.c2, colours.c3].some((c) => c && !/^#[0-9a-f]{6}$/i.test(c));
+    const onLook = () => {
+      const p = document.createElement("span");
+      p.style.display = "none";
+      el.appendChild(p);
+      Object.assign(col, { bg: rgbOf(p, colours.bg, def.bg), c1: rgbOf(p, colours.c1, def.c1), c2: rgbOf(p, colours.c2, def.c2), c3: rgbOf(p, colours.c3, def.c3) });
+      p.remove();
+      if (stop) {
+        stop();
+        stop = start();
+      }
+    };
+    if (themed) window.addEventListener("pt-look", onLook);
     return () => {
       io.disconnect();
+      window.removeEventListener("pt-look", onLook);
       host.removeEventListener("pointermove", onMove);
       host.removeEventListener("pointerleave", onLeave);
       host.removeEventListener("pointerdown", onDown);
