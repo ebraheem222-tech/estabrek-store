@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { READY_GAMES } from "../src/pageTree/gameReady";
-import { newGame, startGame, type GameState } from "../src/pageTree/gameEngine";
+import { NO_INPUT, newGame, startGame, stepGame, type GameState } from "../src/pageTree/gameEngine";
 import { gameOf } from "../src/pageTree/gameSpec";
 import { besideOf, moveOf } from "../src/pageTree/gameGrid";
 
@@ -816,6 +816,84 @@ test("M5b: the sweets' board and the numbers on a shop page: a swap that makes a
   await page.mouse.click(tap.x, tap.y);
   await expect(s).toHaveAttribute("data-pt-game-moves", "1");
   if (OUT) await s.screenshot({ path: path.join(OUT, "numbers.png") });
+  expect(errors).toEqual([]);
+});
+
+test("M5c: the dice race on a shop page: my turn in the bar, Space rolls the die (rolling in), the turtle hops, the rabbit's turn plays by itself and mine comes back; a phone gets the die's button", async ({ page, browser }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await publish(page, READY_GAMES.find((g) => g.key === "race")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  const turn = s.locator('[data-pt-game-hud="turn"]');
+  await expect(turn).toHaveAttribute("data-pt-game-turn", "turtle");
+  await expect(turn).toContainText("You");
+  await page.keyboard.press("Space");
+  await expect(s.locator('[data-pt-game-hud="dice"]')).toHaveAttribute("data-pt-game-dice", /^[1-6]$/);
+  await expect(s.locator(".pt-gs-dice > i")).toHaveText(/[⚀-⚅]/);
+  await expect(turn).toHaveAttribute("data-pt-game-turn", "rabbit", { timeout: 6000 });
+  // On the rabbit's turn my Space does nothing; then mine again.
+  await page.keyboard.press("Space");
+  await expect(turn).toHaveAttribute("data-pt-game-turn", "turtle", { timeout: 9000 });
+  if (OUT) await s.screenshot({ path: path.join(OUT, "race.png") });
+  expect(errors).toEqual([]);
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
+  const p = await phone.newPage();
+  await p.goto(PATH);
+  await stage(p).locator("[data-pt-game-start]").tap();
+  await expect(p.locator("[data-pt-game-act]")).toHaveText(["🎲"]);
+  await p.locator("[data-pt-game-act]").tap();
+  await expect(stage(p).locator('[data-pt-game-hud="dice"]')).toBeVisible();
+  await phone.close();
+});
+
+test("M5c: the card duel and pairs on a shop page: a card tapped plays (energy spent, the dragon hurt), «End my turn» gives the dragon its claw; two matching cards turned over stay", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const say = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, string>).en ?? "" : typeof v === "string" ? v : "");
+  const dealt = (key: string): GameState => { const g = newGame(gameOf(READY_GAMES.find((x) => x.key === key)!.game, say)!); startGame(g); return g; };
+  // The whole stage on the screen (its bottom row of cards too), then a point in the world on it.
+  const onStage = async (x: number, y: number) => {
+    await stage(page).locator("canvas").evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const box = (await stage(page).locator("canvas").boundingBox())!;
+    return { x: box.x + (x / 960) * box.width, y: box.y + (y / 540) * box.height };
+  };
+  await publish(page, READY_GAMES.find((g) => g.key === "duel")!.game);
+  await page.goto(PATH);
+  const s = stage(page);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  await expect(s.locator('[data-pt-game-var="energy"]')).toContainText("3/3");
+  await expect(s.locator('[data-pt-game-hud="deck"]')).toContainText("11");
+  // The same hand as the page deals: a strike (or a bolt, or a herb) where it lies, once the cards are in.
+  const duel = dealt("duel");
+  for (let i = 0; i < 30; i++) stepGame(duel, { ...NO_INPUT, pressed: [], taps: [] });
+  const cheap = duel.hand.map((n) => duel.bodies.find((b) => b.n === n)!).find((b) => b.of !== "fire")!;
+  await page.waitForTimeout(600);
+  const at = await onStage(cheap.x, cheap.y);
+  await page.mouse.click(at.x, at.y);
+  await expect(s.locator('[data-pt-game-var="energy"]')).toContainText("2/3");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "duel.png") });
+  await s.locator("[data-pt-game-endturn]").click();
+  await expect(s.locator('[data-pt-game-hud="turn"]')).toHaveAttribute("data-pt-game-turn", "dragon");
+  await expect(s.locator("[data-pt-game-endturn]")).toHaveCount(0);
+  await expect(s.locator('[data-pt-game-hud="dice"]')).toBeVisible({ timeout: 4000 });
+  await expect(s.locator('[data-pt-game-hud="turn"]')).toHaveAttribute("data-pt-game-turn", "hero", { timeout: 6000 });
+  await expect(s.locator('[data-pt-game-var="energy"]')).toContainText("3/3");
+
+  await publish(page, READY_GAMES.find((g) => g.key === "pairs")!.game);
+  await page.goto(PATH);
+  await s.locator("[data-pt-game-start]").click();
+  await expect(s).toHaveAttribute("data-pt-game-phase", "playing");
+  const pairs = dealt("pairs"), bd = pairs.spec.board!;
+  const kinds = pairs.board!.cells.map((n) => { const b = pairs.bodies.find((x) => x.n === n)!; return (b.hidden ?? b.thing).id; });
+  const [i, j] = kinds.flatMap((k, n) => (k === kinds[0] ? [n] : []));
+  for (const c of [i, j]) { const p = await onStage(bd.x + ((c % bd.cols) + 0.5) * bd.cell, bd.y + (Math.floor(c / bd.cols) + 0.5) * bd.cell); await page.mouse.click(p.x, p.y); }
+  await expect(s).toHaveAttribute("data-pt-game-score", "20");
+  await expect(s).toHaveAttribute("data-pt-game-moves", "1");
+  if (OUT) await s.screenshot({ path: path.join(OUT, "pairs.png") });
   expect(errors).toEqual([]);
 });
 

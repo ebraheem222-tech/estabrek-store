@@ -61,6 +61,7 @@ import {
   ROLES, ROLE_LINES, ROLE_NAMES, roleOf, withRole,
   AIM_NAMES, WAVE_EV_NAMES, newTurret, newWave, wavesOf, withBuildRule, withPointerShooting, withWaveList,
   BOARD_EV_NAMES, BOARD_MODE_NAMES, boardOf, markWho, pushedWho, whenPossible, withBoardSet, withNewBoard, withPushBox,
+  TURN_EV_NAMES, deckOf, newDeck, newTurns, sideTags, turnsOf, withDeck, withTurnRule, withTurns,
 } from "./gameEdit";
 import { PictureThings, TileSheet } from "./GameFromPicture";
 import { say } from "./say";
@@ -144,9 +145,12 @@ function LookView({ look, colours, lang, poly }: { look: Obj; colours: Record<st
   }
   if (look.kind === "emoji" || look.kind === "text") {
     const words = look.kind === "emoji" ? String(look.emoji ?? "⭐") : String(obj(look.text)[lang] ?? obj(look.text).ar ?? obj(look.text).en ?? "");
+    // M5c: on a card of its colour.
+    const back = look.bg ? colours[String(look.bg)] ?? String(look.bg) : "";
     return (
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full overflow-visible">
-        <text x="50" y="54" textAnchor="middle" dominantBaseline="middle" fontSize={look.kind === "emoji" ? 84 : 46} fontWeight={700} fill={fill}>{words}</text>
+        {back ? <rect x="0" y="0" width="100" height="100" rx="14" fill={back} data-testid="game-ed-look-card" /> : null}
+        <text x="50" y="54" textAnchor="middle" dominantBaseline="middle" fontSize={look.kind === "emoji" ? (back ? 60 : 84) : back ? 38 : 46} fontWeight={700} fill={fill}>{words}</text>
       </svg>
     );
   }
@@ -326,6 +330,73 @@ function BoardPanel({ game, busy, onChange }: { game: Obj; busy: boolean; onChan
   );
 }
 
+/**
+ * M5c: turns (the sides: a tag each, its name, the computer's or not; a turn's time; the stage's button), a deck of
+ * cards (templates, how many of each, the hand), and ready rules for them.
+ */
+function TurnsPanel({ game, lang, busy, onChange }: { game: Obj; lang: Lang; busy: boolean; onChange: (label: string, next: Obj) => void }) {
+  const turns = turnsOf(game), deck = deckOf(game);
+  const tLabel = say("الدور|Turns|תורות"), dLabel = say("الرزمة|The deck|החפיסה");
+  const sides = Array.isArray(turns?.sides) ? (turns!.sides as Obj[]) : [];
+  const setSides = (next: Obj[]) => onChange(tLabel, withTurns(game, { sides: next }));
+  const setSide = (i: number, c: Obj) => setSides(sides.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  const tags = sideTags(game);
+  const cards = Array.isArray(deck?.cards) ? (deck!.cards as Obj[]) : [];
+  const setCards = (next: Obj[]) => onChange(dLabel, withDeck(game, { cards: next }));
+  const templates = templatesOf(game).map((t) => [String(t.id), String(t.id)] as const);
+  const fresh = newTurns(game), freshDeck = newDeck(game);
+  const has = (when: Obj) => rulesOf(game).some((r) => JSON.stringify(obj(r.when)) === JSON.stringify(when));
+  const first = String(sides[0]?.tag ?? ""), cpu = String(sides.find((x) => x.computer === true)?.tag ?? "");
+  return (
+    <div className="space-y-2" data-testid="game-ed-turns">
+      <p className="text-[11px] leading-4 text-white/50">{say("لعب بالدور: كل جهة علامة (أشياءها)، والكمبيوتر بيلعب دوره بقواعده. بالقواعد: «لما يبلّش دور»، «خلّص الدور»، و«دور مين» بالشروط.|Turns: each side is a tag (its things), and the computer plays its turn by its rules. In the rules: «When a turn begins», «End the turn», and «whose turn» in conditions.|תורות: כל צד הוא תגית (הפריטים שלו), והמחשב משחק את התור שלו לפי הכללים. בכללים: «כשתור מתחיל», «סיום התור», ו«של מי התור» בתנאים.")}</p>
+      {!turns ? (
+        <button type="button" className={btn} disabled={busy || !fresh} onClick={() => fresh && onChange(tLabel, withTurns(game, fresh))} data-testid="game-ed-turns-add">{say("＋ لعب بالدور|＋ Take turns|＋ משחק בתורות")}</button>
+      ) : (
+        <div className="space-y-1 rounded-lg bg-white/4 p-2">
+          {sides.map((x, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-1 rounded-md bg-white/4 p-1" data-testid="game-ed-side">
+              <span className="text-[11px] text-white/50">{i + 1}.</span>
+              <Choose label={say("العلامة|The tag|התגית")} value={String(x.tag ?? "")} options={[...new Set([...tags, String(x.tag ?? "")])].filter(Boolean).map((t) => [t, `#${t}`] as const)} onPick={(v) => setSide(i, { tag: v })} disabled={busy} testId="game-ed-side-tag" />
+              <input className={`${ctl} w-24`} defaultValue={String(obj(x.name)[lang] ?? "")} placeholder={say("الاسم|The name|השם")} maxLength={24} onBlur={(e) => setSide(i, { name: e.target.value.trim() ? { ...obj(x.name), [lang]: e.target.value.trim() } : undefined })} disabled={busy} data-testid="game-ed-side-name" />
+              <label className="flex items-center gap-1 text-[11px] text-white/60"><input type="checkbox" checked={x.computer === true} disabled={busy} onChange={(e) => setSide(i, { computer: e.target.checked || undefined })} data-testid="game-ed-side-computer" />{say("الكمبيوتر|The computer|המחשב")}</label>
+              <button type="button" className="text-[11px] text-white/40 hover:text-red-300" disabled={busy || sides.length <= 2} onClick={() => setSides(sides.filter((_, j) => j !== i))} aria-label={say("امحي|Remove|הסירו")}>✕</button>
+            </div>
+          ))}
+          {sides.length < 4 && tags.some((t) => !sides.some((x) => x.tag === t)) ? <button type="button" className={btn} disabled={busy} onClick={() => setSides([...sides, { tag: tags.find((t) => !sides.some((x) => x.tag === t)) }])} data-testid="game-ed-side-add">+ {say("جهة|Side|צד")}</button> : null}
+          <Num label={say("ثواني الدور (0 = لحد ما يخلص)|A turn's seconds (0 = till it's ended)|שניות לתור (0 = עד שמסיימים)")} value={num(turns.time, 0)} min={0} max={120} onSave={(v) => onChange(tLabel, withTurns(game, { time: v || undefined }))} testId="game-ed-turns-time" />
+          <Row label={say("زر «خلّص دوري» عالشاشة|A «End my turn» button on the stage|כפתור «סיום התור» על הבמה")}><input type="checkbox" checked={turns.button === true} disabled={busy} onChange={(e) => onChange(tLabel, withTurns(game, { button: e.target.checked || undefined }))} data-testid="game-ed-turns-button" /></Row>
+          <div className="flex flex-wrap gap-1">
+            {first && !has({ on: "key", key: "Enter" }) ? <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("Enter بيخلّص الدور|Enter ends the turn|Enter מסיים את התור"), withTurnRule(game, "enter"))} data-testid="game-ed-turns-enter">{say(`＋ Enter بيخلّص دور #${first}|＋ Enter ends #${first}'s turn|＋ Enter מסיים את התור של #${first}`)}</button> : null}
+            {cpu && !has({ on: "turn", ev: "start", side: cpu }) ? <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("دور الكمبيوتر|The computer's turn|התור של המחשב"), withTurnRule(game, "computer"))} data-testid="game-ed-turns-computer">{say(`＋ دور #${cpu}: نرد، بعدين بيخلص|＋ #${cpu}'s turn: a die, then it ends|＋ התור של #${cpu}: קובייה, ואז נגמר`)}</button> : null}
+          </div>
+          <button type="button" className="text-[11px] text-red-300 hover:text-red-200" disabled={busy} onClick={() => onChange(tLabel, withTurns(game, null))} data-testid="game-ed-turns-remove">{say("بلا دور (وقواعده)|No turns (and their rules)|בלי תורות (והכללים שלהן)")}</button>
+        </div>
+      )}
+      {!fresh && !turns ? <p className="text-[11px] text-amber-200/70">{say("بدّك علامتين على أشياء بالعالم (مثلاً #player و#enemy).|It needs two tags on things in the world (such as #player and #enemy).|צריך שתי תגיות על פריטים בעולם (למשל #player ו־#enemy).")}</p> : null}
+      <div className="space-y-1 rounded-lg border border-white/8 p-2">
+        <div className="text-[11px] font-medium text-white/60">{say("🃏 رزمة بطاقات|🃏 A deck of cards|🃏 חפיסת קלפים")}</div>
+        <p className="text-[10px] leading-4 text-white/45">{say("البطاقات أشياء ✦. بتنفرز بإيد تحت الشاشة، وكبسة على بطاقة (أو رقمها) بتلعبها بقاعدة «لما تنلعب بطاقة».|Cards are things ✦. They're dealt into a hand at the bottom of the stage; a tap on a card (or its number) plays it by a «When a card is played» rule.|הקלפים הם פריטים ✦. הם מחולקים ליד בתחתית הבמה; הקשה על קלף (או המספר שלו) משחקת אותו לפי כלל «כששחקו קלף».")}</p>
+        {!deck ? (
+          <button type="button" className={btn} disabled={busy || !freshDeck} onClick={() => freshDeck && onChange(dLabel, withDeck(game, freshDeck))} data-testid="game-ed-deck-add">{say("＋ رزمة|＋ A deck|＋ חפיסה")}</button>
+        ) : <>
+          {cards.map((c, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-1" data-testid="game-ed-deck-card">
+              <Choose label={say("البطاقة|The card|הקלף")} value={String(c.what ?? "")} options={templates} onPick={(v) => setCards(cards.map((x, j) => (j === i ? { ...x, what: v } : x)))} disabled={busy} testId="game-ed-deck-what" />
+              <Num label={say("كم وحدة|How many|כמה")} value={num(c.count, 1)} min={1} max={20} onSave={(v) => setCards(cards.map((x, j) => (j === i ? { ...x, count: Math.round(v) } : x)))} testId="game-ed-deck-count" />
+              <button type="button" className="text-[11px] text-white/40 hover:text-red-300" disabled={busy || cards.length <= 1} onClick={() => setCards(cards.filter((_, j) => j !== i))} aria-label={say("امحي|Remove|הסירו")}>✕</button>
+            </div>
+          ))}
+          {cards.length < 12 && templates.length ? <button type="button" className={btn} disabled={busy} onClick={() => setCards([...cards, { what: templates[0][0], count: 2 }])} data-testid="game-ed-deck-card-add">+ {say("بطاقة|Card|קלף")}</button> : null}
+          <Num label={say("كم بطاقة بالإيد|Cards in the hand|קלפים ביד")} value={num(deck.hand, 5)} min={1} max={9} onSave={(v) => onChange(dLabel, withDeck(game, { hand: Math.round(v) }))} testId="game-ed-deck-hand" />
+          {turns && first && !has({ on: "turn", ev: "start", side: first }) ? <button type="button" className={btn} disabled={busy} onClick={() => onChange(say("سحب بأول الدور|A draw as the turn begins|משיכה בתחילת התור"), withTurnRule(game, "draw"))} data-testid="game-ed-deck-draw">{say(`＋ أوّل دور #${first}: اسحب 2|＋ As #${first}'s turn begins: draw 2|＋ בתחילת התור של #${first}: משכו 2`)}</button> : null}
+          <button type="button" className="text-[11px] text-red-300 hover:text-red-200" disabled={busy} onClick={() => onChange(dLabel, withDeck(game, null))} data-testid="game-ed-deck-remove">{say("بلا رزمة (وقواعدها)|No deck (and its rules)|בלי חפיסה (והכללים שלה)")}</button>
+        </>}
+      </div>
+    </div>
+  );
+}
+
 /** M2: a thing's role with one click (its settings and its ready rules). */
 function RolePick({ game, id, busy, onChange }: { game: Obj; id: string; busy: boolean; onChange: (label: string, next: Obj) => void }) {
   const thing = thingsOf(game).find((t) => t.id === id);
@@ -356,7 +427,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
   const tiles = obj(game.tiles);
   const hasTiles = Object.keys(tiles).length > 0;
   const things = thingsOf(game);
-  const [tab, setTab] = useState<"things" | "vars" | "tiles" | "waves" | "board" | "camera" | "joints" | "effects" | "3d">("things");
+  const [tab, setTab] = useState<"things" | "vars" | "tiles" | "waves" | "board" | "turns" | "camera" | "joints" | "effects" | "3d">("things");
   const [joint, setJoint] = useState(0);
   const [brush, setBrush] = useState("#");
   const [stroke, setStroke] = useState<string[] | null>(null);
@@ -476,7 +547,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
 
   const whos = whoOptions(game);
   // The picked thing's path, from where it is: [its place, each point].
-  const selPath: Array<[number, number]> | null = thing && thing.behave === "path" ? (() => {
+  const selPath: Array<[number, number]> | null = thing && (thing.behave === "path" || thing.behave === "steps") ? (() => {
     const at = drag?.id === thing.id && moved ? moved : { x: num(thing.x, 0), y: num(thing.y, 0) };
     return [[at.x, at.y] as [number, number], ...pathPoints(thing).map((p, j): [number, number] => (pointDrag?.i === j && pointAt ? pointAt : [at.x + p[0], at.y + p[1]]))];
   })() : null;
@@ -500,7 +571,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
           {/* Things: add one, pick one, its settings. The tile map. The camera and the layers behind. */}
           <div className="max-h-[62vh] space-y-2 overflow-y-auto pe-1">
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-white/4 p-0.5" role="tablist">
-              {([["things", say("الأشياء|Things|פריטים")], ["vars", say("المتغيّرات والشنطة|Variables and bag|משתנים ותיק")], ["tiles", say("البلاط|Tiles|אריחים")], ["waves", say("الموجات|Waves|גלים")], ["board", say("🧩 اللوح والخانات|🧩 Board and cells|🧩 לוח ומשבצות")], ["joints", say("المفاصل|Joints|מפרקים")], ["camera", say("الكاميرا والخلفية|Camera and back|מצלמה ורקע")], ["effects", say("المؤثرات والصوت|Effects and sound|אפקטים וצליל")], ["3d", "3D"]] as const).map(([k, l]) => (
+              {([["things", say("الأشياء|Things|פריטים")], ["vars", say("المتغيّرات والشنطة|Variables and bag|משתנים ותיק")], ["tiles", say("البلاط|Tiles|אריחים")], ["waves", say("الموجات|Waves|גלים")], ["board", say("🧩 اللوح والخانات|🧩 Board and cells|🧩 לוח ומשבצות")], ["turns", say("🎲 الدور والبطاقات|🎲 Turns and cards|🎲 תורות וקלפים")], ["joints", say("المفاصل|Joints|מפרקים")], ["camera", say("الكاميرا والخلفية|Camera and back|מצלמה ורקע")], ["effects", say("المؤثرات والصوت|Effects and sound|אפקטים וצליל")], ["3d", "3D"]] as const).map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex-1 rounded-md px-1.5 py-1 text-[11px] ${tab === k ? "bg-accent-500/30 text-white" : "text-white/60"}`} data-testid="game-ed-tab" data-tab={k}>{l}</button>
               ))}
             </div>
@@ -511,6 +582,7 @@ export function GameEditor({ open, onClose, game, lang, colours, busy, onChange 
             {tab === "3d" ? <View3DPanel game={game} busy={busy || trying} onChange={onChange} /> : null}
             {tab === "waves" ? <WavesPanel game={game} busy={busy || trying} onChange={onChange} /> : null}
             {tab === "board" ? <BoardPanel game={game} busy={busy || trying} onChange={onChange} /> : null}
+            {tab === "turns" ? <TurnsPanel game={game} lang={lang} busy={busy || trying} onChange={onChange} /> : null}
             {tab === "joints" ? <JointsPanel game={game} pick={joint} setPick={setJoint} busy={busy || trying} onChange={onChange} /> : null}
             {tab === "things" ? <>
             <div className="text-[11px] font-medium text-white/60">{say("ضيف شي|Add a thing|הוסיפו פריט")}</div>
@@ -648,6 +720,7 @@ function ThingSettings({ thing, is3d, lang, busy, set, onRemove, onPicture, path
       <Row label={say("بيطلع بالقواعد بس ✦|Made by rules only ✦|נוצר רק בכללים ✦")}><input type="checkbox" checked={thing.template === true} disabled={busy} onChange={(e) => set({ template: e.target.checked || undefined })} data-testid="game-ed-template-box" /></Row>
       <Row label={say("شكله|Its look|המראה")}><Choose label={say("شكله|Its look|המראה")} value={String(look.kind ?? "box")} options={[["emoji", "⭐"], ["box", say("مربّع|Box|ריבוע")], ["circle", say("دائرة|Circle|עיגול")], ["image", say("صورة|Picture|תמונה")], ["sprite", say("صورة حركات|Sprite sheet|גיליון ספרייטים")], ["frames", say("صور لكل حالة|Pictures for each state|תמונות לכל מצב")], ["text", say("كلام|Words|מילים")]] as const} onPick={(k) => { if (k === "image" || k === "sprite") onPicture(k); else if (k === "frames") set({ look: framesFrom(look) }, say("صور لكل حالة|Pictures for each state|תמונות לכל מצב")); else setLook({ kind: k, ...(k === "emoji" && !look.emoji ? { emoji: "⭐" } : {}), ...(k === "text" && !look.text ? { text: { [lang]: say("نص|Text|טקסט") } } : {}) }); }} disabled={busy} testId="game-ed-look" /></Row>
       {look.kind === "emoji" ? <Row label={say("الإيموجي|The emoji|האימוג'י")}><input className={`${ctl} w-20`} defaultValue={String(look.emoji ?? "")} maxLength={8} onBlur={(e) => e.target.value.trim() && setLook({ emoji: e.target.value.trim() })} data-testid="game-ed-emoji" /></Row> : null}
+      {look.kind === "emoji" || look.kind === "text" ? <Row label={say("بطاقة وراه (لونها)|A card behind it (its colour)|קלף מאחוריו (הצבע)")}><Choose label={say("بطاقة وراه|A card behind it|קלף מאחוריו")} value={String(look.bg ?? "")} options={[["", say("بلا|None|בלי")] as const, ...COLOUR_TOKENS.map((c) => [c, c] as const)]} onPick={(c) => setLook({ bg: c || undefined })} disabled={busy} testId="game-ed-look-bg" /></Row> : null}
       {look.kind === "text" ? <Row label={say("الكلام|The words|המילים")}><input className={`${ctl} w-28`} defaultValue={String(obj(look.text)[lang] ?? "")} maxLength={40} onBlur={(e) => setLook({ text: { ...obj(look.text), [lang]: e.target.value.trim() } })} data-testid="game-ed-words" /></Row> : null}
       {look.kind === "sprite" ? <SheetSettings look={look} busy={busy} set={setLook} onPicture={() => onPicture("sprite")} /> : null}
       {look.kind === "frames" ? <FramesSettings thing={thing} busy={busy} setLook={(l) => set({ look: l }, say("صور الحالات|The states' pictures|תמונות המצבים"))} onPicture={(st) => onPicture(`frame:${st}`)} /> : null}
@@ -658,7 +731,7 @@ function ThingSettings({ thing, is3d, lang, busy, set, onRemove, onPicture, path
       {thing.control && thing.control !== "none" ? <Row label={say("مين بيلعب فيه|Who plays it|מי משחק בו")}><Choose label={say("مين بيلعب فيه|Who plays it|מי משחק בו")} value={String(thing.player ?? 1)} options={[["1", say("اللاعب 1: الأسهم|Player 1: the arrows|שחקן 1: החצים")], ["2", say("اللاعب 2: W A S D|Player 2: W A S D|שחקן 2: W A S D")]] as const} onPick={(v) => set({ player: v === "2" ? 2 : undefined })} disabled={busy} testId="game-ed-player" /></Row> : null}
       <Row label={say("تصرّفه|Its behaviour|ההתנהגות")}><Choose label={say("تصرّفه|Its behaviour|ההתנהגות")} value={String(thing.behave ?? "none")} options={named(BEHAVE_NAMES)} onPick={(v) => set({ behave: v, ...(v === "path" && !pathPoints(thing).length ? { path: { points: [[200, 0]] } } : {}) })} disabled={busy} testId="game-ed-behave" /></Row>
       {thing.behave === "guard" || thing.behave === "flee" ? <Num label={say("قدّيش بيشوف|How far it sees|כמה רחוק הוא רואה")} value={num(thing.sight, 320)} min={0} max={3000} step={10} onSave={(v) => set({ sight: v })} testId="game-ed-sight" /> : null}
-      {thing.behave === "path" ? <PathSettings thing={thing} busy={busy} set={set} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : null}
+      {thing.behave === "path" || thing.behave === "steps" ? <PathSettings thing={thing} busy={busy} set={set} pathAdd={pathAdd} setPathAdd={setPathAdd} /> : null}
       {thing.body === "rigid" ? <RigidSettings thing={thing} busy={busy} set={set} /> : null}
       <Row label={say("أثره وهو ماشي|What it leaves behind|מה שהוא משאיר")}><Choose label={say("أثره|Its trail|השובל")} value={String(thing.trail ?? "")} options={named(TRAIL_NAMES)} onPick={(v) => set({ trail: v || undefined })} disabled={busy} testId="game-ed-trail" /></Row>
       {is3d ? <Thing3DSettings thing={thing} busy={busy} set={set} /> : null}
@@ -857,7 +930,7 @@ function PathSettings({ thing, busy, set, pathAdd, setPathAdd }: { thing: Obj; b
     <div className="space-y-1 rounded-md border border-white/8 p-1.5" data-testid="game-ed-path" data-points={n}>
       <div className="text-[11px] text-white/55">{say(`مساره: ${n} نقاط بعد مكانه، اسحبيها بالعالم|Its path: ${n} points after where it is, dragged in the world|המסלול: ${n} נקודות אחרי מקומו, גררו אותן בעולם`)}</div>
       <div className="flex flex-wrap gap-1">
-        <button type="button" className={pathAdd ? main : btn} disabled={busy || n >= 12} onClick={() => setPathAdd(!pathAdd)} aria-pressed={pathAdd} data-testid="game-ed-path-add">{pathAdd ? say("✓ خلصت|✓ Done|✓ סיום") : say("+ نقطة بالعالم|+ A point in the world|+ נקודה בעולם")}</button>
+        <button type="button" className={pathAdd ? main : btn} disabled={busy || n >= 40} onClick={() => setPathAdd(!pathAdd)} aria-pressed={pathAdd} data-testid="game-ed-path-add">{pathAdd ? say("✓ خلصت|✓ Done|✓ סיום") : say("+ نقطة بالعالم|+ A point in the world|+ נקודה בעולם")}</button>
         <button type="button" className={btn} disabled={busy || !n} onClick={() => set({ path: n > 1 ? { ...path, points: pts.slice(0, -1) } : undefined }, label)} data-testid="game-ed-path-pop">{say("شيل آخر نقطة|Take the last point off|הסירו את הנקודה האחרונה")}</button>
       </div>
       <Row label={say("بيلفّ ويرجع لأوله|Goes round to its start|חוזר להתחלה בלולאה")}><input type="checkbox" checked={path.loop === true} disabled={busy || !n} onChange={(e) => set({ path: { ...path, loop: e.target.checked || undefined } }, label)} data-testid="game-ed-path-loop" /></Row>
@@ -912,6 +985,12 @@ function RuleBuilder({ rule, game, whos, templates, busy, set, onRemove }: {
           {when.ev !== "done" ? <Num label={say("أي موجة (0 = كل وحدة)|Which wave (0 = each)|איזה גל (0 = כל אחד)")} value={num(when.at, 0)} min={0} max={20} onSave={(v) => setWhen({ at: Math.round(v) })} testId="game-ed-wave-at" /> : null}
         </div> : null}
         {when.on === "step" ? who(when.who, (v) => setWhen({ who: v }), say("مين|Which|מי"), "game-ed-who") : null}
+        {when.on === "turn" ? <div className="flex flex-wrap items-center gap-1">
+          <Choose label={say("دور مين|Whose turn|של מי התור")} value={String(when.side ?? "")} options={[["", say("أي جهة|Any side|כל צד")] as const, ...(Array.isArray(turnsOf(game)?.sides) ? (turnsOf(game)!.sides as Obj[]) : []).map((x) => [String(x.tag), `#${String(x.tag)}`] as const)]} onPick={(v) => setWhen({ side: v })} disabled={busy} testId="game-ed-turn-side" />
+          <Choose label={say("شو|What|מה")} value={String(when.ev ?? "start")} options={named(TURN_EV_NAMES)} onPick={(v) => setWhen({ ev: v })} disabled={busy} testId="game-ed-turn-ev" />
+        </div> : null}
+        {when.on === "card" ? <Choose label={say("أي بطاقة|Which card|איזה קלף")} value={String(when.what ?? "")} options={[["", say("أي بطاقة|Any card|כל קלף")] as const, ...whos]} onPick={(v) => setWhen({ what: v })} disabled={busy} testId="game-ed-card-what" /> : null}
+        {when.on === "landed" ? <div className="flex flex-wrap items-center gap-1 text-[11px] text-white/55">{who(when.who, (v) => setWhen({ who: v }), say("مين|Which|מי"), "game-ed-landed-who")}<span>{say("يوصل على|lands on|נוחת על")}</span><Choose label={say("على شو|On what|על מה")} value={String(when.at ?? "")} options={[["", say("أي مكان|Anywhere|בכל מקום")] as const, ...whos]} onPick={(v) => setWhen({ at: v })} disabled={busy} testId="game-ed-landed-at" /></div> : null}
         {when.on === "placed" ? <div className="flex flex-wrap items-center gap-1 text-[11px] text-white/55">{who(when.what, (v) => setWhen({ what: v }), say("كل|Every|כל"), "game-ed-placed-what")}<span>{say("على|on|על")}</span>{who(when.at, (v) => setWhen({ at: v }), say("وين|Where|איפה"), "game-ed-placed-at")}</div> : null}
         {when.on === "board" ? <div className="flex flex-wrap items-center gap-1">
           <Choose label={say("شو صار باللوح|What happened on the board|מה קרה בלוח")} value={String(when.ev ?? "match")} options={named(BOARD_EV_NAMES)} onPick={(v) => setWhen({ ev: v })} disabled={busy} testId="game-ed-board-ev" />
@@ -996,6 +1075,7 @@ function ActList({ label, acts, min, game, templates, busy, onChange, testId, ad
               {whoPick(a, i, a.act === "damage" ? "other" : "self")}
               <Num label={say("قدّيش|How much|כמה")} value={num(a.amount, 1)} min={1} max={999} onSave={(v) => setAct(i, { amount: Math.round(v) })} testId="game-ed-hp-amount" />
               {a.act === "damage" ? <Row label={say("بيرجّعه لورا|Knocks it back|הודף אותו")}><input type="checkbox" checked={a.knock !== false} disabled={busy} onChange={(e) => setAct(i, { knock: e.target.checked ? undefined : false })} data-testid="game-ed-damage-knock" /></Row> : null}
+              {a.act === "damage" ? <Choose label={say("أو قدّ متغيّر|Or as much as a variable|או כמו משתנה")} value={String(a.by ?? "")} options={[["", say("الرقم|The number|המספר")] as const, ...gameVarsOf(game).filter((v) => (v.kind ?? "number") === "number").map((v) => [String(v.name), String(v.name)] as const)]} onPick={(v) => setAct(i, { by: v || undefined })} disabled={busy} testId="game-ed-damage-by" /> : null}
             </div> : null}
             {a.act === "shoot" ? <div className="flex flex-wrap items-center gap-1">
               <Choose label={say("شو بيطلق|What it shoots|מה יורים")} value={String(a.what ?? "")} options={templates} onPick={(v) => setAct(i, { what: v })} disabled={busy} testId="game-ed-shoot-what" />
@@ -1004,6 +1084,17 @@ function ActList({ label, acts, min, game, templates, busy, onChange, testId, ad
               <Num label={say("السرعة|Speed|מהירות")} value={num(a.speed, 600)} min={50} max={3000} step={10} onSave={(v) => setAct(i, { speed: v })} testId="game-ed-shoot-speed" />
               <Num label={say("كم وحدة مع بعض|How many at once|כמה בבת אחת")} value={num(a.count, 1)} min={1} max={9} onSave={(v) => setAct(i, { count: Math.round(v) })} testId="game-ed-shoot-count" />
               {num(a.count, 1) > 1 ? <Num label={say("فتحة المروحة (درجات)|The fan's width (degrees)|רוחב המניפה (מעלות)")} value={num(a.spread, 0)} min={0} max={180} onSave={(v) => setAct(i, { spread: v })} testId="game-ed-shoot-spread" /> : null}
+            </div> : null}
+            {a.act === "dice" ? <div className="flex flex-wrap items-center gap-1">
+              <NamePick game={game} of="game" value={String(a.name ?? "")} onPick={(v) => setAct(i, { name: v })} busy={busy} testId="game-ed-dice-name" />
+              <Num label={say("كم نرد|How many dice|כמה קוביות")} value={num(a.count, 1)} min={1} max={3} onSave={(v) => setAct(i, { count: Math.round(v) })} testId="game-ed-dice-count" />
+              <Num label={say("كم وجه|How many faces|כמה פאות")} value={num(a.sides, 6)} min={2} max={20} onSave={(v) => setAct(i, { sides: Math.round(v) })} testId="game-ed-dice-sides" />
+            </div> : null}
+            {a.act === "draw" ? <Num label={say("كم بطاقة|How many cards|כמה קלפים")} value={num(a.n, 1)} min={1} max={9} onSave={(v) => setAct(i, { n: Math.round(v) })} testId="game-ed-draw-n" /> : null}
+            {a.act === "hop" ? <div className="flex flex-wrap items-center gap-1">
+              <Choose label={say("مين|Which|מי")} value={String(a.who ?? "self")} options={[["self", say("الأول|The first|הראשון")], ["other", say("التاني|The second|השני")], ...whoOptions(game)] as const} onPick={(v) => setAct(i, { who: v })} disabled={busy} testId="game-ed-hop-who" />
+              <Choose label={say("قدّيش|How far|כמה רחוק")} value={String(a.by ?? "")} options={[["", say("عدد خطوات|A number of steps|מספר צעדים")] as const, ...valueNames(game, "game").filter((v) => !["score", "lives", "level", "time", "turn", "round"].includes(v)).map((v) => [v, say(`قدّ ${v}|As much as ${v}|כמו ${v}`)] as const)]} onPick={(v) => setAct(i, { by: v })} disabled={busy} testId="game-ed-hop-by" />
+              {!a.by ? <Num label={say("خطوات (بالناقص لورا)|Steps (minus: back)|צעדים (במינוס: אחורה)")} value={num(a.steps, 1)} min={-40} max={40} onSave={(v) => setAct(i, { steps: Math.round(v) })} testId="game-ed-hop-steps" /> : null}
             </div> : null}
             {a.act === "wait" ? <Num label={say("كم ثانية، بعدين الباقي|How many seconds, then the rest|כמה שניות, ואז השאר")} value={num(a.seconds, 1)} min={0.05} max={60} step={0.05} onSave={(v) => setAct(i, { seconds: v })} testId="game-ed-wait" /> : null}
         </div>
@@ -1063,7 +1154,7 @@ function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Recor
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<GameState | null>(null);
   const input = useRef<GameInput>({ ...NO_INPUT, pressed: [], taps: [] });
-  const [hud, setHud] = useState({ phase: "ready", score: 0, lives: 0, time: null as number | null, cam: 0, level: 1, extra: { vars: [], bag: [], hp: null, wave: null, moves: null } as ReturnType<typeof hudOf>, ek: "" });
+  const [hud, setHud] = useState({ phase: "ready", score: 0, lives: 0, time: null as number | null, cam: 0, level: 1, extra: { vars: [], bag: [], hp: null, wave: null, moves: null, turn: null, dice: null, cards: null } as ReturnType<typeof hudOf>, ek: "" });
   const spec = useMemo(() => gameOf(game, (t) => (t && typeof t === "object" ? String(obj(t)[lang] ?? obj(t).ar ?? obj(t).en ?? "") : "")), [game, lang]);
   const physics = spec ? needsPhysics(spec) : false;
   const [rapier, setRapier] = useState<Rapier | null>(null);
@@ -1094,7 +1185,7 @@ function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Recor
     const looks = new Map<string, HTMLCanvasElement>();
     const lookOf = (of: string, look: GameLook, w: number, h: number) => {
       let c = looks.get(of);
-      if (!c) { c = lookCanvas(look, w, h, colours[look.color] ?? look.color, "sans-serif", lang !== "en", () => { tilesV = -1; }); looks.set(of, c); }
+      if (!c) { c = lookCanvas(look, w, h, colours[look.color] ?? look.color, "sans-serif", lang !== "en", () => { tilesV = -1; }, look.bg ? colours[look.bg] ?? look.bg : ""); looks.set(of, c); }
       return c;
     };
     // Pictures (sprite sheets, layers) loaded once.
@@ -1136,7 +1227,7 @@ function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Recor
         acc += dt;
         let n = 0;
         while (acc >= STEP && n < 5) {
-          stepGame(s, input.current); input.current.pressed = []; input.current.taps = []; input.current.uses = []; acc -= STEP; n++;
+          stepGame(s, input.current); input.current.pressed = []; input.current.taps = []; input.current.uses = []; input.current.endTurn = false; acc -= STEP; n++;
           for (const e of s.effects) {
             if (e.kind === "alert") alerts.push({ x: e.x, y: e.y, t: s.t });
             else if (e.kind === "sound") playSound(e.sound, e.x, s.cx, spec.w);
@@ -1286,6 +1377,10 @@ function GameTry({ game, colours, lang, level = 0 }: { game: Obj; colours: Recor
         {levelCount(spec) > 1 ? <span>{say("المرحلة|Level|שלב")}: <b>{hud.level}</b>/{levelCount(spec)}</span> : null}
         {hud.extra.hp ? <span data-testid="game-ed-try-hp">{say("الصحّة|Health|בריאות")}: <b>{hud.extra.hp[0]}/{hud.extra.hp[1]}</b></span> : null}
         {hud.extra.wave ? <span data-testid="game-ed-try-wave">🌊 <b>{hud.extra.wave[1] ? `${hud.extra.wave[0]}/${hud.extra.wave[1]}` : hud.extra.wave[0]}</b></span> : null}
+        {hud.extra.turn ? <span data-testid="game-ed-try-turn" data-side={hud.extra.turn[0]}>{say("الدور|Turn|תור")}: <b>#{hud.extra.turn[0]}</b> ({hud.extra.turn[1]})</span> : null}
+        {hud.extra.dice ? <span data-testid="game-ed-try-dice">🎲 <b>{hud.extra.dice.slice(2).join(" + ")}</b></span> : null}
+        {hud.extra.cards ? <span data-testid="game-ed-try-cards">🃏 <b>{hud.extra.cards[0]}</b></span> : null}
+        {hud.extra.turn && spec.turns?.button && !spec.turns.sides.find((x) => x.tag === hud.extra.turn![0])?.computer && hud.phase === "playing" ? <button type="button" className={btn} onClick={() => { input.current.endTurn = true; }} data-testid="game-ed-try-endturn">{say("خلّص دوري|End my turn|סיום התור")}</button> : null}
         {hud.extra.moves ? <span data-testid="game-ed-try-moves">{say("الحركات|Moves|מהלכים")}: <b>{hud.extra.moves[1] ? Math.max(0, hud.extra.moves[1] - hud.extra.moves[0]) : hud.extra.moves[0]}</b></span> : null}
         {hud.extra.vars.map((v) => <span key={v.name} data-testid="game-ed-try-var" data-var={v.name}>{v.icon ? (isPicture(v.icon) ? <img src={v.icon} alt="" className="inline h-4 w-4 object-contain" /> : v.icon) : `${v.name}:`} <b>{v.text}</b></span>)}
         {hud.extra.bag.map((it) => {

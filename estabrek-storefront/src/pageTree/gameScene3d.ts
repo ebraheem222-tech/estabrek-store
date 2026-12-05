@@ -88,7 +88,7 @@ export function scene3d(o: Opts): Scene3D {
   const at = (x: number, y: number, up: number) => (ground ? new THREE.Vector3(x, up, y) : new THREE.Vector3(x, -y, up));
   const textures: T.Texture[] = [];
   const texOf = (t: GameThing["look"], w: number, h: number, onLoad: () => void) => {
-    const tx = new THREE.CanvasTexture(lookCanvas(t, w, h, o.css(colours[t.color] ?? t.color), o.font, o.rtl, () => { tx.needsUpdate = true; onLoad(); }));
+    const tx = new THREE.CanvasTexture(lookCanvas(t, w, h, o.css(colours[t.color] ?? t.color), o.font, o.rtl, () => { tx.needsUpdate = true; onLoad(); }, t.bg ? o.css(colours[t.bg] ?? t.bg) : ""));
     tx.colorSpace = THREE.SRGBColorSpace;
     textures.push(tx);
     return tx;
