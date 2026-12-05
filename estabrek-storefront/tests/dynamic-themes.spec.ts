@@ -116,7 +116,9 @@ test("a part of a theme library piece moved and sized by the owner is drawn ther
 });
 
 test("in the editor: one click picks a headline inside a theme site, a drag moves it, its handle sizes it, and a click again picks its word", async ({ page }) => {
-  test.setTimeout(300_000);
+  // A whole theme site in the frame, picked, dragged and sized four times: on the CI's machines each step takes 6 to
+  // 15 seconds (a drag's mouse moves 15), and the test reached its last line at 298 of 300 seconds.
+  test.setTimeout(480_000);
   const pieceProps = () => page.evaluate(() => (window as any).__canvasHarness.getDraft().tree.root.children[0].props as { partLooks?: Record<string, { kind: string; style: { base: Record<string, unknown> } }> });
   const ready = () => expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 90_000 });
   const frame = page.frameLocator('[data-testid="studio-frame"]');
