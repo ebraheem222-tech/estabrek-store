@@ -55,6 +55,8 @@ import { TreeScenes } from "@/pageTree/TreeScenes";
 import { TreeCovers } from "@/pageTree/TreeCovers";
 import { TreeCursor, TreePaint } from "@/pageTree/TreePage";
 import { cursorOf } from "@/pageTree/pieces";
+import { switcherOf } from "@/pageTree/switcher";
+import { TreeSwitch } from "@/pageTree/TreeSwitch";
 import { color as treeColor } from "@/pageTree/css";
 import { TreeTriggers } from "@/pageTree/TreeTriggers";
 // Elements' own speed settings at work, a script of its own (lazyParts.tsx).
@@ -316,6 +318,9 @@ export async function renderCmsPageBySlug(
     });
   }
 
+  // The store's products a theme library piece's cards show (library/products.ts).
+  if (tree) for (const id of treeNeeds(tree).libProducts) wantIds.add(id);
+
   // The tree's product elements: hand-picked, new, best sellers or a category.
   const treeProducts = tree ? treeNeeds(tree).products : [];
   if (treeProducts.length) {
@@ -561,6 +566,8 @@ export async function renderCmsPageBySlug(
   let treePaint = false;
   // The page's own cursor, as the page carries it (TreeCursor reads it from there).
   let treeCursor: string | null = null;
+  // The page's look switcher, its looks' colours and names in this language (TreeSwitch reads it from there).
+  let treeSwitch: string | null = null;
   // Animated media and smooth scrolling (TreeMedia loads each player only then).
   let treeMedia: { smooth: boolean } | null = null;
   // The editor's looks that move (parts of old sections and scenes), for the motion engine.
@@ -617,6 +624,8 @@ export async function renderCmsPageBySlug(
     treePaint = needs.paint;
     const cursor = needs.cursor ? cursorOf(tree.root.props?.cursor, treeColor) : null;
     if (cursor) treeCursor = JSON.stringify(cursor);
+    const looks = needs.switcher ? switcherOf(tree.root.props?.switcher, lang ?? langCfg.default, langCfg.default) : null;
+    if (looks) treeSwitch = JSON.stringify(looks);
     if (needs.media || needs.smooth) treeMedia = { smooth: needs.smooth };
     const moving = looksOf(tree).map(([t, l]) => [t, treeMotionOf(lookNode(t, l))] as const).filter(([, m]) => m);
     if (moving.length) lookMoves = JSON.stringify(moving).replace(/</g, "\\u003c");
@@ -649,6 +658,8 @@ export async function renderCmsPageBySlug(
       {treePaint && !independentDesign(settingsHeader) ? <TreePaint /> : null}
       {treeCursor ? <span hidden aria-hidden="true" data-pt-cursor={treeCursor} /> : null}
       {treeCursor && !independentDesign(settingsHeader) ? <TreeCursor /> : null}
+      {treeSwitch ? <span hidden aria-hidden="true" data-pt-switch={treeSwitch} /> : null}
+      {treeSwitch && !independentDesign(settingsHeader) ? <TreeSwitch /> : null}
       {treeMedia && !independentDesign(settingsHeader) ? <TreeMedia smooth={treeMedia.smooth} /> : null}
 
       {roseHome && storeTheme ? <ThemedHome

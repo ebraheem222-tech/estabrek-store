@@ -96,12 +96,19 @@ test("beside the element, a clip's cards stand under their sections: the clip un
   test.setTimeout(180000);
   await open(page, "&beside");
   await pick(page, "clip");
+  // Its basics first (its file, how it starts, whether it loops: ر4), the sections waiting as lines.
+  await expect(info(page).getByTestId("studio-basics")).toHaveAttribute("data-kind", "video");
+  await expect(info(page).getByTestId("studio-basic-video-start")).toBeVisible();
+  await expect(info(page).getByTestId("studio-video-play")).toBeHidden();
+  await page.locator('[data-testid="studio-beside-tab"][data-group="content"]').click();
   await expect(page.getByTestId("studio-insp-open")).toHaveAttribute("data-group", "content");
   await expect(info(page).getByTestId("studio-element")).toBeVisible();
-  await expect(info(page).getByTestId("studio-video-play")).toBeHidden();
   await page.locator('[data-testid="studio-beside-tab"][data-group="behaviour"]').click();
   await expect(info(page).getByTestId("studio-video-play")).toBeVisible();
   await expect(info(page).getByTestId("studio-element")).toBeHidden();
+  // (How it starts and whether it loops are the basics': its playing card keeps the rest.)
+  await expect(info(page).getByTestId("studio-video-start")).toHaveCount(0);
+  await expect(info(page).getByTestId("studio-video-speed")).toBeVisible();
   await page.locator('[data-testid="studio-beside-tab"][data-group="look"]').click();
   await expect(info(page).getByTestId("studio-media-style")).toBeVisible();
   await expect(info(page).getByTestId("studio-media-style")).toContainText("The clip in its frame");

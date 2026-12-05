@@ -128,9 +128,11 @@ export const ENTER_LABEL: Record<string, () => string> = {
   typewriter: () => tr("آلة كاتبة", "Typewriter"),
   count: () => tr("الرقم بيعدّ لحاله", "Its number counts up"),
   flap: () => say("لوح حروف بيقلب متل المطارات|A split-flap board, like an airport's|לוח אותיות מתהפך כמו בשדה תעופה"),
+  "flip-words": () => say("كلمات بتوقف وبتنقلب 3D|Words flip up in 3D|מילים מתהפכות בתלת־ממד"),
+  "rise-3d": () => say("بيطلع مايل لقدّام 3D|Rises with a 3D tip|עולה עם הטיה בתלת־ממד"),
 };
 /** Coming in that only words have. */
-export const WORDS_ONLY = new Set(["words", "letters", "lines", "scramble", "typewriter", "count", "flap"]);
+export const WORDS_ONLY = new Set(["words", "letters", "lines", "scramble", "typewriter", "count", "flap", "flip-words"]);
 export const LOOP_LABEL: Record<string, () => string> = {
   float: () => tr("يطفو", "Floats"),
   pulse: () => tr("ينبض", "Pulses"),
@@ -165,9 +167,10 @@ export const HOVER_LABEL: Record<string, () => string> = {
   ripple: () => tr("موجة مكان الضغط", "A ripple where it's pressed"),
   spring: () => tr("زنبرك بيلحق الماوس", "Springs after the mouse"),
   jelly: () => tr("بيتهز متل الزنبرك", "Wobbles on a spring"),
+  glare: () => say("بيميل 3D مع لمعة بتلحق الماوس|Leans in 3D with a glare that follows the mouse|נוטה בתלת־ממד עם ברק שעוקב אחרי העכבר"),
 };
 /** The mouse effects that have a strength, and those that take a colour. */
-export const HOVER_STRENGTH = new Set(["lift", "grow", "tilt", "magnetic", "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "pop", "spotlight", "spring", "jelly"]);
+export const HOVER_STRENGTH = new Set(["lift", "grow", "tilt", "glare", "magnetic", "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "pop", "spotlight", "spring", "jelly"]);
 export const HOVER_COLOUR = new Set(["spotlight", "ripple"]);
 export const FX_LABEL: Record<string, () => string> = {
   shine: () => tr("لمعة ماشية", "Running shine"),
@@ -227,6 +230,10 @@ export const MOTION_PRESETS: MotionPreset[] = [
   { key: "typewriter-slow", label: () => tr("آلة كاتبة بطيئة", "Slow typewriter"), motion: { enter: { kind: "typewriter", duration: 3 } }, only: WORDY },
   { key: "scramble-fast", label: () => tr("حروف بتترتّب بسرعة", "Quick unscramble"), motion: { enter: { kind: "scramble", duration: 0.8 } }, only: WORDY },
   { key: "flap", label: () => say("لوح حروف بيقلب|Split-flap letters|אותיות מתהפכות"), motion: { enter: { kind: "flap", duration: 0.9 } }, only: WORDY },
+  // The theme library's Dynamic sites: headlines whose words flip up in 3D, a 3D rise, a card that leans with a glare.
+  { key: "flip-words", label: () => say("كلمات بتنقلب 3D|Words flip up in 3D|מילים מתהפכות בתלת־ממד"), motion: { enter: { kind: "flip-words", duration: 0.95, ease: "strong", stagger: 0.07 } }, only: WORDY },
+  { key: "rise-3d", label: () => say("بيطلع مايل 3D|Rises with a 3D tip|עולה בהטיה בתלת־ממד"), motion: { enter: { kind: "rise-3d", duration: 0.95, ease: "strong", distance: 60 } } },
+  { key: "glare", label: () => say("ميلان 3D بلمعة|3D lean with a glare|הטיה בתלת־ממד עם ברק"), motion: { hover: { kind: "glare" } }, only: new Set(["section", "grid", "stack", "columns", "cell", "image", "button", "product", "card"]) },
   { key: "proximity", label: () => say("حروف بتلحق الماوس|Letters that answer the pointer|אותיות שעונות לעכבר"), motion: { fx: { kind: "proximity", color: "accent" } }, only: WORDY },
   { key: "particles", label: () => say("كلام من جزيئات|Words of particles|מילים מחלקיקים"), motion: { fx: { kind: "particles" } }, only: WORDY },
   { key: "colours-moving", label: () => tr("ألوان ماشية بالكلام", "Colours moving through the words"), motion: { fx: { kind: "gradient", speed: 1 } }, only: WORDY },

@@ -195,6 +195,14 @@ export function simulate(d: PageDraft, op: PageDraftOp): PageDraft {
         }
         at.node.props = props; break;
       }
+      // The page's cursor or look switcher alone (null takes it off), as the server keeps the page's other settings.
+      const own = at.node.type === "page" ? (["cursor", "switcher"] as const).find((k) => Object.hasOwn(op.props, k)) : undefined;
+      if (own) {
+        const props = { ...at.node.props };
+        const v = op.props[own];
+        if (v && typeof v === "object" && !Array.isArray(v)) props[own] = structuredClone(v); else delete props[own];
+        at.node.props = props; break;
+      }
       at.node.props = structuredClone(op.props);
       break;
     }

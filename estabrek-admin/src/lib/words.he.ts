@@ -4,6 +4,17 @@
  * {0}, {1}… are the numbers and names the English has.
  */
 export const HE: Record<string, string> = {
+  "Keeps moving": "ממשיך לזוז",
+  "Shine and texture": "ברק ומרקם",
+  "Live backgrounds": "רקעים חיים",
+  "As made": "כמו שנוצר",
+  "Lively": "תוסס",
+  "Turns and swings": "מסתובב ומתנדנד",
+  "Lines and words": "קווים ומילים",
+  "Texture": "מרקם",
+  "Tricks for words": "טריקים למילים",
+  "Slow": "איטי",
+  "Drawn": "מצויר",
   "Scroll scene (video or picture with the scroll)": "סצנת גלילה (וידאו או תמונה עם הגלילה)",
   "Header and footer are shared across the store. Edit their own document to update every page.": "הכותרת העליונה והתחתונה משותפות לכל החנות. עריכת המסמך שלהן מעדכנת את כל העמודים.",
   "Click to select the deepest visible object. Alt+click cycles overlapping objects; Choose object lists them. Double-click text to write in place. Arrows move between elements, Esc goes to the parent, Enter to the first child or to write the text. Ctrl+Z undoes. Ctrl+wheel zooms, Space+drag moves the canvas.": "לחיצה בוחרת את הרכיב הפנימי הגלוי. Alt ולחיצה עוברים בין רכיבים חופפים; בחירת רכיב מציגה רשימה שלהם. לחיצה כפולה על טקסט עורכת אותו במקום. החצים עוברים בין רכיבים, Esc עובר להורה ו־Enter לילד הראשון או לעריכת הטקסט. Ctrl+Z מבטל. Ctrl וגלגלת משנים את התצוגה, ורווח וגרירה מזיזים את הקנבס.",
@@ -5285,4 +5296,9 @@ export const HE: Record<string, string> = {
   "e.g. SKU-123 or a product's name...": "למשל: SKU-123 או שם של מוצר...",
   "No seasons yet. e.g. “Eid” with a gold theme and 15% off a category you pick, from its first day to its last, then everything goes back by itself.": "אין עדיין עונות. למשל: „החג” עם ערכת נושא זהובה ו־15% הנחה על קטגוריה שתבחרו, מהיום הראשון ועד האחרון, ואחר כך הכול חוזר לבד.",
   "Accounts are on, but email sending isn't set up on the server, so sign-in codes don't reach customers. Add RESEND_API_KEY and EMAIL_FROM to the server's variables (Railway → Variables), or turn on signing in with Google or Discord.": "החשבונות פעילים, אבל שליחת אימייל לא מוגדרת בשרת, אז קודי הכניסה לא מגיעים ללקוחות. הוסיפו RESEND_API_KEY ו־EMAIL_FROM למשתני השרת (Railway ← Variables), או הפעילו כניסה עם Google או Discord.",
+  // The settings' basics (studio/BasicsCard.tsx, ر4).
+  "Its words": "המילים שלו",
+  "Above, below": "למעלה ולמטה",
+  "Turns itself": "מתחלף לבד",
+  "Space": "רווח",
 };

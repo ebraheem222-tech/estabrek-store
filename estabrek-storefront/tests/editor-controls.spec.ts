@@ -86,6 +86,8 @@ test("the current design restores its saved theme, mode and custom colours after
   await page.goto(`${url}?lang=en&theme=current`);
   await expect(page.getByTestId("studio")).toBeVisible();
   await expect(frame(page).locator("html")).toHaveAttribute("data-store-theme", "circuit", { timeout: 90000 });
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-theme-toggle").click();
   await page.locator('[data-testid="studio-theme-option"][data-theme-id="ink-library"]').click();
   await expect(frame(page).locator("html")).toHaveAttribute("data-store-theme", "ink-library");

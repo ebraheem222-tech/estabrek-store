@@ -292,6 +292,7 @@
     --radius-2xl: 1rem;
     --radius-3xl: 1.5rem;
     --drop-shadow-sm: 0 1px 2px color-mix(in srgb, var(--lx-000000, #000000) 15%, transparent);
+    --drop-shadow-md: 0 3px 3px color-mix(in srgb, var(--lx-000000, #000000) 12%, transparent);
     --drop-shadow-lg: 0 4px 4px color-mix(in srgb, var(--lx-000000, #000000) 15%, transparent);
     --drop-shadow-xl: 0 9px 7px color-mix(in srgb, var(--lx-000000, #000000) 10%, transparent);
     --drop-shadow-2xl: 0 25px 25px color-mix(in srgb, var(--lx-000000, #000000) 15%, transparent);
@@ -788,6 +789,31 @@
     box-shadow: 0 0 14px var(--lx-a855f7, #a855f7);
   }
 }
+@property --dy-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #05060f;
+}
+@property --dy-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --dy-ac {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a78bfa;
+}
+@property --dy-ac2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #22d3ee;
+}
+@property --dy-sf {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #111118;
+}
 @keyframes lx-marquee {
   from {
     transform: translateX(0);
@@ -1273,17 +1299,17 @@
 @property --tw-translate-x {
   syntax: "*";
   inherits: false;
-  initial-value: 0;
+  initial-value: 0px;
 }
 @property --tw-translate-y {
   syntax: "*";
   inherits: false;
-  initial-value: 0;
+  initial-value: 0px;
 }
 @property --tw-translate-z {
   syntax: "*";
   inherits: false;
-  initial-value: 0;
+  initial-value: 0px;
 }
 @property --tw-scale-x {
   syntax: "*";
@@ -1320,6 +1346,18 @@
   syntax: "*";
   inherits: false;
 }
+@property --tw-pan-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-pan-y {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-pinch-zoom {
+  syntax: "*";
+  inherits: false;
+}
 @property --tw-scroll-snap-strictness {
   syntax: "*";
   inherits: false;
@@ -1335,7 +1373,7 @@
   inherits: false;
   initial-value: 0;
 }
-@property --tw-divide-y-reverse {
+@property --tw-divide-x-reverse {
   syntax: "*";
   inherits: false;
   initial-value: 0;
@@ -1344,6 +1382,11 @@
   syntax: "*";
   inherits: false;
   initial-value: solid;
+}
+@property --tw-divide-y-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
 }
 @property --tw-gradient-position {
   syntax: "*";
@@ -1591,11 +1634,6 @@
   initial-value: "";
   inherits: false;
 }
-@property --tw-divide-x-reverse {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0;
-}
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -1623,12 +1661,19 @@
   }
 }
 @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    .lx-scope {
+      --dy-bg: var(--lx-05060f, #05060f);
+      --dy-fg: var(--lx-ffffff, #ffffff);
+      --dy-ac: var(--lx-a78bfa, #a78bfa);
+      --dy-ac2: var(--lx-22d3ee, #22d3ee);
+      --dy-sf: var(--lx-111118, #111118);
+    }
     .lx-scope *, .lx-scope ::before, .lx-scope ::after, .lx-scope ::backdrop {
       --tw-border-spacing-x: 0;
       --tw-border-spacing-y: 0;
-      --tw-translate-x: 0;
-      --tw-translate-y: 0;
-      --tw-translate-z: 0;
+      --tw-translate-x: 0px;
+      --tw-translate-y: 0px;
+      --tw-translate-z: 0px;
       --tw-scale-x: 1;
       --tw-scale-y: 1;
       --tw-scale-z: 1;
@@ -1637,11 +1682,15 @@
       --tw-rotate-z: initial;
       --tw-skew-x: initial;
       --tw-skew-y: initial;
+      --tw-pan-x: initial;
+      --tw-pan-y: initial;
+      --tw-pinch-zoom: initial;
       --tw-scroll-snap-strictness: proximity;
       --tw-space-y-reverse: 0;
       --tw-space-x-reverse: 0;
-      --tw-divide-y-reverse: 0;
+      --tw-divide-x-reverse: 0;
       --tw-border-style: solid;
+      --tw-divide-y-reverse: 0;
       --tw-gradient-position: initial;
       --tw-gradient-from: #0000;
       --tw-gradient-via: #0000;
@@ -1699,7 +1748,6 @@
       --tw-duration: initial;
       --tw-ease: initial;
       --tw-content: "";
-      --tw-divide-x-reverse: 0;
       --angle: 0deg;
     }
   }

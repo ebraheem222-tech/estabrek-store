@@ -210,6 +210,9 @@ export const ENTER_KINDS = [
   "letters", "lines", "scramble", "typewriter", "count",
   // From the theme library: a split-flap board's letters flipping to their own (Arabic: its words flip in).
   "flap",
+  // From the theme library's Dynamic sites: words that flip up into place in 3D one after another, and a rise
+  // with a 3D tip forward.
+  "flip-words", "rise-3d",
 ] as const;
 // "type" types its words, waits, and takes them back, again and again.
 export const LOOP_KINDS = ["float", "pulse", "spin", "wobble", "swing", "breathe", "bounce", "morph", "dash", "type"] as const;
@@ -228,6 +231,8 @@ export const HOVER_KINDS = [
   "lift", "grow", "tilt", "magnetic", "glow", "zoom",
   "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "flip", "spin", "pop",
   "spotlight", "ripple", "spring", "jelly",
+  // From the theme library's Dynamic sites: it leans toward the mouse in 3D with a glare that follows it.
+  "glare",
 ] as const;
 // From the theme library, for words: "proximity" its letters grow, thicken and take the colour near the pointer;
 // "particles" its words drawn in particles that scatter from the pointer and gather again (a press scatters them all).
@@ -411,6 +416,15 @@ export function treeNeeds(tree: PageTree) {
     if (!motion && n === tree.root) motion = looksOf(tree).some(([t, l]) => Boolean(motionOf(lookNode(t, l))));
     if (n.type === "product360" && typeof n.props?.productId === "string" && /^[\w-]{1,64}$/.test(n.props.productId)) spinProducts.add(n.props.productId);
   });
+  // The store's products a theme library piece's cards show (library/products.ts), read with the page's others.
+  const libProducts = new Set<string>();
+  eachNode(tree, (n) => {
+    if (n.type !== "lib" || !n.props?.products || typeof n.props.products !== "object" || Array.isArray(n.props.products)) return;
+    for (const v of Object.values(n.props.products as Record<string, unknown>).slice(0, 40)) {
+      const id = v && typeof v === "object" ? (v as { id?: unknown }).id : undefined;
+      if (typeof id === "string" && /^[\w-]{1,64}$/.test(id)) libProducts.add(id);
+    }
+  });
   // Animated media (Lottie, Rive, particles), a clip the page plays or speeds up itself, and smooth scrolling, each
   // player loaded only then (TreeMedia).
   let media = false;
@@ -435,6 +449,8 @@ export function treeNeeds(tree: PageTree) {
   // Sections that colour the page (TreePaint), and the page's own cursor (TreeCursor).
   const paint = (tree.root.children ?? []).some((n) => n.type === "section" && typeof n.props?.paint === "string");
   const cursor = Boolean(tree.root.props?.cursor && typeof tree.root.props.cursor === "object");
+  // The page's look switcher (TreeSwitch): its looks and the reveal between them.
+  const switcher = Boolean(tree.root.props?.switcher && typeof tree.root.props.switcher === "object");
   // Elements' own speed settings at work (TreePerf): light on phones or weak devices, resting off screen.
   let perf = false;
   const auto = tree.root.props?.perfAuto !== false;
@@ -446,7 +462,7 @@ export function treeNeeds(tree: PageTree) {
   eachNode(tree, (n) => {
     if (!physics && (motionOf(n)?.physics || (WORLD_HOSTS as readonly string[]).includes(n.type) && worldOf(n.props?.world) && !worldOf(n.props?.world)?.baked)) physics = true;
   });
-  return { storyBar, perf, physics, products, categories, seasons: blocks.has("seasons"), stories: blocks.has("stories"), instagram: blocks.has("instagram"), motion, spinProducts: [...spinProducts].slice(0, 12), media, smooth, scenes, triggers, covers, paint, cursor };
+  return { storyBar, perf, physics, products, categories, seasons: blocks.has("seasons"), stories: blocks.has("stories"), instagram: blocks.has("instagram"), motion, spinProducts: [...spinProducts].slice(0, 12), libProducts: [...libProducts].slice(0, 120), media, smooth, scenes, triggers, covers, paint, cursor, switcher };
 }
 
 /**

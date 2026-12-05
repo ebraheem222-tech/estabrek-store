@@ -62,6 +62,8 @@ export function enterFrom(kind: string, distance: number, rtl: boolean): Vars {
     case "wipe-down": return { clipPath: "inset(0% 0% 100% 0%)" };
     case "wipe-center": return { clipPath: "inset(0% 50% 0% 50%)" };
     case "circle": return { clipPath: "circle(0% at 50% 50%)" };
+    // The theme library's rise: up from below with a 3D tip forward (the tree's perspective does the depth).
+    case "rise-3d": return { "--pt-ey": `${distance || 60}px`, "--pt-erx": "-22deg", opacity: 0 };
     default: return { opacity: 0 };
   }
 }
@@ -139,7 +141,7 @@ function animate(gsap: Gsap, ScrollTrigger: ST, SplitText: Split, el: HTMLElemen
     const scope = document.createElement("span");
     scope.style.display = "block";
     scope.style.minWidth = "0";
-    const content = Array.from(el.childNodes).filter(node => !(node instanceof Element && node.matches(".pt-edge,.pt-fx,.pt-spot,.pt-pc")));
+    const content = Array.from(el.childNodes).filter(node => !(node instanceof Element && node.matches(".pt-edge,.pt-fx,.pt-spot,.pt-glare,.pt-pc")));
     scope.append(...content);
     el.prepend(scope);
     textScope = scope;
@@ -170,6 +172,10 @@ function animate(gsap: Gsap, ScrollTrigger: ST, SplitText: Split, el: HTMLElemen
     } else if (e.kind === "words") {
       const split = SplitText.create(textTarget(), { type: "words", aria: "auto", wordsClass: "pt-split-piece", charsClass: "pt-split-piece", linesClass: "pt-split-piece" });
       gsap.fromTo(split.words, { y: (e.distance ?? 24), autoAlpha: 0 }, { y: 0, autoAlpha: 1, stagger: wait(e.stagger || 0.06), ...vars, scrollTrigger: sight });
+    } else if (e.kind === "flip-words") {
+      // The theme library's FlipWords: each word stands up from lying back, hinged on its foot, one after another.
+      const split = SplitText.create(textTarget(), { type: "words", aria: "auto", wordsClass: "pt-split-piece", charsClass: "pt-split-piece", linesClass: "pt-split-piece" });
+      gsap.fromTo(split.words, { rotateX: -100, y: "0.35em", autoAlpha: 0, transformOrigin: "50% 100%", transformPerspective: 900 }, { rotateX: 0, y: 0, autoAlpha: 1, stagger: wait(e.stagger || 0.07), ...vars, duration: e.duration ?? 0.95, ease: playEase(e.ease ?? "strong", MOTION_EASE, "power4.out"), scrollTrigger: sight });
     } else if (e.kind === "letters" || e.kind === "typewriter") {
       const joined = ARABIC.test(el.textContent ?? "");
       const target = textTarget();
@@ -473,6 +479,17 @@ function animate(gsap: Gsap, ScrollTrigger: ST, SplitText: Split, el: HTMLElemen
     const rest = { "--pt-hx": "0px", "--pt-hy": "0px", "--pt-hrx": "0deg", "--pt-hry": "0deg", "--pt-hs": 1, duration: 0.5, ease: "power3.out" };
     if (k === "lift") on("pointerenter", () => gsap.to(el, { "--pt-hy": `${-6 * a}px`, duration: 0.35, ease: "power2.out" }));
     if (k === "grow" || k === "zoom") on("pointerenter", () => gsap.to(el, { "--pt-hs": 1 + 0.04 * a, duration: 0.35, ease: "power2.out" }));
+    if (k === "glare") {
+      // The theme library's Tilt: it leans toward the mouse in 3D while a soft glare follows it (CSS draws it: .pt-glare).
+      on("pointermove", (e) => {
+        const r = el.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width;
+        const py = (e.clientY - r.top) / r.height;
+        el.style.setProperty("--pt-sx", `${Math.round(px * 100)}%`);
+        el.style.setProperty("--pt-sy", `${Math.round(py * 100)}%`);
+        gsap.to(el, { "--pt-hry": `${(px - 0.5) * 14 * a}deg`, "--pt-hrx": `${(0.5 - py) * 14 * a}deg`, duration: 0.3, ease: "power2.out" });
+      });
+    }
     if (k === "tilt" || k === "magnetic") {
       on("pointermove", (e) => {
         const r = el.getBoundingClientRect();
@@ -709,24 +726,45 @@ export function TreeMotion({ revision = 0 }: { revision?: number }) {
           off.forEach((f) => f());
           ctx.revert();
         };
-        ctx.add(() => {
-          for (const el of els) {
-            let spec: TreeMotionSpec | null = null;
-            try {
-              spec = motionOf({ id: el.dataset.treeNode ?? el.dataset.ptLook ?? "", type: "", props: {}, motion: JSON.parse(el.dataset.ptMotion ?? "null") });
-            } catch {
-              spec = null;
-            }
-            if (spec) {
-              const previousEngine = el.dataset.ptEngine;
-              el.dataset.ptEngine = spec.engine === "anime" && adapter ? "anime" : "gsap";
-              off.push(() => { if (previousEngine === undefined) delete el.dataset.ptEngine; else el.dataset.ptEngine = previousEngine; });
-              animate(spec.engine === "anime" && adapter ? adapter.engine : gsap, ScrollTrigger, SplitText, el, spec, env, off, ctx);
-              // Keyframes always run on GSAP itself (its timelines are what scenes and triggers move).
-              if (spec.keys && !(env.phone && spec.phone === "off")) playKeys(gsap, ScrollTrigger, el, spec.keys, env, off);
-            }
+        const setUp = (el: HTMLElement, off: Array<() => void>, ctx: ReturnType<Gsap["context"]>) => {
+          let spec: TreeMotionSpec | null = null;
+          try {
+            spec = motionOf({ id: el.dataset.treeNode ?? el.dataset.ptLook ?? "", type: "", props: {}, motion: JSON.parse(el.dataset.ptMotion ?? "null") });
+          } catch {
+            spec = null;
           }
+          if (!spec) return;
+          const previousEngine = el.dataset.ptEngine;
+          el.dataset.ptEngine = spec.engine === "anime" && adapter ? "anime" : "gsap";
+          off.push(() => { if (previousEngine === undefined) delete el.dataset.ptEngine; else el.dataset.ptEngine = previousEngine; });
+          animate(spec.engine === "anime" && adapter ? adapter.engine : gsap, ScrollTrigger, SplitText, el, spec, env, off, ctx);
+          // Keyframes always run on GSAP itself (its timelines are what scenes and triggers move).
+          if (spec.keys && !(env.phone && spec.phone === "off")) playKeys(gsap, ScrollTrigger, el, spec.keys, env, off);
+        };
+        // What shows in some of the page's looks only (props.onLooks, the look switcher): it gets its motion while
+        // its look is on, and again each time the look changes. A headline split into words while it's hidden has
+        // no layout to split by and lost its spaces ("Goldenhour"); and its coming in is seen when its look comes.
+        const inLook = (el: HTMLElement) => el.closest<HTMLElement>("[data-pt-looks]");
+        const perLook = els.filter((el) => inLook(el));
+        ctx.add(() => {
+          for (const el of els) if (!perLook.includes(el)) setUp(el, off, ctx);
         });
+        if (perLook.length) {
+          let lookRevert = () => {};
+          const buildLooks = () => {
+            lookRevert();
+            const lookOff: Array<() => void> = [];
+            const lookCtx = gsap.context(() => {});
+            lookRevert = () => { lookOff.forEach((f) => f()); lookCtx.revert(); lookRevert = () => {}; };
+            lookCtx.add(() => {
+              for (const el of perLook) if (getComputedStyle(inLook(el)!).display !== "none") setUp(el, lookOff, lookCtx);
+            });
+          };
+          buildLooks();
+          const onLook = () => { if (dead) return; buildLooks(); ScrollTrigger.refresh(); };
+          window.addEventListener("pt-look", onLook);
+          off.push(() => { window.removeEventListener("pt-look", onLook); lookRevert(); });
+        }
         done();
       };
       build();

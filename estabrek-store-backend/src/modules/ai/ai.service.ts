@@ -14,7 +14,7 @@ import { aiCompact, aiEditImage, aiJson, cacheKey, cached, clip } from "./ai.cli
 import { stylePieces } from "../razan/styleQuiz.service.js";
 import { identityOf, storeBrief, storeName, type Audience, type Industry } from "../identity/identity.js";
 import { mainLanguage, type ContentLang } from "../../lib/translations.js";
-import { cleanAlt, cleanOptions, pageWordsProblem, pageWordsPrompt, pictureAltPrompt, type PageWordsInput } from "./pageWords.js";
+import { cleanAlt, cleanOptions, cleanPieceWords, pageWordsProblem, pageWordsPrompt, pictureAltPrompt, pieceWordsIn, pieceWordsPrompt, type PageWordsInput, type PieceWordsInput } from "./pageWords.js";
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
@@ -474,6 +474,30 @@ export async function pageWords(input: PageWordsInput): Promise<{ options: strin
   const options = cleanOptions(raw, input);
   if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no words, try again");
   return { options };
+}
+
+/**
+ * A theme library piece's words in another of the store's languages (pageWords.ts), a batch at a time: the same keys
+ * back, only the ones that came back translated. Nothing is saved here: the editor puts them in the page's draft,
+ * where the owner sees them and can take them back. The same batch asked again within a month costs nothing.
+ */
+export async function pieceWords(input: PieceWordsInput): Promise<{ texts: Record<string, string> }> {
+  const entries = pieceWordsIn(input);
+  if (!entries.length || input.from === input.to) return { texts: {} };
+  const { brief, audience } = await shop();
+  const tone =
+    input.to === "en"
+      ? ""
+      : audience === "women"
+        ? ", speaking to the shopper in the feminine"
+        : audience === "men"
+          ? ", speaking to the shopper in the masculine"
+          : ", in forms that suit any shopper (no feminine-only or masculine-only address)";
+  const asked = { ...input, texts: Object.fromEntries(entries) };
+  const raw = await cached(cacheKey("piece-words", input.from, input.to, audience, input.keep ?? [], asked.texts), 24 * 30, () =>
+    aiJson<unknown>("pageWriter", pieceWordsPrompt(asked, brief, tone)),
+  );
+  return { texts: cleanPieceWords(raw, asked) };
 }
 
 /** A picture's description for its alt text, from the picture itself (an address the provider can open). */

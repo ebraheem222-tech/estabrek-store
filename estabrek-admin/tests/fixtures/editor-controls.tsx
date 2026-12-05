@@ -11,6 +11,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import StudioPage from "../../src/studio/StudioPage";
 import { ADDABLE, newElement } from "../../src/studio/columns";
+import { NEEDS, makeNode, type AddKind } from "../../src/studio/insert";
 import { simulate } from "../../src/studio/draft";
 import { newFooter, newHeader } from "../../src/studio/blockDefaults";
 import { buildTemplate } from "../../src/studio/templates/catalog";
@@ -39,9 +40,18 @@ authStore.setAdmin({ id: "local-canvas-owner", email: "owner@example.test", role
 
 // The editor's tests use the inspector docked with every setting listed (as they were written); ?beside turns on
 // what a new browser gets: the inspector beside the element, one section of settings at a time.
+// ?basics: docked, one group at a time, as a new browser's one panel has it (the basics first and the groups as
+// lines under them, src/studio/basics.ts).
 const besideFixture = new URLSearchParams(location.search).has("beside");
+const basicsFixture = new URLSearchParams(location.search).has("basics");
 localStorage.setItem("estabrek.studio.dock", besideFixture ? "beside" : "side");
-localStorage.setItem("estabrek.studio.sections", besideFixture ? "sections" : "all");
+localStorage.setItem("estabrek.studio.sections", besideFixture || basicsFixture ? "sections" : "all");
+// …and on the editor's two side columns (the Add panel and the layers on one side, the settings on the other): they
+// keep them. ?onePanel shows what a new browser gets: one panel beside a rail of actions (src/studio/ActRail.tsx).
+localStorage.setItem("studio.panels", new URLSearchParams(location.search).has("onePanel") ? "one" : "two");
+// …and on the Add panel's long list. ?onePanel and ?addDoors show it behind its doors, as a new browser gets it in
+// either layout (src/studio/addDoors.ts).
+localStorage.setItem("studio.add", ["onePanel", "addDoors"].some((k) => new URLSearchParams(location.search).has(k)) ? "doors" : "list");
 
 const text = (en: string, ar: string = en) => ({ en, ar, he: en });
 const savedTheme = new URLSearchParams(location.search).has("theme") ? { id: "circuit", mode: "dark", custom: { palette: { dark: { accent: "#22cc88" } } } } : undefined;
@@ -97,6 +107,9 @@ if (new URLSearchParams(location.search).has("legacyParts")) {
   initial.sections = [{ id: "old", type: "CUSTOM_HTML", order: 0, isVisible: true, data: { html: '<p>Legacy copy</p><div><span>Nested legacy text</span></div>' } }] as any;
   initial.tree.root.children = [{ id: "old-node", type: "legacy", props: { sectionId: "old" } }];
 }
+// Pieces of the theme library on the page, as the library puts them (?lib=site-solsticeisle,faq-classic).
+const libFixture = new URLSearchParams(location.search).get("lib");
+if (libFixture) initial.tree.root.children = libFixture.split(",").filter(Boolean).slice(0, 6).map((item, i) => ({ id: `lib-${i + 1}`, type: "lib", props: { item } }));
 if (new URLSearchParams(location.search).has("deepWidgets")) {
   initial.tree.root.children = [
     { id: "widgets", type: "section", props: { contained: true }, style: { base: { pad: [24, 24, 24, 24], minHeight: "500px" } }, children: [
@@ -162,6 +175,26 @@ if (new URLSearchParams(location.search).has("everyKind")) {
     const style = (node.style ?? {}) as Record<string, Record<string, unknown>>;
     return { ...node, id: `kind-${kind}`, style: { ...style, base: { ...(style.base ?? {}), ...(radius ? { radius } : {}) } } } as PageTreeNode;
   }) }];
+}
+// `?doorThumb=heading,text,button&lang=ar`: a page of just these, each made as the editor makes it when it is added
+// in that language (insert.ts makeNode). The Add panel's door pictures are taken from it
+// (estabrek-storefront/scripts/add-door-thumbs.mjs). `&doorBg=<colour>` paints behind the loose ones.
+const doorThumb = new URLSearchParams(location.search).get("doorThumb");
+if (doorThumb) {
+  const q = new URLSearchParams(location.search);
+  const lang = (["ar", "en", "he"].includes(q.get("lang") ?? "") ? q.get("lang") : "en") as "ar" | "en" | "he";
+  let n = 0;
+  const ids = (prefix: string) => `${prefix}-${++n}`;
+  const photos = ["/templates/photo-1.svg", "/templates/photo-2.svg", "/templates/photo-3.svg"];
+  // (A name with a colon is a whole template of the gallery's, `p:home-fashion-editorial`: its sections.)
+  const made = doorThumb.split(",").filter(Boolean).flatMap((kind, i) => kind.includes(":")
+    ? buildTemplate(kind, { lang, fam: "fashion", ids }) ?? []
+    : [makeNode(kind as AddKind, lang, ids, NEEDS[kind as AddKind] === "video" ? "/editorial/rose-campaign-mobile.mp4" : NEEDS[kind as AddKind] ? photos[i % photos.length] : undefined)]) as PageTreeNode[];
+  const loose = made.filter((node) => node.type !== "section");
+  initial.tree!.root.children = [
+    ...(loose.length ? [{ id: "door", type: "section", name: "Door", props: { contained: true }, style: { base: { pad: [20, 20, 20, 20], gap: 14, ...(q.get("doorBg") ? { bg: q.get("doorBg") } : {}) } }, children: loose } as PageTreeNode] : []),
+    ...made.filter((node) => node.type === "section"),
+  ];
 }
 // A small button in the middle of the page (so it needn't slide out from under the panel) and a headline, in a
 // section taller than the screen: picking and dragging while the canvas comes closer (select-after-zoom.spec.ts).
@@ -413,12 +446,27 @@ api.defaults.adapter = async (config) => {
         : [`${said} (${body.action} 1)`, `${said} (${body.action} 2)`, `${said} (${body.action} 3)`];
     return response(config, { options });
   }
+  // A theme library piece's words in another of the store's languages: each text back under its key, in that
+  // language's letters (so the preview shows its faces and its direction), but for one that "doesn't come back".
+  if (path === "/admin/ai-pages/piece" && method === "POST") {
+    ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
+    const mark: Record<string, string> = { ar: "عربي", he: "עברית", en: "English" };
+    const texts = Object.fromEntries(Object.entries(body.texts as Record<string, string>).filter(([, v]) => v !== "Menu").map(([k, v]) => [k, `${mark[body.to]} ${v}`]));
+    return response(config, { texts });
+  }
   if (path === "/admin/ai-pages/alt" && method === "POST") {
     ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
     return response(config, { alt: "A red disc beside a navy one on a pale ground" });
   }
   // The design variables: the draft lives here, and the preview gets it like the API sends it.
   if (path === "/admin/collections" && method === "GET") return response(config, fixtureCollections);
+  // The store's pages (the editor's one search lists them): this one, and two others.
+  if (path === "/admin/pages" && method === "GET") return response(config, [
+    { id: PAGE_ID, name: "Direct canvas local fixture", slug: publicationSlug, status: publicationStatus, kind: "page" },
+    { id: "page-about", name: "من نحن", slug: "/about", status: "PUBLISHED", kind: "page" },
+    { id: "page-faq", name: "أسئلة متكررة", slug: "/faq", status: "DRAFT", kind: "page" },
+    { id: "block-hero", name: "Saved hero", slug: "/__block/hero", status: "DRAFT", kind: "block" },
+  ]);
   if (path === "/admin/pages/components" && method === "GET") return response(config, components.map(componentInfo));
   if (path === "/admin/pages/components" && method === "POST") {
     const made = { id: `comp-${components.length + 1}`, name: String(body.name), tree: { version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "variants", type: "section", props: { contained: true }, children: [{ ...clone(body.node), name: body.node.name || body.name }] }] } } };

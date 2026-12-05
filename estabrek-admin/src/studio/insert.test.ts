@@ -97,3 +97,15 @@ describe("saved blocks on the page", () => {
     expect(forPage(link, idMaker(() => false))).toBe(link);
   });
 });
+
+describe("adding with an inner part picked", () => {
+  it("a part that isn't measured this moment still names its element: what's added goes beside its page item", () => {
+    // A word inside the section's heading, picked in the preview and not in the layout (its piece is drawing again).
+    const part = "detail:n:h1:~span.1";
+    expect(pageItemOf(ctx(), part)).toBe("sec1");
+    const node: PageTreeNode = { id: "new", type: "lib", props: { item: "faq-classic" } };
+    expect(insertOps(ctx(), part, node, "after")?.ops).toEqual([{ op: "insert", parentId: "page", index: 2, node }]);
+    // A part of an element that's gone: nowhere, as before.
+    expect(pageItemOf(ctx(), "detail:n:gone:~span.1")).toBeNull();
+  });
+});

@@ -15,6 +15,7 @@ import { tokenVar } from "./designTokens";
 import { SLIDER_EFFECT_CSS } from "./sliderEffectCss";
 import { SLIDER_LOOK_CSS } from "./sliderLookCss";
 import { layersOf, type PieceLayerSpec } from "./pieces";
+import { REVEAL_CSS } from "./reveals";
 
 export const TABLET_MAX = 1023.98;
 export const PHONE_MAX = 639.98;
@@ -636,6 +637,36 @@ function transitionDecls(style: Partial<Record<Screen, ScreenStyle>> | undefined
 /** Whether a screen's look or one of its states turns or moves the element. */
 const turnsOn = (sc: ScreenStyle | undefined) =>
   Boolean(sc && (TURNS.some((k) => sc[k] !== undefined) || (sc.layer && typeof sc.layer === "object") || STATES.some((st) => TURNS.some((k) => obj(sc[st])?.[k] !== undefined))));
+/**
+ * A part of a theme library piece (LibBlock) moved, sized or turned flat by the owner: placed by the properties of
+ * their own (translate, scale, rotate), never by transform. The piece's motion writes transform on the element itself
+ * (where no stylesheet reaches), and its Tailwind classes move by translate (lib.css: --tw-translate-x/y, lengths):
+ * the owner's place adds to both, so what they dragged goes where they dropped it and still comes in, hovers and
+ * centres as the piece made it. Null when it isn't moved, or is tipped in 3D (then the transform, as any part).
+ * A size the owner gave wins over the piece's own limits (max-w-xl, min-h-screen), or a handle dragged did nothing.
+ */
+const LIB_FLAT = ["moveX", "moveY", "scale", "rotateZ"] as const;
+function libPlace(screens: Array<ScreenStyle | undefined>): string | null {
+  const has = (k: string) => screens.some((sc) => sc && ((sc as Record<string, unknown>)[k] !== undefined || STATES.some((st) => obj(sc[st])?.[k] !== undefined)));
+  if (["rotateX", "rotateY", "perspective", "layer"].some(has)) return null;
+  const d: string[] = [];
+  if (LIB_FLAT.some(has)) d.push("--pt-x:0px;--pt-y:0px;--pt-s:1;--pt-rz:0deg");
+  if (has("moveX") || has("moveY")) d.push("translate:calc(var(--tw-translate-x,0px) + var(--pt-x)) calc(var(--tw-translate-y,0px) + var(--pt-y))");
+  if (has("scale")) d.push("scale:calc(var(--tw-scale-x,1)*var(--pt-s)) calc(var(--tw-scale-y,1)*var(--pt-s))");
+  if (has("rotateZ")) d.push("rotate:var(--pt-rz)");
+  if (has("width")) d.push("max-width:none;min-width:0;flex-shrink:0");
+  if (has("height")) d.push("max-height:none;min-height:0;flex-shrink:0");
+  return d.length ? d.join(";") : null;
+}
+/**
+ * The same while the editor tries a place on a part of a piece (StudioBridge previewLook): each property, and the
+ * variables it reads (it is tried only with one of them: a turn alone never moves the part).
+ */
+export const LIB_PLACE_PREVIEW: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+  ["translate", "calc(var(--tw-translate-x,0px) + var(--pt-x,0px)) calc(var(--tw-translate-y,0px) + var(--pt-y,0px))", ["--pt-x", "--pt-y"]],
+  ["scale", "calc(var(--tw-scale-x,1)*var(--pt-s,1)) calc(var(--tw-scale-y,1)*var(--pt-s,1))", ["--pt-s"]],
+  ["rotate", "var(--pt-rz,0deg)", ["--pt-rz"]],
+];
 /** Whether a state of it turns or moves (then the turn's values are typed, so it glides). */
 const glidesOn = (sc: ScreenStyle | undefined) => Boolean(sc && STATES.some((st) => TURNS.some((k) => obj(sc[st])?.[k] !== undefined)));
 const coveredOn = (sc: ScreenStyle | undefined) => Boolean(sc && (sc.overlay || STATES.some((st) => obj(sc[st])?.overlay)));
@@ -738,6 +769,9 @@ export function treeFamilies(tree: PageTree, site: SiteStyle[] = []): Set<string
   walk(tree.root);
   for (const [, look] of looksOf(tree)) add(look.style);
   for (const s of site) add(s.style);
+  // The page's look switcher: each look's headings' font (switcher.ts), fetched with the page's own.
+  const switched = tree.root.props?.switcher?.looks;
+  if (Array.isArray(switched)) for (const l of switched) if (typeof l?.font === "string" && /^[a-z0-9][a-z0-9-]{0,40}$/.test(l.font)) out.add(l.font);
   return out;
 }
 
@@ -912,6 +946,10 @@ export function treeCss(tree: PageTree, site: SiteStyle[] = [], previewPart = fa
     n.children?.forEach((c) => walk(c, n, linksBelow));
   };
   walk(tree.root, null);
+  // The theme library's pieces on the page: their parts are placed their own way (libPlace).
+  const libs = new Set<string>();
+  const findLibs = (n: TreeNode) => { if (n.type === "lib") libs.add(n.id); n.children?.forEach(findLibs); };
+  findLibs(tree.root);
   // Parts of old sections and scenes (the editor's looks): their own look, per screen.
   for (const [target, look] of looksOf(tree)) {
     const sel = `:is(${lookSelector(target)!}):where(${previewPart ? "[data-pt-part-preview]" : ":not([data-pt-part-preview])"})`;
@@ -919,7 +957,10 @@ export function treeCss(tree: PageTree, site: SiteStyle[] = [], previewPart = fa
     drawn++;
     const node = lookNode(target, look);
     const screens = [look.style?.base, look.style?.tablet, look.style?.mobile];
-    if (motionOf(node) || screens.some(turnsOn)) turned.push(sel);
+    const owner = /^n:([^/]+)\//.exec(target)?.[1];
+    const place = owner && libs.has(owner) && !motionOf(node) ? libPlace(screens) : null;
+    if (place) base.push(`${sel}{${place}}`);
+    else if (motionOf(node) || screens.some(turnsOn)) turned.push(sel);
     if (screens.some(glidesOn)) glides = true;
     const media = look.kind === "image" || look.kind === "video";
     const keys = stateKeysOf(look.style);
@@ -1034,6 +1075,9 @@ export const BASE_CSS = [
   "[data-pt-denied=lock]{opacity:.55;cursor:not-allowed}[data-pt-busy]{cursor:progress}",
   // An element with a time to show stays out until TreeWhen.tsx marks it as its time; words only screen readers hear.
   "[data-pt-when]:not([data-pt-when-on]){display:none!important}",
+  // Shown in some of the page's looks only (props.onLooks, TreeSwitch marks the one on): before the switcher runs, and
+  // on a page without one, the first look is the one on.
+  `${[0, 1, 2, 3].map((k) => `html[data-pt-look-i="${k}"] [data-pt-looks]:not([data-pt-looks~="${k}"])`).join(",")},html:not([data-pt-look-i]) [data-pt-looks]:not([data-pt-looks~="0"]){display:none!important}`,
   ".pt-sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}",
   ".pt{box-sizing:border-box;min-width:0}",
   ".pt-section{position:relative;width:100%;padding-block:56px}",
@@ -1108,6 +1152,19 @@ export const BASE_CSS = [
   "html[data-pt-paints] body,html[data-pt-paints] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){transition:background-color .8s ease}",
   "html[data-pt-painting],html[data-pt-painting] body,html[data-pt-painting] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){background-color:var(--pt-paint)!important}",
   "@media (prefers-reduced-motion:reduce){html[data-pt-paints] body,html[data-pt-paints] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){transition:none}}",
+  // The page's look switcher (TreeSwitch): a glass dock of swatches at the side (a row at the bottom on a phone),
+  // at the bottom or at the top; the page wearing a look takes its ground and words; the reveals' own rules.
+  ".pt-switch{position:fixed;z-index:2147482000;display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:color-mix(in oklab,var(--bg,#fff) 72%,transparent);border:1px solid color-mix(in oklab,var(--text,#111) 14%,transparent);box-shadow:0 20px 60px -15px rgb(0 0 0/.45);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);color:var(--text,#111);font:500 12px/1 system-ui,sans-serif}",
+  ".pt-switch-side{inset-inline-end:12px;top:50%;translate:0 -50%;flex-direction:column}.pt-switch-bottom{bottom:16px;left:50%;translate:-50% 0}.pt-switch-top{top:84px;left:50%;translate:-50% 0}",
+  ".pt-switch-look{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:999px;background:none;cursor:pointer}.pt-switch-look[aria-pressed=true]{box-shadow:0 0 0 2px var(--text,#111)}.pt-switch-look:focus-visible{outline:2px solid var(--accent,#7d2448);outline-offset:2px}",
+  ".pt-switch-dot{width:28px;height:28px;border-radius:999px;box-shadow:inset 0 0 0 1px rgb(0 0 0/.14);transition:transform .3s}.pt-switch-look:hover .pt-switch-dot{transform:scale(1.1)}",
+  ".pt-switch-name{position:absolute;padding:4px 10px;border-radius:999px;background:var(--text,#111);color:var(--bg,#fff);font-size:11px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}.pt-switch-look:is(:hover,:focus-visible) .pt-switch-name{opacity:1}",
+  ".pt-switch-side .pt-switch-name{inset-inline-end:calc(100% + 10px)}.pt-switch-bottom .pt-switch-name{bottom:calc(100% + 8px)}.pt-switch-top .pt-switch-name{top:calc(100% + 8px)}",
+  ".pt-switch-tour{width:32px;height:32px;border:0;border-radius:999px;background:none;color:inherit;font-size:11px;cursor:pointer;opacity:.7}.pt-switch-tour[aria-pressed=true]{background:var(--text,#111);color:var(--bg,#fff);opacity:1}",
+  ".pt-switch-label{padding:4px;font-size:9px;letter-spacing:.25em;text-transform:uppercase;opacity:.6}.pt-switch-side .pt-switch-label{writing-mode:vertical-rl;rotate:180deg}",
+  "@media (max-width:639.98px){.pt-switch-side{top:auto;bottom:16px;inset-inline-end:auto;left:50%;translate:-50% 0;flex-direction:row}.pt-switch-side .pt-switch-label{writing-mode:horizontal-tb;rotate:none}.pt-switch-name{display:none}}",
+  "html[data-pt-look] body,html[data-pt-look] :is([data-gallery-theme-active],[data-page-tree-root],.rose-page-frame,.cinematic-shell,[data-cms-sections]){background-color:var(--bg)!important;color:var(--text)}",
+  REVEAL_CSS,
   // The page's cursor (TreeCursor): a dot, a ring, or one that turns what's under it around; bigger over a
   // link, and bigger still with words in it over an element that has them.
   ".pt-cursor{--pt-cur-c:var(--accent,#7d2448);--pt-cur-s:14px;position:fixed;left:0;top:0;z-index:2147483000;pointer-events:none;opacity:0;transition:opacity .25s}.pt-cursor.pt-cursor-in{opacity:1}",
@@ -1181,6 +1238,9 @@ export const BASE_CSS = [
   ".pt-hv-spot,.pt-hv-ripple{position:relative;isolation:isolate}.pt-hv-ripple{overflow:hidden}",
   ".pt-spot{position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .35s ease;background:radial-gradient(circle var(--pt-spr,220px) at var(--pt-sx,50%) var(--pt-sy,50%),var(--pt-spc,color-mix(in srgb,var(--accent) 30%,transparent)),transparent)}",
   "@media (hover:hover){.pt-hv-spot:hover>.pt-spot{opacity:1}}",
+  // The theme library's glare: a soft light over it where the mouse is, while it leans toward it (TreeMotion).
+  ".pt-hv-glare{position:relative;isolation:isolate;transform-style:preserve-3d}.pt-glare{position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .4s;mix-blend-mode:soft-light;background:radial-gradient(circle at var(--pt-sx,50%) var(--pt-sy,50%),rgb(255 255 255/.5),transparent 55%)}",
+  "@media (hover:hover){.pt-hv-glare:hover>.pt-glare{opacity:1}}",
   ".pt-rpl{position:absolute;z-index:-1;border-radius:50%;pointer-events:none;background:var(--pt-rpc,currentColor);opacity:.28;transform:translate(-50%,-50%) scale(0);animation:pt-ripple .65s ease-out forwards}",
   "@keyframes pt-ripple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}",
   // Animations on a canvas (TreeMedia), square unless the element says; particles behind a section.
@@ -1562,5 +1622,5 @@ export const BASE_CSS = [
   ".pt-tile span{font-weight:600}",
   `@media (max-width:${TABLET_MAX}px){.pt-products-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pt-section{padding-block:44px}}`,
   `@media (max-width:${PHONE_MAX}px){.pt-products-grid,.pt-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.pt-section{padding-block:32px}.pt-block-title{font-size:22px}}`,
-  "@media (prefers-reduced-motion:reduce){.pt-btn,.pt-slider-arrow,.pt-slider-dot::before,.pt-hv-glow,.pt-hv-zoom>.pt-frame-media{transition:none}.pt-slides{scroll-behavior:auto}.pt-fx,.pt-fx::before{animation:none}.pt-fx-shine,.pt-spot{display:none}.pt-spark{animation:none!important;opacity:.85;transform:scale(.7)}}",
+  "@media (prefers-reduced-motion:reduce){.pt-btn,.pt-slider-arrow,.pt-slider-dot::before,.pt-hv-glow,.pt-hv-zoom>.pt-frame-media{transition:none}.pt-slides{scroll-behavior:auto}.pt-fx,.pt-fx::before{animation:none}.pt-fx-shine,.pt-spot,.pt-glare{display:none}.pt-spark{animation:none!important;opacity:.85;transform:scale(.7)}}",
 ].join("");

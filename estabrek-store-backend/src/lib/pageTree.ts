@@ -388,6 +388,8 @@ export const ENTER_KINDS = [
   "letters", "lines", "scramble", "typewriter", "count",
   // From the theme library: a split-flap board's letters flipping to their own.
   "flap",
+  // From its Dynamic sites: words flipping up into place in 3D, and a rise with a 3D tip forward.
+  "flip-words", "rise-3d",
 ] as const;
 // "type" types its words, waits and takes them back, again and again.
 export const LOOP_KINDS = ["float", "pulse", "spin", "wobble", "swing", "breathe", "bounce", "morph", "dash", "type"] as const;
@@ -404,6 +406,8 @@ export const HOVER_KINDS = [
   "lift", "grow", "tilt", "magnetic", "glow", "zoom",
   "bounce", "shake", "pulse", "wiggle", "jello", "rubber", "heartbeat", "swing", "flip", "spin", "pop",
   "spotlight", "ripple", "spring", "jelly",
+  // From the theme library's Dynamic sites: it leans toward the mouse in 3D with a glare that follows it.
+  "glare",
 ] as const;
 // From the theme library, for words: letters that answer the pointer ("proximity"), words drawn in particles ("particles").
 export const FX_KINDS = ["shine", "gradient", "grain", "proximity", "particles"] as const;
@@ -558,6 +562,18 @@ const Looks = z
   .record(z.string().regex(LOOK_TARGET, "Not a part of a section or scene"), LookEntry)
   .refine((r) => Object.keys(r).length <= LOOKS_LIMIT, `At most ${LOOKS_LIMIT} looks on a page`);
 const PartLooks = z.record(z.string().regex(PART_TARGET), LookEntry).refine(r => Object.keys(r).length <= LOOKS_LIMIT, `At most ${LOOKS_LIMIT} looks on a page`);
+/** A part of a theme library piece that leads somewhere (lib.links): its place among the piece's elements, and how many a piece holds. */
+const LIB_LINK_PART = new RegExp(`^${DOM_PART_SOURCE}$`);
+export const LIB_LINKS_LIMIT = 80;
+/** A drawing or a picture of a piece that shows the owner's picture in its place (lib.pictures), and how many a piece holds. */
+const LIB_PICTURE_PART = /(?:^~|\.)(?:svg|img)\.[1-9][0-9]{0,2}$/;
+export const LIB_PICTURES_LIMIT = 60;
+/** How many cards of a piece show one of the store's products (lib.products). */
+export const LIB_PRODUCTS_LIMIT = 40;
+/** How many forms of a piece are sent to the store (lib.forms). */
+export const LIB_FORMS_LIMIT = 20;
+/** How many buttons of a piece do one of the store's own things (lib.actions). */
+export const LIB_ACTIONS_LIMIT = 40;
 
 /* ------------------------------------------------- pieces and triggers */
 
@@ -1209,12 +1225,37 @@ const GameSpecSchema = z.object({
   });
 });
 
+/**
+ * The page's look switcher (the shop's pageTree/switcher.ts, TreeSwitch.tsx): 2–4 looks a shopper switches the whole
+ * page between, each three colours (ground, words, accent) or none (the store's own), and the reveal it plays
+ * (the theme library's Dynamic sites' reveals, pageTree/reveals.ts REVEALS).
+ */
+export const SWITCH_REVEALS = [
+  "fade", "ripple", "ink", "iris", "mist", "drop", "turn", "flip", "cube", "drip", "dither", "roller",
+  "crt", "wiper", "slice", "flicker", "dive", "sweep", "doors", "tiles", "pluck", "none",
+] as const;
+const hex6 = z.string().trim().regex(/^#[0-9a-f]{6}$/i, "A colour like #1a2b3c");
+/** The looks of the page's switcher an element shows in (0–3, each once); left out = every look. */
+const OnLooks = z.array(z.number().int().min(0).max(3)).min(1).max(4).refine((l) => new Set(l).size === l.length, "Each look once");
+const PageSwitcher = z
+  .object({
+    // `font`: the look's headings' family (the fonts library's name, as a text style's `family`).
+    looks: z.array(z.object({ name: local(24).optional(), bg: hex6.optional(), text: hex6.optional(), accent: hex6.optional(), font: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional() }).strict()).min(2).max(4),
+    reveal: z.enum(SWITCH_REVEALS).optional(),
+    place: z.enum(["side", "bottom", "top"]).optional(),
+    tour: z.boolean().optional(),
+    keys: z.boolean().optional(),
+    label: local(24).optional(),
+  })
+  .strict();
+
 export const NODE_PROPS: Record<NodeType, z.ZodType> = {
   // `smooth`: the page scrolls smoothly (Lenis), for whoever hasn't asked their device for less motion.
   // `cursor`: a mark that follows the mouse (a dot, a ring, or one that turns what's under it around), with
   // an element's `cursorText` in it while the mouse is over that element.
   // perfAuto: false = the shop's automatic lightening off for this page (pageTree/perf.ts autoOf).
-  page: z.object({ looks: Looks.optional(), smooth: z.boolean().optional(), perfAuto: z.boolean().optional(), commerceVersion: z.literal(1).optional(), cursor: z.object({ kind: z.enum(["dot", "ring", "blend"]), color: color.optional(), size: px(8, 120).optional() }).optional() }),
+  // `switcher`: the page's look switcher (PageSwitcher above).
+  page: z.object({ looks: Looks.optional(), smooth: z.boolean().optional(), perfAuto: z.boolean().optional(), commerceVersion: z.literal(1).optional(), cursor: z.object({ kind: z.enum(["dot", "ring", "blend"]), color: color.optional(), size: px(8, 120).optional() }).optional(), switcher: PageSwitcher.optional() }),
   section: z.object({
     tag: z.enum(["section", "header", "footer", "aside"]).optional(),
     anchor: z.string().trim().regex(/^[A-Za-z][\w-]{0,40}$/).optional(),
@@ -1380,11 +1421,48 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
         z.union([z.string().trim().regex(/^#[0-9a-f]{6}$/i), z.literal("theme")]),
       )
       .optional(),
-    // Its direction: as the library made it (left to right), or turned for a right-to-left page.
-    dir: z.enum(["ltr", "rtl"]).optional(),
+    // Its direction: as the library made it (left to right), turned for a right-to-left page, or with the language
+    // the visitor reads ("auto": right to left in Arabic and Hebrew, left to right in English).
+    dir: z.enum(["ltr", "rtl", "auto"]).optional(),
     // The size of its words (1 as the library made them), and of the big words it draws on a canvas.
     textSize: z.number().min(0.5).max(2).optional(),
     drawnSize: z.number().min(0.5).max(2).optional(),
+    // Where its buttons lead: a part of it (its place among the piece's own elements, as in partLooks: "~div.1.a.2")
+    // → a safe link. The library's own buttons lead nowhere ("#"); the shop takes the visitor there when one is pressed.
+    links: z.record(z.string().regex(LIB_LINK_PART), z.object({ href, newTab: z.boolean().optional() }).strict()).refine((l) => Object.keys(l).length <= LIB_LINKS_LIMIT, `At most ${LIB_LINKS_LIMIT} links in a piece`).optional(),
+    // The owner's pictures in place of its drawings: a drawing (svg) or a picture (img) of it, by its place among the
+    // piece's own elements → a picture of the shop's or an https one, whole ("contain") or filling its frame, and
+    // what it shows in words (for who can't see it).
+    pictures: z
+      .record(z.string().regex(LIB_LINK_PART).regex(LIB_PICTURE_PART, "A drawing or a picture of the piece"), z.object({ src, fit: z.literal("contain").optional(), alt: local(160).optional() }).strict())
+      .refine((l) => Object.keys(l).length <= LIB_PICTURES_LIMIT, `At most ${LIB_PICTURES_LIMIT} pictures in a piece`)
+      .optional(),
+    // The store's own products in place of its made-up ones: a card of it (its place among the piece's elements) →
+    // one of the store's products, and which parts inside that card show the product's name, its price and its
+    // picture (a drawing or a picture). The shop reads the product each time: a new price shows by itself.
+    // `add`: the card's own button that puts that product in the visitor's bag (the rest of the card leads to its page).
+    products: z
+      .record(
+        z.string().regex(LIB_LINK_PART),
+        z.object({ id, name: z.string().regex(LIB_LINK_PART).optional(), price: z.string().regex(LIB_LINK_PART).optional(), picture: z.string().regex(LIB_LINK_PART).regex(LIB_PICTURE_PART, "A drawing or a picture of the piece").optional(), add: z.string().regex(LIB_LINK_PART).optional() }).strict(),
+      )
+      .refine((l) => Object.keys(l).length <= LIB_PRODUCTS_LIMIT, `At most ${LIB_PRODUCTS_LIMIT} products in a piece`)
+      .refine((l) => Object.entries(l).every(([card, b]) => [b.name, b.price, b.picture, b.add].every((part) => part === undefined || part.startsWith(`${card}.`))), "A product's name, price, picture and bag button are inside its card")
+      .optional(),
+    // Its buttons that do one of the store's own things when pressed: a part of it (its place among the piece's
+    // elements) → the store's bag, its search, the shopper's account, or one of the store's products into the bag.
+    // Only these: what a button does is the shop's own code, never something written with the page.
+    actions: z
+      .record(z.string().regex(LIB_LINK_PART), z.union([z.object({ do: z.enum(["bag", "search", "account"]) }).strict(), z.object({ do: z.literal("add"), product: id }).strict()]))
+      .refine((l) => Object.keys(l).length <= LIB_ACTIONS_LIMIT, `At most ${LIB_ACTIONS_LIMIT} store buttons in a piece`)
+      .optional(),
+    // Its forms that reach the store: a form of it (or a box that holds its boxes to type in), by its place among the
+    // piece's elements → the store's newsletter list or its messages, and what the visitor is told once it is taken.
+    // As the library made them a form goes nowhere (it only says "thanks").
+    forms: z
+      .record(z.string().regex(LIB_LINK_PART), z.object({ to: z.enum(["newsletter", "contact"]), done: local(200).optional() }).strict())
+      .refine((l) => Object.keys(l).length <= LIB_FORMS_LIMIT, `At most ${LIB_FORMS_LIMIT} forms in a piece`)
+      .optional(),
   }),
   rive: z.object({
     src: src.refine((v) => /\.riv([?#]|$)/i.test(v), "A Rive file ends in .riv").optional(),
@@ -1888,7 +1966,7 @@ NODE_PROPS.page = (NODE_PROPS.page as z.ZodObject).safeExtend({ interactions: In
 for (const t of NODE_TYPES) {
   if (t !== "page") NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ partLooks: PartLooks.optional() });
   if (t === "page" || t === "legacy" || t === "roseBlock" || t === "block") continue;
-  NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ cursorText: local(24).optional(), bind: NodeBind.optional(), styleId: STYLE_REF.optional(), edges: NodeEdges.optional(), interactions: InteractionPolicy.optional(), triggers: NodeTriggers.optional(), layers: NodeLayers.optional(), ...(["page", "shop", "products"].includes(t) ? { cardDesign: CardDesign.nullable().optional() } : {}) });
+  NODE_PROPS[t] = (NODE_PROPS[t] as z.ZodObject).safeExtend({ cursorText: local(24).optional(), onLooks: OnLooks.optional(), bind: NodeBind.optional(), styleId: STYLE_REF.optional(), edges: NodeEdges.optional(), interactions: InteractionPolicy.optional(), triggers: NodeTriggers.optional(), layers: NodeLayers.optional(), ...(["page", "shop", "products"].includes(t) ? { cardDesign: CardDesign.nullable().optional() } : {}) });
 }
 
 /**

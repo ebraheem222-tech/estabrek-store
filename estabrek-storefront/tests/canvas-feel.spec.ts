@@ -66,6 +66,8 @@ test("? lists the editor's shortcuts", async ({ page }) => {
   await expect(page.getByTestId("studio-shortcuts")).toContainText("The deepest part under the pointer, at once");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("studio-shortcuts")).toHaveCount(0);
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-shortcuts-open").click();
   await expect(page.getByTestId("studio-shortcuts")).toBeVisible();
 });

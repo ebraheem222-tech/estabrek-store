@@ -26,6 +26,13 @@ describe("the ready looks", () => {
     expect(count("hover")).toBeGreaterThanOrEqual(140);
     expect(count("entrance")).toBeGreaterThanOrEqual(100);
     expect(count("edge")).toBeGreaterThanOrEqual(100);
+    // Every trick in one place: loops, scroll effects, shine and texture, live backgrounds (the theme library's too).
+    expect(count("loop")).toBeGreaterThanOrEqual(27);
+    expect(count("scroll")).toBeGreaterThanOrEqual(30);
+    expect(count("shine")).toBeGreaterThanOrEqual(30);
+    expect(count("live")).toBeGreaterThanOrEqual(230);
+    expect(LIBRARY.some((r) => r.motion?.enter?.kind === "flip-words")).toBe(true);
+    expect(LIBRARY.some((r) => r.motion?.hover?.kind === "glare")).toBe(true);
     expect(new Set(LIBRARY.map((r) => r.id)).size).toBe(LIBRARY.length);
     for (const k of Object.keys(KINDS) as ReadyKind[]) expect(groupsOf(k).length, k).toBeGreaterThan(0);
   });

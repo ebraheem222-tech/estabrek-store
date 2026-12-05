@@ -28,6 +28,10 @@ beforeEach(()=>{
   vi.stubGlobal("ResizeObserver",class {observe(){} unobserve(){} disconnect(){}});
   Object.defineProperty(HTMLElement.prototype,"scrollIntoView",{configurable:true,value:vi.fn()});
   localStorage.setItem("admin-lang","en");
+  // These were written on the editor's two side columns; the one panel has its own tests at the end.
+  localStorage.setItem("studio.panels","two");
+  // …and on the Add panel's long list (AddPanel.doors.test.tsx holds the doors).
+  localStorage.setItem("studio.add","list");
   setLangForTests("en");
   client=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
   client.setQueryData(["store-themes"],[]);
@@ -64,11 +68,16 @@ afterEach(()=>{
 });
 async function open(){
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/studio/${pageId}`]}><Routes><Route path="/studio/:id" element={<StudioPage/>}/></Routes></MemoryRouter></QueryClientProvider>);
+  // The calm top bar: the page's motion sits under «⋯» (calmBar.tsx).
+  await waitFor(()=>expect(screen.getByTestId("studio-more-toggle")).toBeTruthy());
+  more();
   await waitFor(()=>expect(screen.getByTestId("studio-page-motion-open")).not.toBeDisabled());
   fireEvent.click(screen.getByTestId("studio-page-motion-open"));
   await waitFor(()=>expect(document.querySelector('[data-testid="studio-layer"][data-node="section"]')).toBeTruthy());
   pick("section");
 }
+/** Opens the bar's «⋯» menu (the page's motion, the theme, the shortcuts). */
+function more(){fireEvent.click(screen.getByTestId("studio-more-toggle"));}
 function pick(id:string){const row=document.querySelector(`[data-testid="studio-layer"][data-node="${id}"]`);expect(row).toBeTruthy();fireEvent.click(row!);}
 function state(value:string){fireEvent.click(screen.getByTestId("studio-states").querySelector(`[data-state="${value}"]`)!);}
 
@@ -128,7 +137,7 @@ test("every section exposes its drawings and models without searching the Add me
 
 test("returning to the current theme explicitly restores its saved mode and custom design",async()=>{
   choice={id:"my-owned-design",mode:"dark",custom:{palette:{dark:{accent:"#22cc88"}},round:1.4}};
-  await open();fireEvent.click(screen.getByTestId("studio-theme-toggle"));
+  await open();more();fireEvent.click(screen.getByTestId("studio-theme-toggle"));
   fireEvent.click(document.querySelector('[data-testid="studio-theme-option"][data-theme-id="rose"]')!);
   expect(screen.getByTestId("studio-frame").getAttribute("src")).toContain("storeTheme=rose");
   fireEvent.click(document.querySelector('[data-testid="studio-theme-option"][data-theme-id="my-owned-design"]')!);
@@ -142,7 +151,7 @@ test("returning to the current theme explicitly restores its saved mode and cust
 test("clearing a saved explicit theme mode saves the default and preserves current customisations",async()=>{
   const custom={palette:{dark:{accent:"#22cc88"}},round:1.4};
   choice={id:"my-owned-design",mode:"dark",custom};
-  await open();fireEvent.click(screen.getByTestId("studio-theme-toggle"));
+  await open();more();fireEvent.click(screen.getByTestId("studio-theme-toggle"));
   fireEvent.click(screen.getByRole("button",{name:"As the store"}));
   expect(screen.getByRole("button",{name:"As the store"})).toHaveAttribute("aria-pressed","true");
   expect(screen.getByTestId("studio-theme-save")).toBeEnabled();
@@ -153,4 +162,152 @@ test("clearing a saved explicit theme mode saves the default and preserves curre
   fireEvent.click(screen.getByRole("button",{name:"Save"}));
   await waitFor(()=>expect(savedHeaders).toHaveLength(1));
   expect(savedHeaders[0].storeTheme).toEqual({id:"my-owned-design",mode:null,custom});
+});
+
+// The calm top bar (docs/cms-editor-comfort-plan.ar.md ر1): one row of what is pressed all the time; the rest under
+// a name, or on the preview's edge. Every control the bar had is still there, a press away at most.
+const BAR_HOMES:Array<[id:string,home:"bar"|"tools"|"device"|"state"|"more"]>=[
+  ["studio-add-toggle","bar"],["studio-undo","bar"],["studio-redo","bar"],["studio-history-toggle","bar"],["studio-draft-state","bar"],["studio-publish","bar"],
+  ["studio-canvas-mode-free","tools"],["studio-canvas-mode-flow","tools"],["studio-drag-toggle","tools"],["studio-deep-selection","tools"],["studio-pick-objects","tools"],["studio-motion-live","tools"],["studio-refresh-view","tools"],["studio-zoom","tools"],
+  ["studio-page-motion-open","more"],["studio-theme-toggle","more"],["studio-shortcuts-open","more"],["studio-bar-style","more"],
+  ["studio-publication","state"],
+];
+const inside=(holder:string,id:string)=>Boolean(document.querySelector(`[data-testid="${holder}"] [data-testid="${id}"]`));
+
+test("the calm bar keeps every control the bar had: on its one row, on the preview's edge, or under a named menu",async()=>{
+  await open();
+  const top=screen.getByTestId("studio-top");
+  expect(top.dataset.bar).toBe("calm");
+  // One row of few: the pages, add, the screen, back and forth with their list, the one search (ر5's «شو بدك تعمل؟»,
+  // where the plan's sketch puts it), the draft and publishing, and more.
+  // (What a closed menu keeps mounted is not on the row.)
+  expect([...top.querySelectorAll("button, a")].filter(el=>!el.closest("[hidden]")).length).toBeLessThanOrEqual(11);
+  expect(within(top).getByTestId("studio-cmd-open")).toBeInTheDocument();
+  for(const [id,home] of BAR_HOMES){
+    if(home==="bar") expect([id,inside("studio-top",id)]).toEqual([id,true]);
+    if(home==="tools") expect([id,inside("studio-canvas-tools",id)]).toEqual([id,true]);
+  }
+  // The screen sizes under the screen's own button, which says the one shown now.
+  expect(document.querySelector("[data-device]")).toBeNull();
+  fireEvent.click(screen.getByTestId("studio-device-toggle"));
+  const sizes=[...screen.getByTestId("studio-device-menu").querySelectorAll<HTMLElement>("[data-device]")];
+  expect(sizes.length).toBeGreaterThanOrEqual(4);
+  const other=sizes.find(b=>b.getAttribute("aria-pressed")!=="true")!;
+  fireEvent.click(other);
+  expect(screen.getByTestId("studio-device-now").textContent).toBe(other.textContent);
+  // One menu at a time; Escape closes the menu and nothing else.
+  more();
+  expect(screen.queryByTestId("studio-device-menu")).toBeNull();
+  for(const [id,home] of BAR_HOMES) if(home==="more") expect([id,inside("studio-more-menu",id)]).toEqual([id,true]);
+  fireEvent.keyDown(window,{key:"Escape"});
+  expect(screen.queryByTestId("studio-more-menu")).toBeNull();
+  // The page's publication keeps watching while its menu is closed, and shows when it opens.
+  expect(inside("studio-state-menu","studio-publication")).toBe(true);
+  expect(screen.getByTestId("studio-state-menu")).not.toBeVisible();
+  fireEvent.click(screen.getByTestId("studio-state-toggle"));
+  expect(screen.getByTestId("studio-state-menu")).toBeVisible();
+  expect(within(screen.getByTestId("studio-state-menu")).getByRole("button",{name:"Check public page"})).toBeTruthy();
+});
+
+test("the bar as it was is a press away, every control showing at once, and stays so for this browser",async()=>{
+  await open();
+  more();fireEvent.click(screen.getByTestId("studio-bar-style"));
+  const top=screen.getByTestId("studio-top");
+  expect(top.dataset.bar).toBe("classic");
+  expect(localStorage.getItem("studio.bar")).toBe("classic");
+  expect(screen.queryByTestId("studio-canvas-tools")).toBeNull();
+  // Everything on the bar itself, the screen sizes too; the publication on its own line under it.
+  for(const [id,home] of BAR_HOMES) if(home!=="state") expect([id,inside("studio-top",id)]).toEqual([id,true]);
+  expect(top.querySelectorAll("[data-device]").length).toBeGreaterThanOrEqual(4);
+  expect(screen.getByTestId("studio-publication")).toBeVisible();
+  expect(inside("studio-top","studio-publication")).toBe(false);
+  // …and back to the calm one.
+  fireEvent.click(screen.getByTestId("studio-bar-style"));
+  expect(screen.getByTestId("studio-top").dataset.bar).toBe("calm");
+  expect(localStorage.getItem("studio.bar")).toBe("calm");
+});
+
+// One panel beside a rail of actions (docs/cms-editor-comfort-plan.ar.md ر2): what a new browser gets. The rail asks
+// what the owner wants to do; the panel shows that and nothing else; picking something opens its settings there.
+async function openOne(){
+  localStorage.setItem("studio.panels","one");
+  localStorage.removeItem("studio.add");
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/studio/${pageId}`]}><Routes><Route path="/studio/:id" element={<StudioPage/>}/></Routes></MemoryRouter></QueryClientProvider>);
+  await waitFor(()=>expect(screen.getByTestId("studio-rail")).toBeTruthy());
+  await waitFor(()=>expect(screen.getByTestId("studio-refresh-view")).toBeTruthy());
+}
+const act=(name:string)=>fireEvent.click(document.querySelector(`[data-testid="studio-act"][data-act="${name}"]`)!);
+const panelAct=()=>screen.queryByTestId("studio-panel")?.getAttribute("data-act")??null;
+
+test("one panel beside a rail of actions: each action shows its own, and the one open folds the panel when pressed again",async()=>{
+  await openOne();
+  // Six actions, the first open: adding. No tabs named after what the editor holds, no second column.
+  expect([...document.querySelectorAll<HTMLElement>('[data-testid="studio-act"]')].map(b=>[b.dataset.act,b.getAttribute("aria-pressed")])).toEqual([["add","true"],["edit","false"],["sections","false"],["look","false"],["page","false"],["help","false"]]);
+  expect(panelAct()).toBe("add");
+  await waitFor(()=>expect(document.querySelector('[data-testid="studio-panel"] [data-testid="studio-add-item"]')).toBeTruthy());
+  expect(screen.queryByRole("tablist",{name:"Side panel"})).toBeNull();
+  expect(screen.queryByTestId("studio-info")).toBeNull();
+  // The bar is shorter still: adding lives on the rail, and «⋯» had only what now has a place of its own.
+  expect(screen.queryByTestId("studio-more-toggle")).toBeNull();
+
+  // The page's sections: a row picked opens its settings in the same panel, with the way back.
+  act("sections");
+  expect(panelAct()).toBe("sections");
+  expect(document.querySelector('[data-testid="studio-panel"] [data-testid="studio-add-item"]')).toBeNull();
+  await waitFor(()=>expect(document.querySelector('[data-testid="studio-layer"][data-node="section"]')).toBeTruthy());
+  pick("copy");
+  await waitFor(()=>expect(panelAct()).toBe("edit"));
+  expect(screen.getByTestId("studio-info").closest('[data-testid="studio-panel"]')).toBeTruthy();
+  expect(screen.getByTestId("studio-info").dataset.dock).toBe("side");
+  expect(document.querySelector('[data-testid="studio-layer"]')).toBeNull();
+  expect(screen.getByTestId("studio-panel-back").dataset.to).toBe("sections");
+  fireEvent.click(screen.getByTestId("studio-panel-back"));
+  expect(panelAct()).toBe("sections");
+  // …and the row picked already opens them again.
+  pick("copy");
+  await waitFor(()=>expect(panelAct()).toBe("edit"));
+
+  // The store's look: the theme, the looks, the styles, one at a time.
+  act("look");
+  expect(panelAct()).toBe("look");
+  expect([...document.querySelectorAll<HTMLElement>('[data-testid="studio-look-tab"]')].map(b=>b.dataset.tab)).toEqual(["theme","looks","styles"]);
+  fireEvent.click(document.querySelector('[data-testid="studio-look-tab"][data-tab="theme"]')!);
+  await waitFor(()=>expect(document.querySelector('[data-testid="studio-panel"] [data-testid="studio-theme-option"]')).toBeTruthy());
+  // Picking something while the look is open keeps it open (its looks are tried on whatever is picked).
+  expect(panelAct()).toBe("look");
+
+  // The page: its own settings, the page picked.
+  act("page");
+  await waitFor(()=>expect(panelAct()).toBe("page"));
+  expect(screen.getByTestId("studio-info").closest('[data-testid="studio-panel"]')).toBeTruthy();
+  expect(document.querySelector('[data-testid="studio-panel"] [data-testid="studio-theme-option"]')).toBeNull();
+
+  // Help: where things are, the shortcuts, the editor's own layout.
+  act("help");
+  expect(panelAct()).toBe("help");
+  const help=screen.getByTestId("studio-help");
+  for(const id of ["studio-shortcuts-open","studio-panels-style","studio-bar-style"]) expect([id,Boolean(help.querySelector(`[data-testid="${id}"]`))]).toEqual([id,true]);
+  // Pressed again, the panel folds away and the page takes the room; any action opens it again.
+  act("help");
+  expect(screen.queryByTestId("studio-panel")).toBeNull();
+  expect(document.querySelector('[data-testid="studio-act"][data-act="help"]')!.getAttribute("aria-pressed")).toBe("false");
+  act("add");
+  expect(panelAct()).toBe("add");
+});
+
+test("the two columns are a press away from the one panel and back, kept for this browser",async()=>{
+  await openOne();
+  act("help");
+  fireEvent.click(within(screen.getByTestId("studio-help")).getByTestId("studio-panels-style"));
+  expect(localStorage.getItem("studio.panels")).toBe("two");
+  expect(screen.queryByTestId("studio-rail")).toBeNull();
+  expect(screen.queryByTestId("studio-panel")).toBeNull();
+  expect(screen.getByRole("tablist",{name:"Side panel"})).toBeTruthy();
+  expect(screen.getByTestId("studio-info")).toBeTruthy();
+  // Back, from the bar's «⋯» (which the two columns keep).
+  more();
+  fireEvent.click(within(screen.getByTestId("studio-more-menu")).getByTestId("studio-panels-style"));
+  expect(localStorage.getItem("studio.panels")).toBe("one");
+  expect(screen.getByTestId("studio-rail")).toBeTruthy();
+  expect(screen.queryByRole("tablist",{name:"Side panel"})).toBeNull();
 });

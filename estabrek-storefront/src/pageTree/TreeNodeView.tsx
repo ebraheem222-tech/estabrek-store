@@ -5,6 +5,7 @@
  * prefix; links and file addresses are checked again before they're used.
  */
 import { videoPlay } from "./videoPlay";
+import { lookIndexes } from "./switcher";
 import type { CatalogProduct } from "@/lib/catalog";
 import { cloneElement, isValidElement, type CSSProperties, type ReactNode } from "react";
 import type { ProductMini } from "@/cms/types";
@@ -65,6 +66,12 @@ import { storyViews, type StoryProduct, type StoryReelRaw } from "./storyData";
 import type { ShareNetwork } from "./ProWidgets";
 import { RoseCollectionStory, RoseSeasons } from "@/components/cinematic/homeScenes";
 import { LibBlock } from "@/library/LibBlock";
+import { libDir } from "@/library/scripts";
+import { libLinksOf } from "@/library/links";
+import { libActionsOf } from "@/library/actions";
+import { libPicturesCss, libPicturesOf } from "@/library/pictures";
+import { libProductsOf } from "@/library/products";
+import { libFormsOf } from "@/library/forms";
 import { LIB_CSS_VERSION, libItem } from "@/library/meta";
 
 export type TreeCtx = {
@@ -114,7 +121,9 @@ function waysOf(ctx: TreeCtx): FormWay[] {
 /** One of a list, or the default. */
 const pick = <T extends string>(v: unknown, list: readonly T[], def: T): T => (typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : def);
 
-const HOVER_CLASS: Record<string, string> ={ glow: "pt-hv-glow", zoom: "pt-hv-zoom", spotlight: "pt-hv-spot", ripple: "pt-hv-ripple" };
+/** The looks of the page's switcher an element shows in ("0 2"), or "" for every look (switcher.ts). */
+const onLooksOf = (v: unknown) => lookIndexes(v).join(" ");
+const HOVER_CLASS: Record<string, string> ={ glow: "pt-hv-glow", zoom: "pt-hv-zoom", spotlight: "pt-hv-spot", ripple: "pt-hv-ripple", glare: "pt-hv-glare" };
 const cls = (n: TreeNode, ...more: string[]) =>
   ["pt", `pt-${n.type}`, /^[A-Za-z0-9_-]{1,40}$/.test(n.id) ? `pt-${n.id}` : "", styleClass(n.props?.styleId), HOVER_CLASS[motionOf(n)?.hover?.kind ?? ""] ?? "", n.type !== "popup" && (n.props?.edges?.top || n.props?.edges?.bottom) ? "pt-has-edges" : "", ...more].filter(Boolean).join(" ");
 
@@ -169,7 +178,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
   const live = !ctx.inRows;
   // Its time to show (TreeWhen marks it when that's now; the stylesheet leaves it out until then).
   const when = node.type === "page" ? undefined : whenOf(p.when);
-  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(node.style?.base?.bg === "deep" ? { "data-pt-deep": "" } : {}), ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}) };
+  const mark = { ...perfMarks(perf, endless), ...(live ? physicsMarks : {}), ...(when ? { "data-pt-when": JSON.stringify(when) } : {}), "data-tree-node": node.id, ...(node.style?.base?.bg === "deep" ? { "data-pt-deep": "" } : {}), ...(p.partLooks ? { "data-pt-part-targets": Object.keys(p.partLooks).join("|") } : {}), ...(p.interactions ? { "data-interactions": JSON.stringify(p.interactions) } : {}), ...(motion && live ? { "data-pt-motion": JSON.stringify(motion), "data-pt-look-version": JSON.stringify(node.style ?? {}) } : {}), ...(motion?.enter && !motion.cue && live ? { "data-pt-enter": "" } : {}), ...(triggers.length ? { "data-pt-triggers": JSON.stringify(triggers) } : {}), ...(hiddenFrom(triggers) ? { "data-pt-who": hiddenFrom(triggers) } : {}), ...(ctx.inScene && motion?.cue && motion.cue.from > 0 && live ? { "data-pt-cue-wait": "" } : {}), ...(p.cursorText && say(p.cursorText) ? { "data-pt-cursor-text": say(p.cursorText).slice(0, 24) } : {}), ...(onLooksOf(p.onLooks) ? { "data-pt-looks": onLooksOf(p.onLooks) } : {}) };
   // What the row fills in each copy of the card: the element's connections to the table's fields (rowsSpec.ts).
   const row = ctx.inRows ? rowBind(p.bind) : {};
   const rowWords = (ref: string | undefined, content: ReactNode) => (ref ? <span data-pt-row-text={ref}>{content}</span> : content);
@@ -181,7 +190,7 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
   // Its words in a piece of their own when its keyframes move them apart from it.
   const inner = (content: ReactNode) => (motion?.keys?.parts.inner ? <span className="pt-pc-in">{content}</span> : content);
   // An animated layer, or the light that follows the mouse (TreeMotion moves it).
-  const fx = motion?.fx ? <span className={`pt-fx pt-fx-${motion.fx.kind}`} aria-hidden="true" /> : motion?.hover?.kind === "spotlight" ? <span className="pt-spot" aria-hidden="true" /> : null;
+  const fx = motion?.fx ? <span className={`pt-fx pt-fx-${motion.fx.kind}`} aria-hidden="true" /> : motion?.hover?.kind === "spotlight" ? <span className="pt-spot" aria-hidden="true" /> : motion?.hover?.kind === "glare" ? <span className="pt-glare" aria-hidden="true" /> : null;
   const kids = (inside: TreeCtx = ctx) => (
     <>
       {before}
@@ -529,18 +538,29 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
     }
     case "lib": {
       // A piece of the owner's theme library (src/library, docs/themes-library-plan.ar.md): as the library made
-      // it, in the owner's own words (in this page's language) and colours.
+      // it, in the owner's own words (in this page's language) and colours, drawn in the direction the owner chose
+      // (as made, turned, or with the language the visitor reads).
       const item = libItem(p.item);
       if (!item) return null;
       const words: Record<string, string> = {};
       if (p.words && typeof p.words === "object" && !Array.isArray(p.words)) {
         for (const [from, to] of Object.entries(p.words as Record<string, unknown>).slice(0, 600)) {
           const v = say(to as never);
-          if (from.length <= 400 && typeof v === "string" && v.length <= 600) words[from] = v;
+          // (A text given back as the library wrote it — its English kept beside a translation — is no change.)
+          if (from.length <= 400 && typeof v === "string" && v.length <= 600 && v !== from) words[from] = v;
         }
       }
       const brand = say(p.brand);
-      return <div className={cls(node)} {...mark}><LibBlock item={item.id} kind={item.kind} madeUp={item.brand || undefined} minH={item.minH} js={item.js} css={item.css} version={LIB_CSS_VERSION} dir={p.dir === "rtl" ? "rtl" : "ltr"} words={words} colours={p.colours} families={p.families} brand={brand || undefined} textSize={typeof p.textSize === "number" ? p.textSize : undefined} drawnSize={typeof p.drawnSize === "number" ? p.drawnSize : undefined} draws={Boolean(item.draws)} fresh={Boolean(item.draws || item.fresh)} />{fx}</div>;
+      // Its cards that show the store's own products: each leads to its product, with its name, price and picture
+      // (a picture the owner put there themselves stays).
+      const cards = libProductsOf(p.products, ctx.productLookup, link, safeSrc);
+      const own = libPicturesOf(p.pictures, safeSrc, say);
+      const pictures = cards && Object.keys(cards.pictures).length ? { ...cards.pictures, ...own } : own;
+      // Where its parts lead, then its cards (each to its product, its bag button into the bag), then its buttons that
+      // do the store's own things (the bag, the search, the account, a product into the bag).
+      const acts = libActionsOf(p.actions, link);
+      const links = (cards && Object.keys(cards.links).length) || acts ? { ...libLinksOf(p.links, link), ...cards?.links, ...acts } : libLinksOf(p.links, link);
+      return <div className={cls(node)} {...mark}><LibBlock item={item.id} kind={item.kind} madeUp={item.brand || undefined} minH={item.minH} js={item.js} css={item.css} version={LIB_CSS_VERSION} dir={libDir(p.dir, ctx.lang)} words={words} colours={p.colours} families={p.families} brand={brand || undefined} textSize={typeof p.textSize === "number" ? p.textSize : undefined} drawnSize={typeof p.drawnSize === "number" ? p.drawnSize : undefined} draws={Boolean(item.draws)} fresh={Boolean(item.draws || item.fresh)} links={links} pictures={pictures} picturesCss={pictures ? libPicturesCss(node.id, pictures) : undefined} texts={cards && Object.keys(cards.texts).length ? cards.texts : undefined} forms={libFormsOf(p.forms, say)} lang={ctx.lang} />{fx}</div>;
     }
     case "showcase": {
       const spec = showcaseOf(p);

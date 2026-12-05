@@ -72,6 +72,12 @@ const scopeSelector = (sel, scope, page = ".lx-scope") =>
   splitSelectors(sel)
     .map((s) => s.trim())
     .map((s) => {
+      // The pictures a page change is drawn with (a Dynamic site's reveal: html[data-dy-vt]::view-transition-new(root))
+      // are the document's own, never inside a piece: kept as they are (the flag is only on while a piece reveals).
+      if (/::view-transition/.test(s)) return s;
+      // The page in a state (html[data-dy-vt] .dyn): the state stays on the page, the rest goes inside the piece.
+      const flagged = /^html(\[[^\]]+\])+\s+/.exec(s);
+      if (flagged) return `${flagged[0]}${scope} ${s.slice(flagged[0].length)}`;
       if (/^(:root|:host|html|body)$/.test(s) || /^(:root|html),?\s*:host$/.test(s)) return page;
       if (/^(html|:host)\s+/.test(s)) return s.replace(/^(html|:host)\s+/, `${scope} `);
       return `${scope} ${s}`;
@@ -111,6 +117,13 @@ const shopRules = (scope, part, page = ".lx-scope") => ({
         p = p.parent;
       }
       rule.selector = scopeSelector(rule.selector, scope, page);
+    });
+    // Tailwind's translate is two variables that start at a bare 0. The editor moves a part of a piece by adding
+    // to them (pageTree/css.ts libPlace: calc(var(--tw-translate-x) + …)), and a bare 0 can't be added to a
+    // length: they start at 0px.
+    root.walkDecls((d) => {
+      const at = d.parent?.type === "atrule" && d.parent.name === "property" ? d.parent.params.trim() : d.prop;
+      if (/^--tw-translate-[xyz]$/.test(at) && (d.prop === "initial-value" || d.prop === at) && d.value.trim() === "0") d.value = "0px";
     });
     root.walkDecls((d) => {
       let p = d.parent;
