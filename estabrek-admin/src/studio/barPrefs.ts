@@ -21,6 +21,26 @@ export const saveBar = (style: BarStyle) => {
   }
 };
 
+/**
+ * The small bar on the picked element (ElementBar.tsx, plan ر6): shown unless the owner hid it (from the bar itself;
+ * it comes back from the editor's layout, «شكل المحرر», or Ctrl+K). This browser's.
+ */
+const ELBAR_KEY = "studio.elbar";
+export const elementBarPref = (): boolean => {
+  try {
+    return localStorage.getItem(ELBAR_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+export const saveElementBar = (on: boolean) => {
+  try {
+    localStorage.setItem(ELBAR_KEY, on ? "on" : "off");
+  } catch {
+    // A browser that keeps nothing: the choice lasts while the editor is open.
+  }
+};
+
 /** A row of one of the bar's menus: what it is, and a line of what it does (MenuRowText). */
 export const MENU_ROW = "flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs text-white/85 hover:bg-white/6 disabled:opacity-30";
 
