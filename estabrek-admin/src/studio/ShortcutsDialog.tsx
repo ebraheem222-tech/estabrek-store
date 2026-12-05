@@ -28,6 +28,7 @@ const GROUPS: [title: string, rows: [keys: string, what: string][]][] = [
     ["Double-click", "اكتب جوّا الكلام|Write in the text|כתיבה בטקסט"],
   ]],
   ["التعديل|Editing|עריכה", [
+    ["Ctrl/⌘ + K", "شو بدك تعمل؟ بحث واحد: فعل، إضافة، إعداد، عنصر أو صفحة|What do you want to do? One search: an action, something to add, a setting, a thing or a page|מה תרצו לעשות? חיפוש אחד: פעולה, הוספה, הגדרה, רכיב או דף"],
     ["Ctrl/⌘ + Z", "تراجع|Undo|ביטול"],
     ["Ctrl/⌘ + Y", "إعادة|Redo|חזרה"],
     ["Ctrl/⌘ + C / X / V", "نسخ / قص / لصق|Copy / cut / paste|העתקה / גזירה / הדבקה"],

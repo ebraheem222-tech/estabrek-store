@@ -94,11 +94,15 @@ import { GlScenePanel } from "./GlScenePanel";
 import { GameStagePanel } from "./GameStagePanel";
 import { TrailPanel } from "./TrailPanel";
 import { SpacePanel } from "./SpacePanel";
-import { libCardParts, withLibWord } from "./library";
+import { LIB_ITEMS, LIB_KIND_NAME, libCardParts, libName, withLibWord } from "./library";
 import { ADDABLE, canHold, copyOf, dragLine, idMaker, isFree, newSection, reduceWidths, styleOp, twelfths } from "./columns";
 import { NEEDS, insertOps, makeNode, pageItemOf, type AddKind, type InsertCtx, type Spot, type Where } from "./insert";
 import { AddPanel } from "./AddPanel";
-import { addStylePref, saveAddStyle, type AddStyle } from "./addDoors";
+import { addCatalog } from "./addGroups";
+import { addStylePref, doorOf, noteAdd, saveAddStyle, type AddStyle } from "./addDoors";
+import { CommandBar } from "./CommandBar";
+import { modKey, whereOf, type Command } from "./commands";
+import { settingWhere, settingsIn, showSetting, type FoundSetting } from "./commandSettings";
 import { MediaLibraryModal } from "../components/media/MediaLibraryModal";
 import { VideoPickerModal } from "../components/media/VideoPickerModal";
 import { LookPanel, MotionPanel, VideoOverlayPanel } from "./LookPanels";
@@ -144,7 +148,7 @@ import { lightenAll } from "./focus/perfCost";
 import * as SpeedAPI from "../api/speed.api";
 import { BodyPanel, WORLD_HOSTS, WorldPanel, worldOfNode, worldOnOps, type BakedKeys } from "./PhysicsPanels";
 import { CodePanel, FormPanel } from "./FormPanels";
-import { InspectorGroup, InspectorJump, type InspectorGroupId } from "./InspectorNav";
+import { GROUP_ICON, InspectorGroup, InspectorJump, type InspectorGroupId } from "./InspectorNav";
 import { InspectorFold, type InspectorFoldState } from "./inspectorFold";
 import { BasicsCard } from "./BasicsCard";
 import { groupLine, opensOn, skipped } from "./basics";
@@ -363,6 +367,13 @@ function StudioDocument() {
   const [barStyle, setBarStyle] = useState<BarStyle>(barPref);
   const [barMenu, setBarMenu] = useState<string | null>(null);
   const [pubAttention, setPubAttention] = useState(false);
+  // The editor's one search, «شو بدك تعمل؟» (CommandBar.tsx, plan ر5): open or not, words it hands the settings'
+  // own search, and the store's pages (asked for once it opens).
+  const [cmdOpen, setCmdOpen] = useState(false);
+  // The result the search has marked (its id): a thing on the page is outlined there before it is picked.
+  const [cmdMark, setCmdMark] = useState<string | null>(null);
+  const [inspAsk, setInspAsk] = useState<{ q: string; n: number }>({ q: "", n: 0 });
+  const pagesQ = useQuery({ queryKey: ["pages"], queryFn: PagesAPI.listPages, enabled: cmdOpen });
   // The editor's side (ActRail.tsx): one panel beside a rail of actions, or the two columns it had. What the panel
   // shows, whether it is folded away, the look action's own tab, and what it showed before something was picked.
   const [panels, setPanels] = useState<PanelsStyle>(panelsPref);
@@ -1516,6 +1527,12 @@ function StudioDocument() {
   useEffect(() => {
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     const onDown = (e: KeyboardEvent) => {
+      // The editor's one search (ر5), from anywhere in it, written in or not (K wherever the keyboard's language has it).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+        return;
+      }
       // In focus mode Esc still steps out after a choice in a list or a tick (nothing is being written there).
       const picked = e.key === "Escape" && focus && (e.target instanceof HTMLSelectElement || (e.target instanceof HTMLInputElement && ["checkbox", "radio", "range", "color", "button"].includes(e.target.type)));
       if (picked) (e.target as HTMLElement).blur();
@@ -4140,6 +4157,9 @@ function StudioDocument() {
   /** What the top bar has on a computer and a phone has no room for. */
   const moreSheet = () => (
     <div className="space-y-4" data-testid="studio-more">
+      <button type="button" onClick={() => { setSheet(false); setCmdOpen(true); }} className={`flex w-full items-center gap-2 ${moreBtn()}`} data-testid="studio-cmd-open">
+        <span aria-hidden="true">🔎</span> {say("شو بدك تعمل؟|What do you want to do?|מה תרצו לעשות?")}
+      </button>
       {pageQ.data && pageQ.data.kind !== "block" ? <div className="-mx-3 -mt-3 border-b border-white/8"><PagePublicationStatus key={id} page={pageQ.data} lang={shopLang} hasDraft={Boolean(draft)} canPublish={canPublish} /></div> : null}
       {pageQ.data?.kind === "block" ? (
         <p className="rounded-lg bg-amber-300/10 px-3 py-2 text-xs leading-5 text-amber-100" data-testid="studio-block-banner">
@@ -4226,7 +4246,7 @@ function StudioDocument() {
         <div key={sheetView} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-sm" data-testid="studio-sheet-body">
           {sheetView === "settings" ? (
             <>
-              <InspectorJump watch={`${selected ?? ""}:${focus?.id ?? ""}`} sections fold tabs active={foldOpen} onActive={setInspGroup} onGroups={setInspGroups} />
+              <InspectorJump watch={`${selected ?? ""}:${focus?.id ?? ""}`} sections fold tabs active={foldOpen} onActive={setInspGroup} onGroups={setInspGroups} ask={inspAsk} />
               <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider>
             </>
           ) : sheetView === "add" ? (
@@ -4432,6 +4452,19 @@ function StudioDocument() {
       </button>
     )
   );
+  // The editor's one search (ر5): in the bar, as a box to press; as a row in a menu or the help.
+  const cmdHint = say(`بحث واحد لكل إشي: فعل، إضافة، إعداد، عنصر أو صفحة (${modKey()}+K)|One search for everything: an action, something to add, a setting, a thing or a page (${modKey()}+K)|חיפוש אחד לכול: פעולה, הוספה, הגדרה, רכיב או דף (${modKey()}+K)`);
+  const cmdButton = (asRow = false) => (asRow ? (
+    <button type="button" className={MENU_ROW} onClick={() => { setBarMenu(null); setCmdOpen(true); }} data-testid="studio-cmd-open-row">
+      <MenuRowText icon="🔎" name={say("شو بدك تعمل؟|What do you want to do?|מה תרצו לעשות?")} hint={cmdHint} />
+    </button>
+  ) : (
+    <button type="button" onClick={() => { setBarMenu(null); setCmdOpen(true); }} title={cmdHint} aria-keyshortcuts="Control+K Meta+K" className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-white/55 hover:bg-white/8 hover:text-white" data-testid="studio-cmd-open">
+      <span aria-hidden="true">🔎</span>
+      <span>{say("شو بدك تعمل؟|What do you want to do?|מה תרצו לעשות?")}</span>
+      <kbd className="hidden rounded-sm border border-white/10 px-1 text-[9px] leading-4 text-white/35 lg:inline" dir="ltr" data-testid="studio-cmd-keys">{modKey()} K</kbd>
+    </button>
+  ));
   /* The bar as it was: every control at once, in named groups. */
   const classicHeader = (
       <header className="flex flex-wrap items-center gap-2 border-b border-white/8 px-3 py-2" data-testid="studio-top" data-bar="classic">
@@ -4446,6 +4479,7 @@ function StudioDocument() {
             and the theme, then the draft and publishing at the end. A group's name shows on wide screens (and on
             the pointer resting on it on narrower ones). */}
         <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5" data-testid="studio-bar">
+          {cmdButton()}
           <BarGroup label={say("العرض|View|תצוגה")} id="view">
             {deviceGroup}
             {langGroup}
@@ -4510,6 +4544,7 @@ function StudioDocument() {
             {redoButton}
             {historyControl}
           </div>
+          {cmdButton()}
           <div className="flex items-center gap-1 rounded-xl border border-accent-400/20 bg-accent-500/[0.06] p-0.5" role="group" aria-label={say("الحفظ والنشر|Saving and publishing|שמירה ופרסום")} data-testid="studio-draft">
             <BarMenu
               id="state" open={barMenu} onOpen={setBarMenu} keep width="w-80"
@@ -4550,6 +4585,182 @@ function StudioDocument() {
     </div>
   ) : null;
 
+  /* ------------------------- «شو بدك تعمل؟» (CommandBar.tsx, commands.ts, plan ر5): the whole editor, found by name.
+     Built while the search is open, from what this store and this page have; each says where it lives in the
+     editor as it is now drawn (the calm bar or every button, one panel or two, a phone). */
+  const atTop = (...steps: string[]) => whereOf(say("الشريط فوق|The top bar|הסרגל העליון"), ...steps);
+  const atRail = (...steps: string[]) => whereOf(say("شريط الأفعال|The actions rail|סרגל הפעולות"), ...steps);
+  const atMore = (...steps: string[]) => whereOf(say("⋯ فوق|⋯ at the top|⋯ למעלה"), ...steps);
+  const atBottom = (...steps: string[]) => whereOf(say("تحت|At the bottom|למטה"), ...steps);
+  const atSide = (...steps: string[]) => whereOf(say("اللوحة على الجنب|The side panel|הלוח בצד"), ...steps);
+  const atUnder = (...steps: string[]) => whereOf(say("تحت الصفحة|Under the page|מתחת לדף"), ...steps);
+  const atTools = whereOf(say("تعديل|Edit|עריכה"), say("أدوات العنصر|The element's tools|כלי הרכיב"));
+  const W = {
+    steps: say("الخطوات|Steps|צעדים"),
+    page: say("الصفحة|The page|הדף"),
+    view: say("العرض|View|תצוגה"),
+    look: say("شكل المتجر|The store's look|מראה החנות"),
+    add: say("إضافة|Add|הוספה"),
+    help: say("مساعدة|Help|עזרה"),
+    motionTheme: say("الحركة والثيم|Motion and theme|תנועה ועיצוב"),
+  };
+  const deskOrPhone = (desk: string, onPhone: string) => (phone ? onPhone : desk);
+  const draftPlace = phone ? atMore(say("المسودة والمتجر|The draft and the store|הטיוטה והחנות")) : calm ? atTop(say("حالة الصفحة ▾|The page's state ▾|מצב הדף ▾")) : atTop(say("الحفظ والنشר|Saving and publishing|שמירה ופרסום"));
+  const viewPlace = phone ? atMore(W.view) : calm ? atUnder() : atTop(W.view);
+  const lookPlace = (tab: string) => (phone ? atBottom(tab) : onePanel ? atRail(W.look, tab) : atSide(tab));
+  const openLook = (tab: "theme" | "looks" | "styles") => {
+    if (phone) { if (tab === "theme") { setThemeOpen(true); openSheet("settings"); } else openSheet(tab); }
+    else if (onePanel) { setLookTab(tab); setAct("look"); setPanelOpen(true); }
+    else if (tab === "theme") setThemeOpen(true);
+    else setLeftTab(tab);
+  };
+  const openPanel = (a: "add" | "sections" | "help") => {
+    if (phone) return openSheet(a === "sections" ? "layers" : a === "add" ? "add" : "more");
+    if (onePanel) { setAct(a); setPanelOpen(true); }
+    else if (a === "add") setLeftTab("add");
+    else if (a === "sections") setLeftTab("layers");
+    else setKeysOpen(true);
+  };
+  /** The settings of what is picked, wherever the editor draws them now. */
+  const settingsRoot = () => document.querySelector(phone ? '[data-testid="studio-sheet-body"]' : '[data-testid="studio-info"]');
+  const openSettings = () => {
+    if (phone) openSheet("settings");
+    else if (onePanel && !beside) { setAct(selected && selected === index?.root ? "page" : "edit"); setPanelOpen(true); }
+    else if (beside) setInspOpen(true);
+  };
+  const goSetting = (f: FoundSetting) => {
+    openSettings();
+    if (f.group !== "top") {
+      if (foldOn) setFold({ for: selected, open: f.group });
+      else setInspGroup(f.group);
+    }
+    // The panel's own search steps aside, so the setting isn't hidden by an earlier one.
+    setInspAsk((a) => ({ q: "", n: a.n + 1 }));
+    showSetting(f, settingsRoot);
+  };
+  const settingCommands = (from?: Element): Command[] | null => {
+    if (!selected || !index) return null;
+    const root = from ?? settingsRoot();
+    if (!root?.querySelector("[data-insp-list]")) return null;
+    return settingsIn(root).map((f, i) => ({
+      id: `setting:${f.group}:${i}:${f.name}`, kind: "setting" as const, icon: f.group === "top" ? "★" : GROUP_ICON[f.group],
+      name: f.name, detail: f.value, where: settingWhere(f), words: f.text, weight: f.group === "top" ? 0.5 : 0,
+      run: () => goSetting(f),
+    }));
+  };
+  // No panel draws the settings now (another is open): the search draws them out of sight to read them.
+  const drawSettings = selected && index ? () => <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider> : undefined;
+  const commandList = (): Command[] => {
+    const mod = modKey();
+    const out: Command[] = [];
+    const push = (c: Omit<Command, "kind"> & { kind?: Command["kind"] }) => out.push({ kind: "do", ...c });
+    /* The page: publishing, the steps, the draft. */
+    push({ id: "do:publish", icon: "⇪", name: say("انشر الصفحة|Publish the page|פרסום הדף"), where: deskOrPhone(atTop(say("نشر|Publish|פרסום")), whereOf(say("فوق|At the top|למעלה"), say("نشر|Publish|פרסום"))), words: say("نشر المسودة|publish the draft|פרסום הטיוטה"), disabled: !canPublish || !draft || busy || labShown === "waiting", run: () => void askPublish() });
+    push({ id: "do:undo", icon: "↶", keys: `${mod}+Z`, name: say("تراجع خطوة|Undo a step|ביטול צעד"), where: deskOrPhone(atTop(W.steps), whereOf(say("فوق|At the top|למעלה"), "↶")), disabled: !canUndo || busy, run: () => void undoLast() });
+    push({ id: "do:redo", icon: "↷", keys: `${mod}+Y`, name: say("أعد الخطوة|Redo the step|חזרה על הצעד"), where: deskOrPhone(atTop(W.steps), whereOf(say("فوق|At the top|למעלה"), "↷")), disabled: !canRedo || busy, run: () => void redoLast() });
+    push({ id: "do:history", icon: "☰", name: say("كل الخطوات (السجل)|Every step (the history)|כל הצעדים (היסטוריה)"), where: deskOrPhone(atTop(W.steps, "☰"), atMore(W.page)), disabled: (!canUndo && !canRedo) || busy, run: () => { if (phone) openSheet("more"); setHistoryOpen(true); } });
+    if (draft) push({ id: "do:discard", icon: "↺", name: say("ارمِ المسودة (التغييرات من آخر نشر)|Discard the draft (the changes since the last publish)|מחיקת הטיוטה (השינויים מאז הפרסום)"), where: draftPlace, disabled: busy, run: () => setAsking({ kind: "discard" }) });
+    if (storeHref) push({ id: "do:store", icon: "↗", name: say("افتح الصفحة بالمتجر|Open the page in the store|פתיחת הדף בחנות"), where: draftPlace, words: say("معاينة المنشور|the published page|הדף שפורסם"), run: () => { window.open(storeHref, "_blank", "noopener,noreferrer"); } });
+    /* What the page is shown on, and in which language. */
+    for (const k of Object.keys(DEVICES) as Device[]) push({ id: `do:device:${k}`, icon: "🖥", name: `${say("اعرضها على|Show it on|הצגה ב")} ${DEVICES[k].label()}`, where: phone ? atMore(say("حجم الشاشة|Screen size|גודל מסך")) : calm ? atTop(`🖥 ${say("الشاشة ▾|The screen ▾|המסך ▾")}`) : atTop(W.view), words: say("شاشة جهاز|screen device|מסך מכשיר"), disabled: device === k || busy, run: () => setDevice(k) });
+    if (langs.enabled.length > 1) for (const l of langs.enabled) push({ id: `do:lang:${l}`, icon: "🌐", name: `${say("اعرض الصفحة بـ|Show the page in|הצגת הדף ב")}${LANG_NAME[l]}`, where: phone ? atMore(say("لغة الصفحة|Page language|שפת הדף")) : calm ? atTop(`🖥 ${say("الشاشة ▾|The screen ▾|המסך ▾")}`) : atTop(W.view), words: say("لغة|language|שפה"), disabled: shopLang === l || busy, run: () => setLang(l) });
+    /* The store's look, the page's settings and motion, the sections, adding. */
+    push({ id: "do:theme", icon: "🎨", name: say("ألوان المتجر وخطوطه (الثيم)|The store's colours and fonts (the theme)|הצבעים והגופנים של החנות (ערכת העיצוב)"), where: phone ? atMore(W.page) : onePanel ? atRail(W.look, say("الثيم|Theme|ערכה")) : calm ? atTop("⋯") : atTop(W.motionTheme), run: () => openLook("theme") });
+    push({ id: "do:looks", icon: "◐", name: say("أشكال جاهزة للّي مختار|Ready looks for what is picked|מראות מוכנים למה שנבחר"), where: lookPlace(say("الأشكال|Looks|מראות")), run: () => openLook("looks") });
+    push({ id: "do:styles", icon: "Aa", name: say("ستايلات الكلام والأزرار، والمتغيّرات|Text and button styles, and the variables|סגנונות טקסט וכפתורים, והמשתנים"), where: lookPlace(say("الستايلات|Styles|סגנונות")), run: () => openLook("styles") });
+    if (index) push({ id: "do:page", icon: "⚙", name: say("إعدادات الصفحة|The page's settings|הגדרות הדף"), where: phone ? atBottom(say("الإعدادات|Settings|הגדרות")) : onePanel ? atRail(W.page) : atSide(say("الطبقات|Layers|שכבות"), W.page), run: () => { select(index.root, true); if (phone) openSheet("settings"); else if (onePanel) { setAct("page"); setPanelOpen(true); } } });
+    push({ id: "do:pageMotion", icon: "➜", name: tr("حركة الصفحة", "Page motion"), where: phone ? atMore(W.page) : onePanel ? atRail(W.page) : calm ? atTop("⋯") : atTop(W.motionTheme), words: say("سكرول ناعم، دخول الأقسام|smooth scrolling, sections coming in|גלילה חלקה, כניסת מקטעים"), disabled: !index, run: () => { openPageMotion(); if (phone) openSheet("settings"); } });
+    push({ id: "do:sections", icon: "☰", name: say("أقسام الصفحة وترتيبها (الطبقات)|The page's sections and their order (the layers)|מקטעי הדף וסדרם (שכבות)"), where: phone ? atBottom(say("الطبقات|Layers|שכבות")) : onePanel ? atRail(say("الأقسام|Sections|מקטעים")) : atSide(say("الطبقات|Layers|שכבות")), words: say("ترتيب إخفاء قفل|order hide lock|סדר הסתרה נעילה"), run: () => openPanel("sections") });
+    push({ id: "do:addPanel", icon: "+", name: say("لوحة الإضافة: كل اللي بينضاف|The Add panel: all there is to add|לוח ההוספה: כל מה שאפשר להוסיף"), where: phone ? atBottom(W.add) : onePanel ? atRail(W.add) : atTop(`+ ${W.add}`), run: () => openPanel("add") });
+    push({ id: "do:templates", icon: "▥", name: say("قوالب كاملة (معرض القوالب)|Whole templates (the gallery)|תבניות שלמות (הגלריה)"), where: whereOf(W.add, say("قوالب كاملة|Whole templates|תבניות שלמות")), disabled: !index || busy, run: () => setTemplatesOpen(true) });
+    push({ id: "do:library", icon: "◈", name: say("مكتبة الثيمات|The theme library|ספריית העיצובים"), where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים")), words: say("مواقع كاملة وأقسام|whole websites and sections|אתרים שלמים ומקטעים"), disabled: busy, run: () => setLibraryOpen(true) });
+    push({ id: "do:dynamic", icon: "◑", name: say("ثيم ديناميكي (بيغيّر شكله بكبسة)|A dynamic theme (its whole look changes in a press)|ערכה דינמית (כל המראה מתחלף בלחיצה)"), where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים")), disabled: busy, run: () => setDynamicOpen(true) });
+    /* The view and how the canvas is worked. */
+    push({ id: "do:live", icon: motionLive ? "❚❚" : "▶", name: motionLive ? say("وقّف الحركة بالصفحة|Stop the motion on the page|עצירת התנועה בדף") : say("شغّل كل الحركة بالصفحة|Play all the motion on the page|הפעלת כל התנועה בדף"), where: phone ? atMore(W.page) : calm ? atUnder() : atTop(W.motionTheme), run: toggleLive });
+    push({ id: "do:fit", icon: "⤢", keys: `${mod}+0`, name: say("الصفحة كلها بالشاشة|The whole page on screen|כל הדף במסך"), where: viewPlace, words: say("ملاءمة|fit|התאמה"), run: fit });
+    push({ id: "do:zoomIn", icon: "+", keys: `${mod}++`, name: say("كبّر المعاينة|Zoom the preview in|הגדלת התצוגה"), where: viewPlace, run: () => zoomBy(1.25) });
+    push({ id: "do:zoomOut", icon: "−", keys: `${mod}+−`, name: say("صغّر المعاينة|Zoom the preview out|הקטנת התצוגה"), where: viewPlace, run: () => zoomBy(1 / 1.25) });
+    push({ id: "do:refresh", icon: "↻", name: say("حدّث المعاينة|Refresh the preview|רענון התצוגה"), where: viewPlace, disabled: busy || !layout, run: () => void reload() });
+    for (const [mode, name] of [["free", say("حرّك وين ما بدك (تحريك حر)|Move anywhere (free move)|הזזה לכל מקום (הזזה חופשית)")], ["flow", say("العناصر ورا بعض (ترتيب)|Things one after another (flow)|רכיבים אחד אחרי השני (סידור)")]] as const) push({ id: `do:mode:${mode}`, icon: mode === "free" ? "✥" : "☷", name, where: phone ? atMore(tr("طريقة التحريك", "Positioning mode")) : calm ? atUnder() : atTop(say("التعديل|Editing|עריכה")), disabled: canvasMode === mode || busy, run: () => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); } });
+    push({ id: "do:deep", icon: "◎", name: deepSelection ? say("الكبسة بتختار العنصر كله (وقّف التحديد الداخلي)|A click picks the whole thing (deep selection off)|לחיצה בוחרת את הכול (בחירה עמוקה כבויה)") : say("الكبسة بتختار الأجزاء الصغيرة (تحديد داخلي)|A click picks the small parts (deep selection)|לחיצה בוחרת את החלקים הקטנים (בחירה עמוקה)"), where: phone ? atMore(W.page) : calm ? atUnder() : atTop(say("التعديل|Editing|עריכה")), run: toggleDeep });
+    push({ id: "do:shortcuts", icon: "⌨", keys: "?", name: say("اختصارات المحرر|Editor shortcuts|קיצורי העורך"), where: onePanel ? atRail(W.help) : calm ? atTop("⋯") : atTop(say("التعديل|Editing|עריכה")), run: () => setKeysOpen(true) });
+    if (onePanel) push({ id: "do:help", icon: "؟", name: say("وين بلاقي كل إشي|Where everything is|איפה כל דבר"), where: atRail(W.help), run: () => openPanel("help") });
+    if (!phone) {
+      const layoutAt = onePanel ? atRail(W.help, say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? atTop("⋯") : atTop();
+      push({ id: "do:panels", icon: onePanel ? "▥" : "▯", name: onePanel ? say("لوحتين عالجنبين|Two panels at the sides|שני לוחות בצדדים") : say("لوحة وحدة وشريط أفعال|One panel and a rail of actions|לוח אחד וסרגל פעולות"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setPanelsStyle(onePanel ? "two" : "one") });
+      push({ id: "do:bar", icon: "▤", name: calm ? say("كل الأزرار فوق|Every button on top|כל הכפתורים למעלה") : say("شريط هادي|Calm bar|סרגל רגוע"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setBar(calm ? "classic" : "calm") });
+    }
+    /* The store's own design documents, and its pages. */
+    if (ownedDesign?.mode === "cms") {
+      for (const [key, name] of [["homeId", tr("الصفحة الرئيسية", "Home page")], ["headerId", tr("الهيدر", "Header")], ["footerId", tr("الفوتر", "Footer")]] as const) {
+        const doc = ownedDesign[key];
+        if (doc && doc !== id) push({ id: `do:doc:${key}`, icon: "↗", name: `${say("افتح|Open|פתיחת")} ${name}`, where: phone ? atMore(tr("أجزاء التصميم", "Design documents")) : atTop(tr("أجزاء التصميم", "Design documents")), run: () => navigate(`/studio/${doc}`) });
+      }
+      push({ id: "do:template", icon: "▦", name: tr("اختيار قالب آخر", "Choose another template"), where: phone ? atMore(tr("أجزاء التصميم", "Design documents")) : atTop(tr("أجزاء التصميم", "Design documents")), run: () => navigate("/setup") });
+    }
+    push({ id: "do:pages", icon: "→", name: say("كل صفحات المتجر|All the store's pages|כל דפי החנות"), where: phone ? whereOf(say("فوق|At the top|למעלה"), "→") : atTop(`→ ${tr("الصفحات", "Pages")}`), run: () => navigate("/admin/pages") });
+    /* What is picked: its own moves, and its tools. */
+    if (selected && index && selFree && selFree.type !== "page" && !multi) {
+      const name = label(selected);
+      if (WRITABLE.has(selFree.type) || partContentOf(selected)) push({ id: "do:el:write", icon: "✎", keys: "Enter", name: `${say("اكتب بـ|Write in|כתיבה ב")}«${name}»`, where: say("الصفحة: كبستين عليه|On the page: a double click on it|בדף: לחיצה כפולה עליו"), run: () => startText(selected) });
+      push({ id: "do:el:copy", icon: "⧉", keys: `${mod}+D`, name: `${say("كرّر|Duplicate|שכפול")} «${name}»`, where: atTools, disabled: busy || !loose.length, run: duplicateChosen });
+      push({ id: "do:el:up", icon: "↑", name: `${say("طلّع لفوق|Move up|הזזה למעלה")} «${name}»`, where: atTools, disabled: busy || selPos <= 0, run: () => nudge(selected, -1) });
+      push({ id: "do:el:down", icon: "↓", name: `${say("نزّل لتحت|Move down|הזזה למטה")} «${name}»`, where: atTools, disabled: busy || selPos < 0 || selPos >= selSiblings.length - 1, run: () => nudge(selected, 1) });
+      push({ id: "do:el:delete", icon: "🗑", keys: "Delete", name: `${say("احذف|Delete|מחיקת")} «${name}»`, where: atTools, disabled: busy || !loose.length, run: () => setAsking({ kind: "delete", nodeId: selected, name, tree: true }) });
+      if (shapeOf(selected) && focus?.id !== selected) push({ id: "do:el:focus", icon: "⤢", keys: "F", name: `${say("افتح لحاله|Open on its own|פתיחה לבד")} «${name}»`, where: atTools, run: () => { openFocus(selected); } });
+      const holder = parentOf(selected);
+      if (holder) push({ id: "do:el:parent", icon: "⇡", keys: "Esc", name: `${say("اختار اللي حواليه|Pick what holds it|בחירת מה שמכיל אותו")}: ${label(holder)}`, where: say("الصفحة|The page|הדף"), run: () => select(holder, true) });
+      if (!focus) for (const t of elementTools(selFree, nodeOf(selNode?.parentId), selNode?.parentId && selNode.parentId !== index.root ? label(selNode.parentId) : "")) push({ id: `do:tool:${t.id}`, icon: t.icon, name: t.label, where: atTools, words: t.hint, disabled: busy && (t.go.kind === "worldOn" || t.go.kind === "sceneFromVideo"), run: () => runTool(t) });
+    }
+    /* Everything the Add panel offers, added where it would be now (its door said as the panel shows it). */
+    if (index) {
+      for (const { kind, name, mark, group, groupKey } of addCatalog()) {
+        const { door, part } = doorOf(kind, groupKey);
+        out.push({
+          id: `add:${kind}`, kind: "add", icon: mark, name: `${say("ضيف|Add|הוספת")} ${name}`,
+          where: addDoors ? whereOf(W.add, say(door.name), part && door.parts.length > 1 ? say(part.name) : "") : whereOf(W.add, group),
+          words: `${kind} ${group}`, disabled: busy || !canAdd(kind, addWhereNow),
+          run: () => { noteAdd(kind); addKind(kind); },
+        });
+      }
+      // …and the theme library's pieces, as the Add panel's search finds them (its own words, kind, mood and tags).
+      for (const it of LIB_ITEMS) {
+        const kind = `lib:${it.id}` as const;
+        out.push({
+          id: `add:${kind}`, kind: "add", icon: it.kind === "site" ? "◈" : "❖", name: `${say("ضيف|Add|הוספת")} ${libName(it)}`,
+          where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים"), say(LIB_KIND_NAME[it.kind] ?? it.kind)),
+          // (After the Add panel's own things when both answer.)
+          words: [it.kind, it.cat ?? "", it.blurb ?? "", ...(it.tags ?? [])].join(" "), weight: -1, disabled: busy || !canAdd(kind, addWhereNow),
+          run: () => { noteAdd(kind); addKind(kind); },
+        });
+      }
+      /* What is on the page, by its name, its words and its kind. */
+      let things = 0;
+      for (const [nid, n] of index.nodes) {
+        if (nid === index.root) continue;
+        if (++things > 600) break;
+        const steps: string[] = [];
+        for (let up: string | null = n.parentId; up && up !== index.root && steps.length < 4; up = index.nodes.get(up)?.parentId ?? null) steps.unshift(crumb(up));
+        out.push({ id: `el:${nid}`, kind: "element", icon: nid === selected ? "●" : "◻", name: label(nid) || typeLabel(n.node.type), where: whereOf(say("الصفحة|The page|הדף"), ...steps), words: n.node.type, run: () => { select(nid, true); if (phone) setSheet(false); } });
+      }
+      // …and what is inside the old sections, the scenes and the theme library's pieces: their fields, parts and the
+      // words they show (as the page measured them).
+      let inner = 0;
+      for (const [sid, x] of extras) {
+        if (++inner > 400) break;
+        const steps = pathTo(index, sid, up).slice(1, -1).slice(-4).map(crumb);
+        const said = x.kind === "detail" ? (x.words ?? []).map((w) => w.shown).join(" ") : x.kind === "auto" ? x.label ?? "" : "";
+        out.push({ id: `el:${sid}`, kind: "element", icon: sid === selected ? "●" : "◇", name: label(sid) || crumb(sid), where: whereOf(say("الصفحة|The page|הדף"), ...steps), words: `${x.kind} ${said}`, run: () => { select(sid, true); if (phone) setSheet(false); } });
+      }
+    }
+    /* The store's other pages (its saved blocks and components have their own place). */
+    for (const pg of pagesQ.data ?? []) {
+      if (pg.id === id || pg.kind === "block" || pg.kind === "component") continue;
+      out.push({ id: `page:${pg.id}`, kind: "page", icon: "📄", name: pg.name || pg.slug, where: pg.slug, words: pg.kind ?? "", run: () => navigate(`/admin/pages/${encodeURIComponent(pg.id)}`) });
+    }
+    return out;
+  };
+
   /* ------------------------------------ the one panel (ActRail.tsx): what the owner asked to do, and nothing else */
   // The settings are in the panel (docked) unless the owner keeps them floating beside the element.
   const docked = onePanel && !beside;
@@ -4584,6 +4795,7 @@ function StudioDocument() {
                   sections={sections} fold={foldOn} active={foldOn ? foldOpen : inspGroup} onActive={setInspGroup} onGroups={setInspGroups}
                   onSections={(on) => { setSections(on); saveSections(on); }}
                   dock={dock} onDock={wide ? (d) => { setDock(d); saveDock(d); } : undefined}
+                  ask={inspAsk}
                 />
                 {act === "page" && ownedDesign?.mode === "cms" ? <div className="mb-3">{designDocs(true)}</div> : null}
                 <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider>
@@ -4625,6 +4837,7 @@ function StudioDocument() {
                 </>
               ) : (
                 <div className="space-y-3 text-sm" data-testid="studio-help">
+                  <div className="rounded-xl border border-accent-400/25 bg-accent-500/[0.06] p-1">{cmdButton(true)}</div>
                   <ToolsGuide />
                   {calm ? shortcutsButton(true) : null}
                   <div className="space-y-1 rounded-xl border border-white/8 p-2">
@@ -4808,6 +5021,7 @@ function StudioDocument() {
               )) : null}
               {selNode?.parentId ? outline(selNode.parentId, "parent") : null}
               {hovered && hovered !== selected ? outline(hovered, "hover") : null}
+              {cmdOpen && cmdMark?.startsWith("el:") && cmdMark.slice(3) !== selected && cmdMark.slice(3) !== hovered ? outline(cmdMark.slice(3), "hover") : null}
               {outline(selected, "selected")}
               {more.filter((x) => x !== selected).map((x) => outline(x, "selected"))}
               {marquee ? <div className="pointer-events-none absolute border border-sky-400 bg-sky-400/10" style={rel(boxOf(marquee.a, marquee.b))} data-testid="studio-marquee" /> : null}
@@ -5116,6 +5330,13 @@ function StudioDocument() {
             );
           })()}
           {keysOpen ? <ShortcutsDialog onClose={() => setKeysOpen(false)} /> : null}
+          {cmdOpen ? (
+            <CommandBar
+              onClose={() => setCmdOpen(false)} commands={commandList()} settings={settingCommands} drawSettings={drawSettings} onMark={setCmdMark}
+              suggest={["do:addPanel", "add:section", "do:theme", "do:sections", "do:publish"]}
+              addNote={index ? `${say("بينضاف|Goes|נוסף")} ${addTarget}` : undefined}
+            />
+          ) : null}
           <Guides
             guides={guides}
             gaps={dragView?.marks.length ? dragView.marks : altHeld && selShape && hovered && hovered !== selected && shapeOf(hovered) ? gapsBetween(selShape.box, shapeOf(hovered)!.box) : []}
@@ -5192,6 +5413,7 @@ function StudioDocument() {
             onSections={(on) => { setSections(on); saveSections(on); }}
             dock={dock} onDock={wide ? (d) => { setDock(d); saveDock(d); } : undefined}
             onHide={besidePlaced ? besideToggle : undefined}
+            ask={inspAsk}
           />
           <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider>
         </aside>

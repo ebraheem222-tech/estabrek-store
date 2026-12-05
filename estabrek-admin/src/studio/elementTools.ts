@@ -105,6 +105,7 @@ export function elementTools(node: PageTreeNode, parent?: PageTreeNode | null, p
 
 /** Where the bigger tools are, for the inspector with nothing selected: what it is, and the way to it. */
 export const TOOL_GUIDE: Array<[icon: string, what: string, where: string]> = [
+  ["🔎", "أي إشي بالاسم: فعل، إضافة، إعداد، عنصر أو صفحة|Anything by name: an action, something to add, a setting, a thing or a page|כל דבר לפי שם: פעולה, הוספה, הגדרה, רכיב או דף", "Ctrl+K، أو «شو بدك تعمل؟» بالشريط فوق|Ctrl+K, or «What do you want to do?» in the top bar|Ctrl+K, או «מה תרצו לעשות?» בסרגל העליון"],
   ["✂", "تعديل الصور|Editing pictures|עריכת תמונות", "اختار صورة ← «عدّل الصورة»|Pick a picture → «Edit the picture»|בחר תמונה ← «ערוך את התמונה»"],
   ["🎨", "ألوان من صورة، وتركيزها على موضوعها|Colours from a picture, and its focus on its subject|צבעים מתמונה, ומיקוד בנושא שלה", "اختار صورة ← «ألوان من الصورة»؛ والتركيز من الشكل ← «لاقي الموضوع لحالك»|Pick a picture → «Colours from the picture»; the focus under Look → «Find the subject»|בחר תמונה ← «צבעים מהתמונה»; המיקוד תחת מראה ← «מצא את הנושא»"],
   ["🌊", "تأثير حيّ على صورة (تموّج، سائل، كشف)|A live effect on a picture (ripple, liquid, reveal)|אפקט חי על תמונה (אדוות, נוזלי, חשיפה)", "اختار صورة ← «تأثير حيّ عليها»|Pick a picture → «A live effect on it»|בחר תמונה ← «אפקט חי עליה»"],
