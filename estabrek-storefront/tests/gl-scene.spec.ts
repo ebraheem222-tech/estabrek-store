@@ -156,7 +156,7 @@ test("from the editor: added from the Add panel, built from a ready design, its 
   await page.locator('[data-testid="studio-tool"][data-tool="gl-build"]').click();
   const panel = page.getByTestId("studio-gl");
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId("studio-gl-preset")).toHaveCount(43);
+  await expect(panel.getByTestId("studio-gl-preset")).toHaveCount(93);
   await panel.locator('[data-testid="studio-gl-preset"][data-preset="galaxy"]').click();
   await expect.poll(async () => (await glNode()).props.gl.layers[0].shapes).toEqual(["galaxy"]);
   await ready();

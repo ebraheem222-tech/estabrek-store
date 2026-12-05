@@ -8,6 +8,12 @@
 export const SHADER_KIND_LIST = [
   "aurora", "plasma", "ocean", "ink", "caustic", "chrome", "hole", "portal", "synth", "terrain", "rift",
   "sun", "mesh", "dither", "bubbles", "cells", "kaleido", "mandel", "oil", "raymarch", "tunnel", "gem",
+  // Fifty more (shaderGlslMore.ts): sky and nature, space and light, liquids and materials, patterns, digital and retro.
+  "clouds", "storm", "rainglass", "fire", "magma", "dunes", "deepsea", "mist", "blizzard", "sakura",
+  "nebula", "hyperspace", "pulsar", "eclipse", "lensing", "comets", "jupiter", "spotlights", "neon", "prism",
+  "silk", "marble", "gold", "frosted", "ripples", "smoke", "pearl", "holo", "lights", "lavalamp",
+  "hexgrid", "truchet", "moire", "zellige", "opart", "zebra", "checker", "spiro", "stained", "halftone",
+  "matrix", "glitch", "crt", "circuit", "radar", "vhs", "stream", "wireframe", "demo", "julia",
   // Physics and generative canvases (fxEngines.ts), drawn in 2D.
   "cloth", "murmuration", "sand", "magnetic", "newton", "flow", "arcs", "constellation", "galaxy", "koi", "field", "goo", "earth", "solar",
 ] as const;

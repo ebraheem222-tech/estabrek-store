@@ -6,6 +6,8 @@ import type { PageDraft, PageDraftOp, PageTreeNode } from "../api/pages.api";
 import { glSceneOf } from "../../../estabrek-storefront/src/pageTree/glScene";
 import { GlScenePanel } from "./GlScenePanel";
 import { GL_PRESETS, randomScene } from "./glPresets";
+import { MORE_GL_PRESETS } from "./glPresetsMore";
+import { MORE_SHADERS } from "../../../estabrek-storefront/src/pageTree/shaderGlslMore";
 import { newElement } from "./columns";
 import { simulate } from "./draft";
 import { elementTools } from "./elementTools";
@@ -48,6 +50,13 @@ describe("a WebGL scene in the editor", () => {
     let seed = 1;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 40; i++) expect(read(randomScene(rand))?.layers.length).toBeGreaterThan(0);
+  });
+
+  it("the fifty newer designs each stand on one of the fifty newer shaders, every one of them used", () => {
+    expect(MORE_GL_PRESETS).toHaveLength(50);
+    const shaders = MORE_GL_PRESETS.map((p) => read(p.gl)!.bg);
+    for (const bg of shaders) expect(bg.kind).toBe("shader");
+    expect(new Set(shaders.map((bg) => bg.shader))).toEqual(new Set(Object.keys(MORE_SHADERS)));
   });
 
   it("a ready design, a form that morphs into the owner's words, a flow, how many, the background, the pointer and the scroll", () => {
