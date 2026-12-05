@@ -100,13 +100,13 @@ describe("the bar on the picked element", () => {
     expect(screen.getByRole("button", { name: "كل إعداداته" })).toHaveTextContent("الإعدادات");
   });
 
-  it("draws the words' size between A− and A+, and hides itself with ✕", () => {
+  it("draws the words' size between A− and A+, and puts itself away with ✕", () => {
     const onHide = vi.fn();
     const { run } = draw({ acts: [{ act: "write" }, { act: "smaller" }, { act: "bigger" }, { act: "settings" }], size: 32, onHide });
     expect(screen.getByTestId("studio-elbar-size")).toHaveTextContent("32");
     fireEvent.click(screen.getByRole("button", { name: "كبّر الكلام" }));
     expect(run).toHaveBeenLastCalledWith("bigger");
-    fireEvent.click(screen.getByRole("button", { name: "خبّي هالشريط" }));
+    fireEvent.click(screen.getByRole("button", { name: "خبّي الشريط لهالعنصر" }));
     expect(onHide).toHaveBeenCalledOnce();
   });
 

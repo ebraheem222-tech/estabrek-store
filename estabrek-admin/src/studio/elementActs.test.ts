@@ -72,47 +72,45 @@ describe("where the bar goes", () => {
   const area = { w: 1000, h: 700 };
   const bar = { w: 240, h: 30 };
 
-  it("at the element's far corner, on the row of its name", () => {
-    // Right to left: the name at the right corner, the bar at the left one, ending where the name does (over the element).
+  it("at the element's far corner, on the row of its name, right over the element", () => {
+    // Right to left: the name at the right corner, the bar at the left one, ending where the name does.
     const box = { x: 100, y: 200, w: 700, h: 80 };
     const name = { x: 650, y: 176, w: 150, h: 20 };
-    expect(placeBar(box, bar, name, area, true)).toEqual({ x: 100, y: 166, place: "row" });
+    expect(placeBar(box, bar, name, area, true)).toEqual({ x: 100, y: 166, place: "row", rank: 1 });
     // Left to right: mirrored.
-    expect(placeBar(box, bar, { ...name, x: 100 }, area, false)).toEqual({ x: 560, y: 166, place: "row" });
+    expect(placeBar(box, bar, { ...name, x: 100 }, area, false)).toEqual({ x: 560, y: 166, place: "row", rank: 1 });
+    // A handle on its corner: a little higher, still right over it.
+    expect(placeBar(box, bar, name, area, true, [{ x: 95, y: 194, w: 10, h: 10 }])).toEqual({ x: 100, y: 160, place: "row", rank: 1 });
+    // Its turning knob in its middle, far from the bar: nothing changes.
+    expect(placeBar(box, bar, name, area, true, [{ x: 444, y: 168, w: 12, h: 12 }])).toEqual({ x: 100, y: 166, place: "row", rank: 1 });
   });
 
-  it("a row higher where the element is too narrow for both, under it at the top of the canvas, inside it when there is no room", () => {
-    const narrow = { x: 400, y: 200, w: 80, h: 40 };
-    const name = { x: 330, y: 176, w: 150, h: 20 };
-    expect(placeBar(narrow, bar, name, area, true)).toEqual({ x: 400, y: 142, place: "above" });
-    // At the top of the canvas, its name drawn inside it: on that row, inside, at the far corner.
-    expect(placeBar({ x: 100, y: 10, w: 700, h: 80 }, bar, { x: 650, y: 10, w: 150, h: 20 }, area, true)).toEqual({ x: 100, y: 10, place: "inside" });
-    // …with room over it still: over it.
-    expect(placeBar({ x: 100, y: 40, w: 700, h: 80 }, bar, { x: 650, y: 40, w: 150, h: 20 }, area, true)).toEqual({ x: 100, y: 6, place: "row" });
-    // At the very top, narrow: under it, clear of the «+ إضافة بعد» pill.
-    expect(placeBar({ x: 400, y: 4, w: 80, h: 40 }, bar, { x: 330, y: 4, w: 150, h: 20 }, area, true)).toEqual({ x: 400, y: 60, place: "below" });
-    // As tall as the canvas and as narrow as its name: inside it, under its name.
-    expect(placeBar({ x: 400, y: 0, w: 100, h: 700 }, bar, { x: 350, y: 0, w: 150, h: 20 }, area, true)).toEqual({ x: 400, y: 24, place: "inside" });
-  });
-
-  it("keeps clear of what is pressed around the element: its turning knob, its handles, the «+ إضافة» pills", () => {
-    // A narrow button: a row over its name, but its turning knob stands there, over its middle: over the knob.
+  it("over the element before under it (what is under it is pressed next): over what stands on its row, or a row higher", () => {
     const button = { x: 400, y: 200, w: 80, h: 40 };
     const name = { x: 330, y: 176, w: 150, h: 20 };
-    const knob = { x: 434, y: 168, w: 12, h: 12 };
-    expect(placeBar(button, bar, name, area, true, [knob])).toEqual({ x: 400, y: 134, place: "above" });
-    // A wide one: its knob is in its middle, far from the bar at its corner; its corner handle is lifted over.
+    // Narrower than its name and the bar: a row over its name; over its turning knob too.
+    expect(placeBar(button, bar, name, area, true)).toEqual({ x: 400, y: 142, place: "above", rank: 4 });
+    expect(placeBar(button, bar, name, area, true, [{ x: 434, y: 168, w: 12, h: 12 }])).toEqual({ x: 400, y: 134, place: "above", rank: 4 });
+    // A wide one with the «+ إضافة قبل» pill on its row: over the pill.
     const wide = { x: 100, y: 200, w: 700, h: 80 };
-    expect(placeBar(wide, bar, { x: 650, y: 176, w: 150, h: 20 }, area, true, [{ x: 444, y: 168, w: 12, h: 12 }])).toEqual({ x: 100, y: 166, place: "row" });
-    expect(placeBar(wide, bar, { x: 650, y: 176, w: 150, h: 20 }, area, true, [{ x: 95, y: 194, w: 10, h: 10 }])).toEqual({ x: 100, y: 160, place: "row" });
-    // Under the element, under the «+ إضافة بعد» pill.
-    expect(placeBar({ x: 400, y: 4, w: 80, h: 40 }, bar, { x: 330, y: 4, w: 150, h: 20 }, area, true, [{ x: 380, y: 50, w: 100, h: 20 }])).toEqual({ x: 400, y: 74, place: "below" });
+    expect(placeBar(wide, bar, { x: 650, y: 176, w: 150, h: 20 }, area, true, [{ x: 200, y: 186, w: 80, h: 20 }])).toEqual({ x: 100, y: 152, place: "row", rank: 3 });
+  });
+
+  it("at the top of the canvas, inside the element on its name's row; under it, past a pill; inside it where there is room nowhere else", () => {
+    // Its name drawn inside it: on that row, inside, at the far corner.
+    expect(placeBar({ x: 100, y: 10, w: 700, h: 80 }, bar, { x: 650, y: 10, w: 150, h: 20 }, area, true)).toEqual({ x: 100, y: 10, place: "inside", rank: 2 });
+    // …with room over it still: over it.
+    expect(placeBar({ x: 100, y: 40, w: 700, h: 80 }, bar, { x: 650, y: 40, w: 150, h: 20 }, area, true)).toEqual({ x: 100, y: 6, place: "row", rank: 1 });
+    // Narrow at the very top: right under it; under the «+ إضافة بعد» pill when it is there.
+    expect(placeBar({ x: 400, y: 4, w: 80, h: 40 }, bar, { x: 330, y: 4, w: 150, h: 20 }, area, true)).toEqual({ x: 400, y: 50, place: "below", rank: 5 });
+    expect(placeBar({ x: 400, y: 4, w: 80, h: 40 }, bar, { x: 330, y: 4, w: 150, h: 20 }, area, true, [{ x: 380, y: 50, w: 100, h: 20 }])).toEqual({ x: 400, y: 74, place: "below", rank: 6 });
+    // As tall as the canvas and as narrow as its name: inside it, under its name.
+    expect(placeBar({ x: 400, y: 0, w: 100, h: 700 }, bar, { x: 350, y: 0, w: 150, h: 20 }, area, true)).toEqual({ x: 400, y: 24, place: "inside", rank: 7 });
   });
 
   it("stays inside the canvas", () => {
     // Right to left, a small thing at the canvas's right edge: its far corner would put the bar past the edge.
-    const box = { x: 900, y: 300, w: 90, h: 40 };
-    const at = placeBar(box, bar, null, area, true);
+    const at = placeBar({ x: 900, y: 300, w: 90, h: 40 }, bar, null, area, true);
     expect(at.x).toBe(area.w - bar.w - 2);
     expect(at.x + bar.w).toBeLessThanOrEqual(area.w);
   });

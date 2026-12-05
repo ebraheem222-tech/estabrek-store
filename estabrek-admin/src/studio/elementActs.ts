@@ -103,17 +103,24 @@ export const WORDY_CANVAS = 960;
 
 export type Rect = { x: number; y: number; w: number; h: number };
 /**
- * Where the bar goes, in the canvas: at the element's far corner, on the row of its name; inside its top on that row
- * when its name is drawn inside it (the element at the top of the canvas); a row higher where the two would touch (a
- * narrow element); under the element when there is no room over it; inside it under its name when there is room
- * nowhere else. Always inside the canvas, and clear of what is drawn around the element to be pressed (`avoid`: its
- * turning knob, its handles, the «+ إضافة قبل/بعد» pills): over them, or under them below the element.
+ * Where the bar goes, in the canvas, best first (`rank`: the lower, the closer to the element and the clearer):
+ *   1. at the element's far corner, on the row of its name, right over the element (a little higher over a handle);
+ *   2. inside its top on that row, when its name is drawn inside it (the element at the top of the canvas);
+ *   3. on its name's row lifted over what stands there (the «+ إضافة قبل» pill, the turning knob);
+ *   4. a row over its name (an element narrower than its name and the bar together);
+ *   5. right under the element; 6. further under it, past what is there; 7. inside it under its name.
+ * Over before under: what is right under an element (its words, its button) is what is pressed next most often.
+ * Always inside the canvas, and clear of what is drawn around the element to be pressed (`avoid`: its turning knob,
+ * its handles, the «+ إضافة قبل/بعد» pills).
  *
  * `box`: the part of the element on screen. `name`: its name's tag, drawn at its near corner (null: not drawn).
  * `rtl`: the editor runs right to left (its near corner is its right one).
  */
-export function placeBar(box: Rect, bar: { w: number; h: number }, name: Rect | null, area: { w: number; h: number }, rtl: boolean, avoid: readonly Rect[] = []): { x: number; y: number; place: "row" | "above" | "below" | "inside" } {
+export type BarPlace = { x: number; y: number; place: "row" | "above" | "below" | "inside"; rank: number };
+export function placeBar(box: Rect, bar: { w: number; h: number }, name: Rect | null, area: { w: number; h: number }, rtl: boolean, avoid: readonly Rect[] = []): BarPlace {
   const GAP = 6;
+  /** How far over the element a bar still stands right over it (a handle on its corner lifts it a little). */
+  const NEAR = 14;
   // Its far corner: the left one right to left.
   const x = Math.max(2, Math.min(rtl ? box.x : box.x + box.w - bar.w, area.w - bar.w - 2));
   const apart = (a: Rect) => x + bar.w + GAP <= a.x || a.x + a.w + GAP <= x;
@@ -121,18 +128,23 @@ export function placeBar(box: Rect, bar: { w: number; h: number }, name: Rect | 
   // Over what it would cover; under it below the element.
   const lift = (y: number) => { let at = y; for (let i = 0; i < 4; i++) { const hit = hits(at); if (!hit.length) break; at = Math.min(...hit.map((a) => a.y)) - bar.h - 4; } return at; };
   const drop = (y: number) => { let at = y; for (let i = 0; i < 4; i++) { const hit = hits(at); if (!hit.length) break; at = Math.max(...hit.map((a) => a.y + a.h)) + 4; } return at; };
+  const fitsUnder = (y: number) => y + bar.h <= area.h - 2;
   // Its name over it (the bar on that row ends where the name does, clear of the element), or inside its top (drawn
   // there when the element touches the top of the canvas: the bar starts where the name does).
   const over = name && name.y + name.h <= box.y + 2 ? name : null;
   const inside = name && !over ? name : null;
   const rowY = lift(over ? over.y + over.h - bar.h : box.y - bar.h - 4);
-  if (rowY >= 2 && (!over || apart(over))) return { x, y: rowY, place: "row" };
-  if (inside && apart(inside) && !hits(Math.max(2, inside.y)).length) return { x, y: Math.max(2, inside.y), place: "inside" };
+  const onRow = rowY >= 2 && (!over || apart(over));
+  if (onRow && box.y - (rowY + bar.h) <= NEAR) return { x, y: rowY, place: "row", rank: 1 };
+  if (inside && apart(inside) && !hits(Math.max(2, inside.y)).length) return { x, y: Math.max(2, inside.y), place: "inside", rank: 2 };
+  if (onRow) return { x, y: rowY, place: "row", rank: 3 };
   const aboveY = lift((over ? over.y : box.y) - bar.h - 4);
-  if (aboveY >= 2) return { x, y: aboveY, place: "above" };
-  // Under it, clear of the «+ إضافة بعد» pill on its lower edge.
-  const belowY = drop(box.y + box.h + 16);
-  if (belowY + bar.h <= area.h - 2) return { x, y: belowY, place: "below" };
+  if (aboveY >= 2) return { x, y: aboveY, place: "above", rank: 4 };
+  // Right under it (a pill on its lower edge is the page item's, past it).
+  const belowAt = box.y + box.h + 6;
+  if (!hits(belowAt).length && fitsUnder(belowAt)) return { x, y: belowAt, place: "below", rank: 5 };
+  const belowY = drop(belowAt);
+  if (fitsUnder(belowY)) return { x, y: belowY, place: "below", rank: 6 };
   const top = inside ? inside.y + inside.h + 4 : box.y + 4;
-  return { x, y: Math.max(2, Math.min(top, area.h - bar.h - 2)), place: "inside" };
+  return { x, y: Math.max(2, Math.min(top, area.h - bar.h - 2)), place: "inside", rank: 7 };
 }

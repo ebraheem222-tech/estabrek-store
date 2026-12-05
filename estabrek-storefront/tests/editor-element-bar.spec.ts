@@ -42,6 +42,11 @@ const canvasPoint = async (page: Page, selector: string) => {
 };
 const touch = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
+/** How far the bar stands from the picked element, over it or under it (it is right by it: a few pixels). */
+const away = async (page: Page) => {
+  const b = await boxOf(bar(page)), e = await boxOf(page.getByTestId("studio-selected"));
+  return b.y + b.height <= e.y + 1 ? e.y - (b.y + b.height) : b.y - (e.y + e.height);
+};
 /** What around the element the bar covers: its name, its turning knob, its handles, the «+ إضافة» pills (none). */
 const covered = (page: Page) => page.evaluate(() => {
   const bar = document.querySelector('[data-testid="studio-elbar"]')!.getBoundingClientRect();
@@ -60,14 +65,20 @@ test("a heading: its words, their size, its colour, its place, a copy and out, o
   await expect.poll(() => acts(page)).toEqual(["write", "smaller", "bigger", "colour", "(up)", "down", "copy", "delete", "settings"]);
   const size = Number(await bar(page).getByTestId("studio-elbar-size").textContent());
   expect(size).toBeGreaterThan(10);
-  // The canvas is wide: each mark has its word.
+  // The canvas is wide: each mark has its word, unless the words would push the bar off its name's row (here the
+  // «+ إضافة قبل» pill stands in the way of the wider bar): then the marks alone, on the row. «اكتب» always.
   await expect(bar(page).getByTestId("studio-elbar-write")).toHaveText(/اكتب/);
-  await expect(bar(page).getByTestId("studio-elbar-copy")).toHaveText(/كرّر/);
+  const wordy = (await bar(page).getAttribute("data-words")) === "1";
+  if (wordy) await expect(bar(page).getByTestId("studio-elbar-copy")).toHaveText(/كرّر/);
+  else await expect(bar(page).getByTestId("studio-elbar-copy")).not.toHaveText(/كرّر/);
   await expect(bar(page).getByTestId("studio-elbar-copy")).toHaveAttribute("title", "كرّر (Ctrl+D)");
-  // Over the element, on the row of its name, at the other corner: the name stays in sight.
+  // Over it at its other corner from its name, covering neither its name, its knob, its handles nor the pills. Here
+  // the «+ إضافة قبل» pill stands on its name's row: over the pill, still over the heading (not under it: what is
+  // under it is pressed next).
   await expect(bar(page)).toHaveAttribute("data-place", "row");
   expect(await covered(page)).toEqual([]);
-  expect((await boxOf(bar(page))).y + (await boxOf(bar(page))).height).toBeLessThanOrEqual((await boxOf(page.getByTestId("studio-selected"))).y + 1);
+  expect((await boxOf(bar(page))).y).toBeLessThan((await boxOf(page.getByTestId("studio-selected"))).y);
+  expect(await away(page)).toBeLessThan(45);
 
   // A+: a step bigger, on this screen, the heading's own now; and back.
   await bar(page).getByTestId("studio-elbar-bigger").click();
@@ -140,7 +151,7 @@ test("a button's link, from the store's pages too; a picture's change and its cr
   await open(page);
   await pick(page, "b-2");
   await expect.poll(() => acts(page)).toEqual(["write", "link", "colour", "up", "down", "copy", "delete", "settings"]);
-  // Narrower than its name and the bar together: a row higher, clear of its name and its turning knob.
+  // Narrower than its name and the bar together: a row over its name, clear of it and its turning knob.
   await expect(bar(page)).toHaveAttribute("data-place", "above");
   expect(await covered(page)).toEqual([]);
   // 🎨 on a button: its colour and its words' colour, the two its basics have.
@@ -185,7 +196,7 @@ test("a button's link, from the store's pages too; a picture's change and its cr
   await expect(bar(page)).toHaveCount(0);
 });
 
-test("a whole old section: its background, its place, taken out; and the bar hidden and brought back", async ({ page }) => {
+test("a whole old section: its background, taken out; the bar put away for one element, or hidden always and brought back", async ({ page }) => {
   test.setTimeout(240_000);
   await open(page, OLD);
   await pick(page, "old-node");
@@ -196,19 +207,26 @@ test("a whole old section: its background, its place, taken out; and the bar hid
   await expect.poll(() => page.evaluate(() => JSON.stringify((window as any).__canvasHarness.getDraft()))).toMatch(/"s:old":\{[^}]*"style":\{"base":\{"bg":"accent-soft"/);
   await page.keyboard.press("Escape");
 
-  // ✕ hides the bar, saying where it comes back from (the admin's toast); it stays hidden in this browser.
+  // ✕ puts it away for this element only, saying so and where it is hidden always (the admin's toast).
   await page.evaluate(() => { (window as any).__said = []; window.addEventListener("estabrek-toast", (e: any) => (window as any).__said.push(e.detail.message)); });
   await bar(page).getByTestId("studio-elbar-hide").click();
   await expect(bar(page)).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => (window as any).__said)).toEqual(["خبّيت الشريط على العنصر. برجع من: مساعدة ← شكل المحرر"]);
+  await expect.poll(() => page.evaluate(() => (window as any).__said)).toEqual(["الشريط بيرجع لما تختار عنصر تاني. لتخبّيه دايماً: مساعدة ← شكل المحرر"]);
+  // Another picked: it is back.
+  await pick(page, "block:world");
+  await expect(bar(page)).toHaveAttribute("data-node", "block:world");
+
+  // Hidden always from the help's «شكل المحرر»: so after a reload too; back from the same place.
+  await page.locator('[data-testid="studio-act"][data-act="help"]').click();
+  await expect(page.getByTestId("studio-elbar-pref")).toHaveAttribute("data-on", "1");
+  await page.getByTestId("studio-elbar-pref").click();
+  await expect(page.getByTestId("studio-elbar-pref")).toHaveAttribute("data-on", "0");
   await page.reload();
   await expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 120_000 });
   await pick(page, "old-node");
   await page.waitForTimeout(500);
   await expect(bar(page)).toHaveCount(0);
-  // Back from the help's «شكل المحرر».
   await page.locator('[data-testid="studio-act"][data-act="help"]').click();
-  await expect(page.getByTestId("studio-elbar-pref")).toHaveAttribute("data-on", "0");
   await page.getByTestId("studio-elbar-pref").click();
   await expect(page.getByTestId("studio-elbar-pref")).toHaveAttribute("data-on", "1");
   await pick(page, "old-node");

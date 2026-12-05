@@ -3,7 +3,7 @@
  * colours, each drawn as the shop draws it now, the store's colour variables, none, and a colour of its own. A press
  * picks it. The same values the settings' colour list (ColourPick) keeps, so the two always agree.
  */
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { tr } from "../lib/words";
 import { tokenName, useTokens } from "./designTokens";
 import { COLOURS } from "./colourNames";
@@ -39,6 +39,7 @@ export function ColourDots({ label, value, busy, onPick, colours, testId }: {
     return () => el.removeEventListener("change", done);
   }, []);
   const shown = typeof value === "string" ? value : "";
+  const line = <span className="mx-0.5 h-5 w-px shrink-0 bg-black/15" aria-hidden="true" />;
   const ring = (on: boolean) => (on ? "ring-2 ring-accent-400 ring-offset-2 ring-offset-surface-950" : "hover:scale-110");
   const dot = (key: string, name: string, fill: string | null, on: boolean, pick: () => void) => (
     <button
@@ -52,7 +53,15 @@ export function ColourDots({ label, value, busy, onPick, colours, testId }: {
   );
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5" data-testid={testId}>
-      {COLOURS.map(([key, name]) => dot(key, name(), key ? drawn(key, colours) : null, shown === key, () => onPick(key || null)))}
+      {/* None and the theme's colours (the theme may change them later), then white and black (always those), then
+          the store's variables: a thin line between, so a theme colour that is white now isn't taken for white. */}
+      {COLOURS.map(([key, name]) => (
+        <Fragment key={key}>
+          {key === "white" ? line : null}
+          {dot(key, name(), key ? drawn(key, colours) : null, shown === key, () => onPick(key || null))}
+        </Fragment>
+      ))}
+      {tokens?.colors.length ? line : null}
       {tokens?.colors.map((t) => dot(`$${t.id}`, `◆ ${tokenName(t)}`, t.value, shown === `$${t.id}`, () => onPick(`$${t.id}`)))}
       {/* A colour of its own: the picker itself, drawn as a dot (all colours till one is chosen). */}
       <label

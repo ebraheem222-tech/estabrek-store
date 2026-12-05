@@ -378,6 +378,13 @@ function StudioDocument() {
   const pagesQ = useQuery({ queryKey: ["pages"], queryFn: PagesAPI.listPages, enabled: cmdOpen });
   // The small bar on the picked element (ElementBar.tsx, plan ر6): shown unless the owner hid it (this browser's).
   const [elbarOn, setElbarOn] = useState(elementBarPref);
+  // Put away (✕) for the element picked: back once another is picked.
+  const [barGone, setBarGone] = useState<string | null>(null);
+  const [barPick, setBarPick] = useState(selected);
+  if (barPick !== selected) {
+    setBarPick(selected);
+    if (barGone) setBarGone(null);
+  }
   // The editor's side (ActRail.tsx): one panel beside a rail of actions, or the two columns it had. What the panel
   // shows, whether it is folded away, the look action's own tab, and what it showed before something was picked.
   const [panels, setPanels] = useState<PanelsStyle>(panelsPref);
@@ -4459,11 +4466,16 @@ function StudioDocument() {
   // The bar on the picked element (ر6): hidden from the bar itself, brought back from here.
   /** Where the bar comes back from once hidden, as the editor is drawn now. */
   const barBackFrom = onePanel ? whereOf(say("مساعدة|Help|עזרה"), say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? whereOf(say("الشريط فوق|The top bar|הסרגל העליון"), "⋯") : `${modKey()}+K`;
+  /** Hidden or shown always, from the editor's layout (where it comes back from too). */
   const setElementBar = (on: boolean) => {
     setBarMenu(null);
     setElbarOn(on);
     saveElementBar(on);
-    if (!on) toast.success(say(`خبّيت الشريط على العنصر. برجع من: ${barBackFrom}|The bar on the element is hidden. It comes back from: ${barBackFrom}|הסרגל על הרכיב הוסתר. הוא חוזר מ: ${barBackFrom}`));
+  };
+  /** ✕: away for the element picked, saying it is back for the next one and where it is hidden always. */
+  const barAway = () => {
+    setBarGone(selected);
+    toast.success(say(`الشريط بيرجع لما تختار عنصر تاني. لتخبّيه دايماً: ${barBackFrom}|The bar is back for the next element you pick. To hide it always: ${barBackFrom}|הסרגל חוזר ברכיב הבא שתבחר. להסתרה תמיד: ${barBackFrom}`));
   };
   /** The bar on the element in the editor's layout: hidden or shown, a press (the help's «شكل المحرر», the bar's ⋯). */
   const elbarRow = () => (
@@ -4677,7 +4689,7 @@ function StudioDocument() {
   /* ---------------------------------------- the bar on the picked element (ElementBar.tsx, elementActs.ts: plan ر6) */
   // Its everyday actions over it on the page (one element picked; not while words are written, something is dragged
   // or added, or in focus mode, which has its own bar; a phone has its bar under the page; nor once the owner hid it).
-  const barShown = elbarOn && selected && index && selected !== index.root && !multi && !phone && !focus && !editing && !drop && !placing && !dragView && !marquee && !resize && !menu ? visiblePart(shapeOf(selected)?.box ?? { x: 0, y: 0, w: 0, h: 0 }, frameBox) : null;
+  const barShown = elbarOn && barGone !== selected && selected && index && selected !== index.root && !multi && !phone && !focus && !editing && !drop && !placing && !dragView && !marquee && !resize && !menu ? visiblePart(shapeOf(selected)?.box ?? { x: 0, y: 0, w: 0, h: 0 }, frameBox) : null;
   const barSlot = selExtra?.kind === "slot" ? selExtra : null;
   /** The node its colours and link are read from and written to: the element, or the look of an old section's part. */
   const barNode = selFree && selFree.type !== "page" ? selFree : lookSel;
@@ -5259,7 +5271,7 @@ function StudioDocument() {
               <ElementBar
                 key={selected} node={selected} acts={barList} box={barShown.box} area={canvas} mod={modKey()} name={label(selected)}
                 run={barRun} basics={barBasics} colours={barColours(barNode?.type)} link={selFree ? linkOf(selFree.type) : []}
-                size={barSize} onHide={() => setElementBar(false)}
+                size={barSize} onHide={barAway}
               />
             ) : null}
           </div>

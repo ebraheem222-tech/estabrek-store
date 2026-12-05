@@ -3,7 +3,7 @@
  * settings. Its colours and a button's link open in a small box beside the bar, drawn by its basics card (the same
  * settings, changed the same way; its colours as dots of the store's own, a button's link with the store's pages to
  * pick from); the box closes with Esc or a click elsewhere. Where the canvas is wide, each mark has its word beside
- * it. The owner can hide the bar (✕); it comes back from the editor's layout.
+ * it. ✕ puts it away for the element picked (it is back for the next one); hiding it always is the editor's layout's.
  *
  * The bar is drawn first out of sight and then put where elementActs.ts placeBar says, once its own size and the
  * element's name tag are known (the editor's language says which corner is the far one).
@@ -45,7 +45,7 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
   name: string;
   /** Its words' size now, drawn between A− and A+. */
   size?: number | null;
-  /** Hides the bar (✕ at its end). */
+  /** Puts the bar away for the element picked (✕ at its end). */
   onHide?: () => void;
 }) {
   const wordy = area.w >= WORDY_CANVAS;
@@ -65,7 +65,20 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
     // What is pressed around the element (drawn over the canvas, some beside this layer): the bar keeps clear of it.
     const scope = holder?.closest('[data-testid="studio-canvas"]') ?? holder;
     const avoid = [...(scope?.querySelectorAll(AROUND) ?? [])].map((x) => rect(x.getBoundingClientRect())).filter((r): r is Rect => Boolean(r));
-    const at = placeBar(box, { w: el.offsetWidth, h: el.offsetHeight }, tag, area, getComputedStyle(el).direction === "rtl", avoid);
+    const rtl = getComputedStyle(el).direction === "rtl";
+    const measure = () => placeBar(box, { w: el.offsetWidth, h: el.offsetHeight }, tag, area, rtl, avoid);
+    // Its words make it wider: where without them it would stand closer to the element (on its name's row rather
+    // than under it, past a pill or the knob), it goes without them.
+    const words = [...el.querySelectorAll<HTMLElement>("[data-word]")];
+    for (const w of words) w.hidden = false;
+    let at = measure();
+    if (words.length && at.rank > 1) {
+      for (const w of words) w.hidden = true;
+      const bare = measure();
+      if (bare.rank < at.rank) at = bare;
+      else for (const w of words) w.hidden = false;
+    }
+    el.dataset.words = words.length && !words[0].hidden ? "1" : "0";
     el.style.left = `${at.x}px`;
     el.style.top = `${at.y}px`;
     el.dataset.place = at.place;
@@ -160,7 +173,7 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
                 data-testid={`studio-elbar-${act}`}
               >
                 <span aria-hidden="true">{w.icon}</span>
-                {w.short && (w.always || wordy) ? <span className="text-[11px] font-medium">{say(w.short)}</span> : null}
+                {w.short && (w.always || wordy) ? <span className="text-[11px] font-medium" data-word={w.always ? undefined : ""}>{say(w.short)}</span> : null}
               </button>
               {act === "smaller" && size ? <span className="min-w-6 text-center text-[11px] tabular-nums text-white/70" dir="ltr" title={say("حجم الكلام هلق|The words' size now|גודל המילים עכשיו")} data-testid="studio-elbar-size">{Math.round(size)}</span> : null}
             </span>
@@ -169,7 +182,7 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
         {onHide ? (
           <>
             <span className="mx-0.5 h-4 w-px bg-white/12" aria-hidden="true" />
-            <button type="button" onClick={onHide} title={say("خبّي هالشريط (بيرجع من «شكل المحرر»)|Hide this bar (it comes back from «The editor's layout»)|הסתרת הסרגל (חוזר מ«פריסת העורך»)")} aria-label={say("خبّي هالشريط|Hide this bar|הסתרת הסרגל")} className="flex h-7 w-6 items-center justify-center rounded-md text-[11px] text-white/45 hover:bg-white/10 hover:text-white" data-testid="studio-elbar-hide">✕</button>
+            <button type="button" onClick={onHide} title={say("خبّي الشريط لهالعنصر (بيرجع لما تختار غيره)|Put the bar away for this element (it is back for the next one)|הסתרת הסרגל לרכיב הזה (חוזר בבחירה הבאה)")} aria-label={say("خبّي الشريط لهالعنصر|Put the bar away for this element|הסתרת הסרגל לרכיב הזה")} className="flex h-7 w-6 items-center justify-center rounded-md text-[11px] text-white/45 hover:bg-white/10 hover:text-white" data-testid="studio-elbar-hide">✕</button>
           </>
         ) : null}
       </div>
