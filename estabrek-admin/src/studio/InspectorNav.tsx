@@ -119,7 +119,7 @@ export function InspectorModes({ sections, onSections, dock, onDock }: { section
  * The bar at the top of the inspector. `watch` changes whenever what's selected does. With `sections`, `active` is
  * the group shown and `onActive` asks for another; `onGroups` tells which groups the selection has.
  */
-export function InspectorJump({ watch, sections = false, fold = false, tabs = true, active, onActive, onGroups, onSections, dock, onDock, onHide }: {
+export function InspectorJump({ watch, sections = false, fold = false, tabs = true, active, onActive, onGroups, onSections, dock, onDock, onHide, ask }: {
   watch: unknown;
   sections?: boolean;
   /** The groups are lines (InspectorFold): `active` is the one open, or none; no chips. */
@@ -134,6 +134,8 @@ export function InspectorJump({ watch, sections = false, fold = false, tabs = tr
   onDock?: (dock: "beside" | "side") => void;
   /** The floating panel's own close (what's under it on the page can then be reached). */
   onHide?: () => void;
+  /** Words for the search from elsewhere (the editor's one search, commands.ts): set each time `n` changes ("" clears it). */
+  ask?: { q: string; n: number };
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const [groups, setGroups] = useState<InspectorGroupId[]>([]);
@@ -178,6 +180,8 @@ export function InspectorJump({ watch, sections = false, fold = false, tabs = tr
   });
   // A new selection starts with everything findable again.
   useEffect(() => { setQuery(""); }, [watch]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ask?.n) setQuery(ask.q); }, [ask?.n]);
   const go = (g: InspectorGroupId) => {
     jump.current = g;
     if (sections) onActive?.(g);

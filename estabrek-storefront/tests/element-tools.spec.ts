@@ -120,7 +120,9 @@ test("with nothing selected the inspector says where the bigger tools are", asyn
   await expect(guide).toBeVisible();
   await expect(guide).toContainText("The video editor");
   await expect(guide).toContainText("Physics");
-  await expect(guide.locator("li")).toHaveCount(11);
+  // First, the one search (ر5): anything by name, from Ctrl+K.
+  await expect(guide.locator("li").first()).toContainText("Ctrl+K");
+  await expect(guide.locator("li")).toHaveCount(12);
   // Once something is picked, its own tools take the guide's place.
   await page.getByTestId("studio-tab-layers").click();
   await page.locator('[data-testid="studio-layer"][data-node="model"]').click();

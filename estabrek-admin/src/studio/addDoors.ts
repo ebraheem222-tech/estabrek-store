@@ -75,6 +75,12 @@ export function partKinds(part: DoorPart, groupKinds: (group: string) => readonl
   for (const g of part.groups ?? []) for (const k of groupKinds(g)) if (!out.includes(k) && !taken.has(k)) out.push(k);
   return out;
 }
+/** The door (and its part) a thing of the long list stands behind: the part naming it, else its group's, else the rest's. */
+export function doorOf(kind: string, group: string): { door: AddDoor; part?: DoorPart } {
+  for (const door of ADD_DOORS) for (const part of door.parts) if (part.kinds?.includes(kind)) return { door, part };
+  for (const door of ADD_DOORS) for (const part of door.parts) if (part.groups?.includes(group)) return { door, part };
+  return { door: ADD_DOORS.find((d) => d.key === DOOR_FOR_THE_REST) ?? ADD_DOORS[0] };
+}
 /** Every thing a part names outright, across the doors. */
 export const NAMED_KINDS: ReadonlySet<string> = new Set(ADD_DOORS.flatMap((d) => d.parts.flatMap((p) => p.kinds ?? [])));
 

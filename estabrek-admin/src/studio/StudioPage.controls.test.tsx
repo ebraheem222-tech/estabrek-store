@@ -178,9 +178,11 @@ test("the calm bar keeps every control the bar had: on its one row, on the previ
   await open();
   const top=screen.getByTestId("studio-top");
   expect(top.dataset.bar).toBe("calm");
-  // One row of few: the pages, add, the screen, back and forth with their list, the draft and publishing, and more.
+  // One row of few: the pages, add, the screen, back and forth with their list, the one search (ر5's «شو بدك تعمل؟»,
+  // where the plan's sketch puts it), the draft and publishing, and more.
   // (What a closed menu keeps mounted is not on the row.)
-  expect([...top.querySelectorAll("button, a")].filter(el=>!el.closest("[hidden]")).length).toBeLessThanOrEqual(10);
+  expect([...top.querySelectorAll("button, a")].filter(el=>!el.closest("[hidden]")).length).toBeLessThanOrEqual(11);
+  expect(within(top).getByTestId("studio-cmd-open")).toBeInTheDocument();
   for(const [id,home] of BAR_HOMES){
     if(home==="bar") expect([id,inside("studio-top",id)]).toEqual([id,true]);
     if(home==="tools") expect([id,inside("studio-canvas-tools",id)]).toEqual([id,true]);

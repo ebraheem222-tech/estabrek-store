@@ -460,6 +460,13 @@ api.defaults.adapter = async (config) => {
   }
   // The design variables: the draft lives here, and the preview gets it like the API sends it.
   if (path === "/admin/collections" && method === "GET") return response(config, fixtureCollections);
+  // The store's pages (the editor's one search lists them): this one, and two others.
+  if (path === "/admin/pages" && method === "GET") return response(config, [
+    { id: PAGE_ID, name: "Direct canvas local fixture", slug: publicationSlug, status: publicationStatus, kind: "page" },
+    { id: "page-about", name: "من نحن", slug: "/about", status: "PUBLISHED", kind: "page" },
+    { id: "page-faq", name: "أسئلة متكررة", slug: "/faq", status: "DRAFT", kind: "page" },
+    { id: "block-hero", name: "Saved hero", slug: "/__block/hero", status: "DRAFT", kind: "block" },
+  ]);
   if (path === "/admin/pages/components" && method === "GET") return response(config, components.map(componentInfo));
   if (path === "/admin/pages/components" && method === "POST") {
     const made = { id: `comp-${components.length + 1}`, name: String(body.name), tree: { version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "variants", type: "section", props: { contained: true }, children: [{ ...clone(body.node), name: body.node.name || body.name }] }] } } };
