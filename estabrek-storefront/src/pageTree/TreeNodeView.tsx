@@ -66,7 +66,12 @@ import { storyViews, type StoryProduct, type StoryReelRaw } from "./storyData";
 import type { ShareNetwork } from "./ProWidgets";
 import { RoseCollectionStory, RoseSeasons } from "@/components/cinematic/homeScenes";
 import { LibBlock } from "@/library/LibBlock";
+import { libDir } from "@/library/scripts";
 import { libLinksOf } from "@/library/links";
+import { libActionsOf } from "@/library/actions";
+import { libPicturesCss, libPicturesOf } from "@/library/pictures";
+import { libProductsOf } from "@/library/products";
+import { libFormsOf } from "@/library/forms";
 import { LIB_CSS_VERSION, libItem } from "@/library/meta";
 
 export type TreeCtx = {
@@ -533,18 +538,29 @@ function renderNode({ node, ctx }: { node: TreeNode; ctx: TreeCtx }): ReactNode 
     }
     case "lib": {
       // A piece of the owner's theme library (src/library, docs/themes-library-plan.ar.md): as the library made
-      // it, in the owner's own words (in this page's language) and colours.
+      // it, in the owner's own words (in this page's language) and colours, drawn in the direction the owner chose
+      // (as made, turned, or with the language the visitor reads).
       const item = libItem(p.item);
       if (!item) return null;
       const words: Record<string, string> = {};
       if (p.words && typeof p.words === "object" && !Array.isArray(p.words)) {
         for (const [from, to] of Object.entries(p.words as Record<string, unknown>).slice(0, 600)) {
           const v = say(to as never);
-          if (from.length <= 400 && typeof v === "string" && v.length <= 600) words[from] = v;
+          // (A text given back as the library wrote it — its English kept beside a translation — is no change.)
+          if (from.length <= 400 && typeof v === "string" && v.length <= 600 && v !== from) words[from] = v;
         }
       }
       const brand = say(p.brand);
-      return <div className={cls(node)} {...mark}><LibBlock item={item.id} kind={item.kind} madeUp={item.brand || undefined} minH={item.minH} js={item.js} css={item.css} version={LIB_CSS_VERSION} dir={p.dir === "rtl" ? "rtl" : "ltr"} words={words} colours={p.colours} families={p.families} brand={brand || undefined} textSize={typeof p.textSize === "number" ? p.textSize : undefined} drawnSize={typeof p.drawnSize === "number" ? p.drawnSize : undefined} draws={Boolean(item.draws)} fresh={Boolean(item.draws || item.fresh)} links={libLinksOf(p.links, link)} />{fx}</div>;
+      // Its cards that show the store's own products: each leads to its product, with its name, price and picture
+      // (a picture the owner put there themselves stays).
+      const cards = libProductsOf(p.products, ctx.productLookup, link, safeSrc);
+      const own = libPicturesOf(p.pictures, safeSrc, say);
+      const pictures = cards && Object.keys(cards.pictures).length ? { ...cards.pictures, ...own } : own;
+      // Where its parts lead, then its cards (each to its product, its bag button into the bag), then its buttons that
+      // do the store's own things (the bag, the search, the account, a product into the bag).
+      const acts = libActionsOf(p.actions, link);
+      const links = (cards && Object.keys(cards.links).length) || acts ? { ...libLinksOf(p.links, link), ...cards?.links, ...acts } : libLinksOf(p.links, link);
+      return <div className={cls(node)} {...mark}><LibBlock item={item.id} kind={item.kind} madeUp={item.brand || undefined} minH={item.minH} js={item.js} css={item.css} version={LIB_CSS_VERSION} dir={libDir(p.dir, ctx.lang)} words={words} colours={p.colours} families={p.families} brand={brand || undefined} textSize={typeof p.textSize === "number" ? p.textSize : undefined} drawnSize={typeof p.drawnSize === "number" ? p.drawnSize : undefined} draws={Boolean(item.draws)} fresh={Boolean(item.draws || item.fresh)} links={links} pictures={pictures} picturesCss={pictures ? libPicturesCss(node.id, pictures) : undefined} texts={cards && Object.keys(cards.texts).length ? cards.texts : undefined} forms={libFormsOf(p.forms, say)} lang={ctx.lang} />{fx}</div>;
     }
     case "showcase": {
       const spec = showcaseOf(p);

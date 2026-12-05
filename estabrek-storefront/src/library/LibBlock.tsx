@@ -6,10 +6,25 @@
  * - colours: a colour as the library wrote it (6 digits) → the owner's (the --lx-… variables, cv() and lib.css).
  * - families: a Tailwind colour family the item uses → one colour (or "theme": the store theme's accent), its
  *   whole scale made from it (--color-<family>-50 … 950).
- * - links: where its buttons lead (links.ts): a part of it → a page of the shop, another site, a mail, a phone.
+ * - links: where its buttons lead (links.ts): a part of it → a page of the shop, another site, a mail, a phone; or one
+ *   of the store's own things (actions.ts): its bag, its search, the account, a product into the bag.
+ * - pictures: the owner's pictures in place of its drawings (pictures.ts): a drawing or a picture of it → a picture.
+ * - texts: the words its cards show of the store's own products (products.ts): a text of it → a product's name or price.
+ * - forms: its forms that reach the store (forms.ts): a form of it → the store's newsletter list or its messages.
+ * - In Arabic or Hebrew words (scripts.ts): the shop's own faces for those letters, Arabic written joined.
  */
 import { Component, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { wireLibLinks, type LibLink } from "./links";
+import { libAdds, runLibAct } from "./actions";
+import { wantHands } from "../pageTree/recipeHands";
+import { useOptionalCart } from "../store/cart";
+import { useOptionalAccount } from "../store/account";
+import { useStorefrontSettings } from "../components/StorefrontFeaturesProvider";
+import { wireLibPictures, type LibPicture } from "./pictures";
+import { wireLibTexts } from "./products";
+import { wireLibForms, type LibForm } from "./forms";
+import { LIB_SCRIPT_CSS, libOtherScript, wireLibScript } from "./scripts";
+import type { TreeLang } from "../pageTree/tree";
 import { loadPiece } from "./loader";
 import { LibWordsProvider, hexKey, libHost, type Drawn, type LibWords, type Spelled } from "./runtime";
 
@@ -67,7 +82,7 @@ class Guard extends Component<{ onError: () => void; children: ReactNode }, { fa
 const sizeOf = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v - 1) > 0.001 ? Math.min(2, Math.max(0.5, v)) : 1);
 
 /** What the server's list (meta.ts) says of the piece: a page never downloads the whole library's list. */
-export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "ltr", words, colours, families, brand, textSize, drawnSize, draws, fresh, links, className, ...rest }: {
+export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "ltr", words, colours, families, brand, textSize, drawnSize, draws, fresh, links, pictures, picturesCss, texts, forms, lang = "en", className, ...rest }: {
   item: string;
   kind: string;
   /** The piece's made-up brand (a site's name), the store's name replaces. */
@@ -94,6 +109,14 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
   fresh?: boolean;
   /** Where its parts lead when pressed (links.ts): a part's place in the piece → the address. */
   links?: Record<string, LibLink>;
+  /** The owner's pictures in place of its drawings (pictures.ts): a part's place in the piece → the picture; and the styles that show them. */
+  pictures?: Record<string, LibPicture>;
+  picturesCss?: string;
+  /** The words its cards show of the store's products (products.ts): a text's place in the piece → what it says. */
+  texts?: Record<string, string>;
+  /** Its forms that reach the store (forms.ts): a form's place in the piece → where it goes; told in the page's language. */
+  forms?: Record<string, LibForm>;
+  lang?: TreeLang;
   className?: string;
   [data: `data-${string}`]: unknown;
 }) {
@@ -147,14 +170,60 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
   const shownOnly = useMemo<LibWords>(() => ({ ...own, shownOnly: true }), [own]);
   const plain = useMemo<LibWords>(() => ({ map: {}, swaps: [], marks: studio, drawn, seen, paint: own.paint }), [studio, drawn, seen, own.paint]);
   const ts = sizeOf(textSize);
-  // The owner's links, on the parts as the piece draws them (and draws them again).
+  // The owner's links, on the parts as the piece draws them (and draws them again); and its buttons that do the store's
+  // own things, the way this store does them (its small bag or its bag page, its accounts when it has them).
   const host = useRef<HTMLDivElement | null>(null);
   const linksKey = JSON.stringify(links ?? {});
+  const cart = useOptionalCart();
+  const bagCount = cart?.count ?? 0;
+  const accounts = useOptionalAccount() !== null;
+  const bagOnIcon = useStorefrontSettings().miniBagOnIcon === true;
+  const shopNow = useRef({ bagCount, bagOnIcon, lang });
+  const linksAgain = useRef<(() => void) | null>(null);
+  // The shop as it is now, for a button pressed later; and the bag's new count in the piece's own bag button.
   useEffect(() => {
-    const map = JSON.parse(linksKey) as Record<string, LibLink>;
+    shopNow.current = { bagCount, bagOnIcon, lang };
+    linksAgain.current?.();
+  }, [bagCount, bagOnIcon, lang]);
+  useEffect(() => {
+    const all = JSON.parse(linksKey) as Record<string, LibLink>;
+    const inStudio = window.parent !== window && /\/studio-frame/.test(window.location.pathname);
+    // An account button in a store without shopper accounts stays as the library made it.
+    const map = accounts || inStudio ? all : Object.fromEntries(Object.entries(all).filter(([, l]) => l.act !== "account"));
     if (!host.current || !Piece || safe >= 3 || !Object.keys(map).length) return;
-    return wireLibLinks(host.current, map, window.parent !== window && /\/studio-frame/.test(window.location.pathname));
-  }, [linksKey, Piece, safe]);
+    if (!inStudio && libAdds(map)) wantHands();
+    const wired = wireLibLinks(host.current, map, inStudio, { bagCount: () => shopNow.current.bagCount, run: (act, from) => runLibAct(act, from, shopNow.current) });
+    linksAgain.current = wired.again;
+    return () => { linksAgain.current = null; wired.stop(); };
+  }, [linksKey, Piece, safe, accounts]);
+  // The owner's pictures in place of its drawings: shown by styles (picturesCss), told to who has the page read aloud here.
+  const picturesKey = JSON.stringify(pictures ?? {});
+  useEffect(() => {
+    const map = JSON.parse(picturesKey) as Record<string, LibPicture>;
+    if (!host.current || !Piece || safe >= 3 || !Object.keys(map).length) return;
+    return wireLibPictures(host.current, map);
+  }, [picturesKey, Piece, safe]);
+  // The store's products in its cards: their names and prices in the cards' own texts.
+  const textsKey = JSON.stringify(texts ?? {});
+  useEffect(() => {
+    const map = JSON.parse(textsKey) as Record<string, string>;
+    if (!host.current || !Piece || safe >= 3 || !Object.keys(map).length) return;
+    return wireLibTexts(host.current, map);
+  }, [textsKey, Piece, safe]);
+  // Its forms that reach the store: sent when their button is pressed (never from the editor's frame).
+  const formsKey = JSON.stringify(forms ?? {});
+  useEffect(() => {
+    const map = JSON.parse(formsKey) as Record<string, LibForm>;
+    if (!host.current || !Piece || safe >= 3 || !Object.keys(map).length) return;
+    return wireLibForms(host.current, map, window.parent !== window && /\/studio-frame/.test(window.location.pathname), lang);
+  }, [formsKey, Piece, safe, lang]);
+  // It shows Arabic or Hebrew words (the owner's, the store's name, its products' names): the shop's own faces for
+  // those letters, and Arabic words written joined. A piece still in the library's English is left as it was.
+  const script = libOtherScript(`${wordsKey}${brand ?? ""}${textsKey}`);
+  useEffect(() => {
+    if (!host.current || !Piece || safe >= 3 || !script) return;
+    return wireLibScript(host.current);
+  }, [script, Piece, safe]);
   // A whole website brings its own bar and footer: on its page the store's step aside (drawn with the page, no flash).
   const site = kind === "site";
   return (
@@ -166,6 +235,7 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
       data-lib-kind={kind}
       data-lib-ready={Piece ? "" : undefined}
       data-lib-safe={safe ? (["", "shown", "words", "off"] as const)[safe] : undefined}
+      data-lx-script={script ? "" : undefined}
       // Its words' size: what its styles size is times --lx-ts; what it doesn't (it takes the page's) from here.
       style={{ ...libVars(colours, families), ...(ts !== 1 ? { "--lx-ts": String(ts), fontSize: `${ts}em` } : {}) } as CSSProperties}
       {...rest}
@@ -174,6 +244,8 @@ export function LibBlock({ item, kind, madeUp, minH, js, css, version, dir = "lt
       {site ? <style>{".atelier-announcement,.atelier-header,.atelier-footer{display:none!important}[data-lib-kind=site]{width:calc(100vw - var(--lx-sbw,0px));margin-inline:calc(50% - 50vw + var(--lx-sbw,0px) / 2)}"}</style> : null}
       {/* What scrolls inside a piece (a carousel, a scrolling phone…) scrolls without a bar showing. */}
       <style>{".lx-scope,.lx-scope *{scrollbar-width:none}.lx-scope::-webkit-scrollbar,.lx-scope *::-webkit-scrollbar{display:none}.lx-scope [data-lx-link]{cursor:pointer}"}</style>
+      {script ? <style data-lx-scripts="">{LIB_SCRIPT_CSS}</style> : null}
+      {picturesCss ? <style data-lx-pictures="">{picturesCss}</style> : null}
       {Piece ? (
         <LibWordsProvider words={safe === 1 ? shownOnly : safe ? plain : own}>
           <Guard key={safe} onError={() => setSafe((s) => (s < 2 && (wordsKey !== "{}" || brand) ? s + 1 : 3))}>

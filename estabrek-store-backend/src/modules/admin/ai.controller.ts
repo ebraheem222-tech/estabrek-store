@@ -21,8 +21,8 @@ import { AI_SERVER_KINDS, AiServerSchema, aiServerOf, aiServerView, ownEmbed, ow
 import { searchIndexStatus, startSearchIndex } from "../../lib/productTextEmbeddings.js";
 import { seal } from "../../lib/secretBox.js";
 import { needFeature } from "../ai/ai.guard.js";
-import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, orderFlags, pageWords, photoStudio, pictureAlt, replySuggestions, translateTexts, writeProduct } from "../ai/ai.service.js";
-import { PAGE_WORD_ACTIONS, PAGE_WORD_KINDS } from "../ai/pageWords.js";
+import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, orderFlags, pageWords, photoStudio, pictureAlt, pieceWords, replySuggestions, translateTexts, writeProduct } from "../ai/ai.service.js";
+import { PAGE_WORD_ACTIONS, PAGE_WORD_KINDS, PIECE_WORDS_LIMIT } from "../ai/pageWords.js";
 import { PLATFORMS, POST_TONES } from "../ai/socialPosts.js";
 import { productUrl, seoApply, seoFix, seoScan, socialPosts, weekPlan } from "../ai/marketing.service.js";
 import { CONTENT_LANGS } from "../../lib/translations.js";
@@ -317,6 +317,30 @@ aiPagesAdmin.post(
   asyncHandler(async (req, res) => {
     await needFeature("pageWriter");
     res.json(await pictureAlt(req.body));
+  }),
+);
+
+/**
+ * A theme library piece's words in another of the store's languages, a batch at a time (the editor asks batch after
+ * batch, and puts what comes back in the page's draft). `keep`: names that stay as written (the store's, the piece's).
+ */
+aiPagesAdmin.post(
+  "/piece",
+  validate({
+    body: z
+      .object({
+        from: z.enum(CONTENT_LANGS),
+        to: z.enum(CONTENT_LANGS),
+        keep: z.array(z.string().trim().min(1).max(80)).max(PIECE_WORDS_LIMIT.keep).optional(),
+        texts: z
+          .record(z.string().min(1).max(40), z.string().max(PIECE_WORDS_LIMIT.text))
+          .refine((t) => Object.keys(t).length <= PIECE_WORDS_LIMIT.texts && Object.values(t).reduce((n, v) => n + v.length, 0) <= PIECE_WORDS_LIMIT.chars, "Too much text at once"),
+      })
+      .refine((b) => b.from !== b.to, "Choose another language"),
+  }),
+  asyncHandler(async (req, res) => {
+    await needFeature("pageWriter");
+    res.json(await pieceWords(req.body));
   }),
 );
 

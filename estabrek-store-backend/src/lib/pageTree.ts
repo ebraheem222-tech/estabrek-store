@@ -565,6 +565,15 @@ const PartLooks = z.record(z.string().regex(PART_TARGET), LookEntry).refine(r =>
 /** A part of a theme library piece that leads somewhere (lib.links): its place among the piece's elements, and how many a piece holds. */
 const LIB_LINK_PART = new RegExp(`^${DOM_PART_SOURCE}$`);
 export const LIB_LINKS_LIMIT = 80;
+/** A drawing or a picture of a piece that shows the owner's picture in its place (lib.pictures), and how many a piece holds. */
+const LIB_PICTURE_PART = /(?:^~|\.)(?:svg|img)\.[1-9][0-9]{0,2}$/;
+export const LIB_PICTURES_LIMIT = 60;
+/** How many cards of a piece show one of the store's products (lib.products). */
+export const LIB_PRODUCTS_LIMIT = 40;
+/** How many forms of a piece are sent to the store (lib.forms). */
+export const LIB_FORMS_LIMIT = 20;
+/** How many buttons of a piece do one of the store's own things (lib.actions). */
+export const LIB_ACTIONS_LIMIT = 40;
 
 /* ------------------------------------------------- pieces and triggers */
 
@@ -1406,14 +1415,48 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
         z.union([z.string().trim().regex(/^#[0-9a-f]{6}$/i), z.literal("theme")]),
       )
       .optional(),
-    // Its direction: as the library made it (left to right), or turned for a right-to-left page.
-    dir: z.enum(["ltr", "rtl"]).optional(),
+    // Its direction: as the library made it (left to right), turned for a right-to-left page, or with the language
+    // the visitor reads ("auto": right to left in Arabic and Hebrew, left to right in English).
+    dir: z.enum(["ltr", "rtl", "auto"]).optional(),
     // The size of its words (1 as the library made them), and of the big words it draws on a canvas.
     textSize: z.number().min(0.5).max(2).optional(),
     drawnSize: z.number().min(0.5).max(2).optional(),
     // Where its buttons lead: a part of it (its place among the piece's own elements, as in partLooks: "~div.1.a.2")
     // → a safe link. The library's own buttons lead nowhere ("#"); the shop takes the visitor there when one is pressed.
     links: z.record(z.string().regex(LIB_LINK_PART), z.object({ href, newTab: z.boolean().optional() }).strict()).refine((l) => Object.keys(l).length <= LIB_LINKS_LIMIT, `At most ${LIB_LINKS_LIMIT} links in a piece`).optional(),
+    // The owner's pictures in place of its drawings: a drawing (svg) or a picture (img) of it, by its place among the
+    // piece's own elements → a picture of the shop's or an https one, whole ("contain") or filling its frame, and
+    // what it shows in words (for who can't see it).
+    pictures: z
+      .record(z.string().regex(LIB_LINK_PART).regex(LIB_PICTURE_PART, "A drawing or a picture of the piece"), z.object({ src, fit: z.literal("contain").optional(), alt: local(160).optional() }).strict())
+      .refine((l) => Object.keys(l).length <= LIB_PICTURES_LIMIT, `At most ${LIB_PICTURES_LIMIT} pictures in a piece`)
+      .optional(),
+    // The store's own products in place of its made-up ones: a card of it (its place among the piece's elements) →
+    // one of the store's products, and which parts inside that card show the product's name, its price and its
+    // picture (a drawing or a picture). The shop reads the product each time: a new price shows by itself.
+    // `add`: the card's own button that puts that product in the visitor's bag (the rest of the card leads to its page).
+    products: z
+      .record(
+        z.string().regex(LIB_LINK_PART),
+        z.object({ id, name: z.string().regex(LIB_LINK_PART).optional(), price: z.string().regex(LIB_LINK_PART).optional(), picture: z.string().regex(LIB_LINK_PART).regex(LIB_PICTURE_PART, "A drawing or a picture of the piece").optional(), add: z.string().regex(LIB_LINK_PART).optional() }).strict(),
+      )
+      .refine((l) => Object.keys(l).length <= LIB_PRODUCTS_LIMIT, `At most ${LIB_PRODUCTS_LIMIT} products in a piece`)
+      .refine((l) => Object.entries(l).every(([card, b]) => [b.name, b.price, b.picture, b.add].every((part) => part === undefined || part.startsWith(`${card}.`))), "A product's name, price, picture and bag button are inside its card")
+      .optional(),
+    // Its buttons that do one of the store's own things when pressed: a part of it (its place among the piece's
+    // elements) → the store's bag, its search, the shopper's account, or one of the store's products into the bag.
+    // Only these: what a button does is the shop's own code, never something written with the page.
+    actions: z
+      .record(z.string().regex(LIB_LINK_PART), z.union([z.object({ do: z.enum(["bag", "search", "account"]) }).strict(), z.object({ do: z.literal("add"), product: id }).strict()]))
+      .refine((l) => Object.keys(l).length <= LIB_ACTIONS_LIMIT, `At most ${LIB_ACTIONS_LIMIT} store buttons in a piece`)
+      .optional(),
+    // Its forms that reach the store: a form of it (or a box that holds its boxes to type in), by its place among the
+    // piece's elements → the store's newsletter list or its messages, and what the visitor is told once it is taken.
+    // As the library made them a form goes nowhere (it only says "thanks").
+    forms: z
+      .record(z.string().regex(LIB_LINK_PART), z.object({ to: z.enum(["newsletter", "contact"]), done: local(200).optional() }).strict())
+      .refine((l) => Object.keys(l).length <= LIB_FORMS_LIMIT, `At most ${LIB_FORMS_LIMIT} forms in a piece`)
+      .optional(),
   }),
   rive: z.object({
     src: src.refine((v) => /\.riv([?#]|$)/i.test(v), "A Rive file ends in .riv").optional(),

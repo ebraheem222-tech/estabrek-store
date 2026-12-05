@@ -135,8 +135,14 @@ export function frameFor(
 const KEY = { dock: "estabrek.studio.dock", sections: "estabrek.studio.sections" } as const;
 const read = (key: string) => { try { return typeof localStorage === "undefined" ? null : localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* kept for this visit only */ } };
-/** Beside the element (the default) or docked at the side as before. */
-export const dockPref = (): "beside" | "side" => (read(KEY.dock) === "side" ? "side" : "beside");
+/**
+ * Beside the element or docked at the side. `unset`: where they are until the owner chooses (beside, as the two
+ * columns had it; in the editor's one panel, plan ر2, docked: picking something opens its settings in the panel).
+ */
+export const dockPref = (unset: "beside" | "side" = "beside"): "beside" | "side" => {
+  const kept = read(KEY.dock);
+  return kept === "side" || kept === "beside" ? kept : unset;
+};
 export const saveDock = (v: "beside" | "side") => write(KEY.dock, v);
 /** One section of settings at a time (the default) or all of them in one long list. */
 export const sectionsPref = (): boolean => read(KEY.sections) !== "all";

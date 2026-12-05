@@ -33,6 +33,8 @@ test("SVG top/bottom render inside each native object's own host, including link
 for (const lang of ["en", "ar"]) test(`${lang}: an object's SVG top and bottom can be edited, removed and undone independently`, async ({ page }) => {
   test.setTimeout(120000);
   await page.goto(`${url}?lang=${lang}`); await ready(page);
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-page-motion-open").click();
   await page.locator('[data-testid="studio-layer"][data-node="objects"]').click();
   await page.locator('[data-testid="studio-layer"][data-node="questions"]').click();

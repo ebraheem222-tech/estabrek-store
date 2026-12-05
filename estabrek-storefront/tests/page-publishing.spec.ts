@@ -11,6 +11,8 @@ for (const lang of ["en", "ar"]) test(`${lang}: publish a new page after a missi
   await expect(customer.locator('[data-cms-page-id="editor-controls-fixture"]')).toHaveCount(0);
   const frame = page.frameLocator('[data-testid="studio-frame"]');
   await frame.locator("html").evaluate(() => { (window as any).__publicationDocument = "retained"; });
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-page-motion-open").click();
   await page.locator('[data-testid="studio-layer"][data-node="objects"]').click();
   await page.locator('[data-testid="studio-layer"][data-node="drawing"]').click();

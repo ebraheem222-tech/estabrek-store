@@ -96,6 +96,10 @@ export async function pagesAiStatus() {
 export async function pageWords(body: { action: "write" | "improve" | "shorter" | "longer" | "translate"; kind: "heading" | "text" | "button"; lang: ShopLang; to?: ShopLang; text?: string; about?: string }) {
   return (await api.post("/admin/ai-pages/words", body, { timeout: 60_000 })).data as { options: string[] };
 }
+/** A theme library piece's words in another of the store's languages, a batch at a time: the same keys back, the ones that came back translated. */
+export async function pieceWords(body: { from: ShopLang; to: ShopLang; keep?: string[]; texts: Record<string, string> }) {
+  return (await api.post("/admin/ai-pages/piece", body, { timeout: 90_000 })).data as { texts: Record<string, string> };
+}
 /** A picture's description, from the picture (an https address). */
 export async function pictureAlt(body: { imageUrl: string; lang: ShopLang }) {
   return (await api.post("/admin/ai-pages/alt", body, { timeout: 60_000 })).data as { alt: string };

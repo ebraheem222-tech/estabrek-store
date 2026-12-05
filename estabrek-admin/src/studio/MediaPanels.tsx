@@ -18,11 +18,12 @@ import { VideoPickerModal } from "../components/media/VideoPickerModal";
 import type { Lang } from "../lib/lang";
 import { Field } from "./StudioPanels";
 import { Choice, ElementPanel } from "./StudioTreePanels";
+import type { BasicId } from "./basics";
 import { say } from "./say";
 import { typeLabel } from "./treeIndex";
 
 type Ops = (label: string, ops: PageDraftOp[]) => void;
-type Props = { node: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops };
+type Props = { node: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops; skip?: ReadonlySet<BasicId> };
 
 const btn = "rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10 disabled:opacity-40";
 const box = "space-y-3 rounded-xl border border-white/8 p-3";
@@ -60,7 +61,8 @@ function Toggle({ label, on, busy, onChange, testId }: { label: string; on: bool
 }
 
 /** A clip's cards: the clip itself, and how it plays. */
-export function VideoCards({ node, lang, busy, onOps }: Props) {
+export function VideoCards({ node, lang, busy, onOps, skip }: Props) {
+  const off = (id: BasicId) => skip?.has(id) === true;
   const [library, setLibrary] = useState(false);
   const [posters, setPosters] = useState(false);
   const p = (node.props ?? {}) as Record<string, unknown>;
@@ -76,12 +78,12 @@ export function VideoCards({ node, lang, busy, onOps }: Props) {
       <div className={box} data-testid="studio-element">
         <div className={head}>{typeLabel(node.type)}</div>
         {typeof p.src === "string" && p.src ? <video src={p.src} poster={poster || undefined} muted playsInline preload="metadata" className="h-28 w-full rounded-lg bg-black/40 object-contain" data-testid="studio-video-thumb" /> : null}
-        <Field
+        {off("video") ? null : <Field
           label={say("رابط الفيديو (MP4، من مكتبة الفيديوهات أو أي رابط https)|Video link (MP4, from the video library or any https link)|קישור לסרטון (MP4, מספריית הסרטונים או כל קישור https)")}
           value={typeof p.src === "string" ? p.src : ""} testId="studio-prop-src"
           onSave={(v) => SAFE_FILE.test(v.trim()) && patch(edit, { src: v.trim() })}
-        />
-        <button type="button" className={btn} disabled={busy} onClick={() => setLibrary(true)} data-testid="studio-pick-video">{say("من مكتبة الفيديوهات|From the video library|מספריית הסרטונים")}</button>
+        />}
+        {off("video") ? null : <button type="button" className={btn} disabled={busy} onClick={() => setLibrary(true)} data-testid="studio-pick-video">{say("من مكتبة الفيديوهات|From the video library|מספריית הסרטונים")}</button>}
 
         <div className={part}>{say("الصورة قبل ما يشتغل|The picture before it plays|התמונה לפני הניגון")}</div>
         {poster ? <img src={poster} alt="" className="h-20 w-full rounded-lg object-cover" data-testid="studio-video-poster" /> : <p className={hint}>{say("بلا صورة: بيبيّن أول مشهد من الفيديو.|No picture: the clip's first frame shows.|ללא תמונה: מוצגת התמונה הראשונה של הסרטון.")}</p>}
@@ -99,7 +101,7 @@ export function VideoCards({ node, lang, busy, onOps }: Props) {
 
       <div className={box} data-testid="studio-video-play" data-insp-as="behaviour">
         <div className={head}>{say("تشغيل الفيديو|Playing the clip|ניגון הסרטון")}</div>
-        <Choice<VideoStart>
+        {off("videoStart") ? null : <Choice<VideoStart>
           label={say("بيبدأ|It starts|מתחיל")} value={start} busy={busy} testId="studio-video-start"
           options={[
             ["press", say("لما ينكبس|When it's pressed|בלחיצה")],
@@ -108,9 +110,9 @@ export function VideoCards({ node, lang, busy, onOps }: Props) {
             ["hover", say("والماوس فوقه|With the mouse over it|כשהעכבר מעליו")],
           ]}
           onPick={(v) => set(say("تشغيل الفيديو|Playing the clip|ניגון הסרטון"), withVideoStart(p, v))}
-        />
+        />}
         {self ? <p className={hint} data-testid="studio-video-self">{say("فيديو بيشتغل لحاله بيكون بلا صوت وبلا أزرار المشغّل (هيك بتطلب المتصفحات). العنصر «الخفيف» بسرعة الصفحة بيستنى كبسة.|A clip that plays by itself has no sound and no player buttons (browsers ask for that). An element set to “light” in the page's speed waits to be pressed.|סרטון שמתנגן מעצמו הוא בלי קול ובלי כפתורי נגן (כך דורשים הדפדפנים). רכיב «קל» ממתין ללחיצה.")}</p> : null}
-        <Toggle label={say("بيعيد من الأول|Starts again when it ends|מתחיל שוב בסיומו")} on={p.loop === true} busy={busy} onChange={(on) => patch(edit, { loop: on || undefined })} testId="studio-video-loop" />
+        {off("videoLoop") ? null : <Toggle label={say("بيعيد من الأول|Starts again when it ends|מתחיל שוב בסיומו")} on={p.loop === true} busy={busy} onChange={(on) => patch(edit, { loop: on || undefined })} testId="studio-video-loop" />}
         <Choice
           label={say("السرعة|Speed|מהירות")} value={String(speed)} busy={busy} testId="studio-video-speed"
           options={[["0.5", "×0.5"], ["0.75", "×0.75"], ["1", say("عادية|Normal|רגילה")], ["1.25", "×1.25"], ["1.5", "×1.5"], ["2", "×2"]]}
@@ -142,7 +144,8 @@ export function VideoCards({ node, lang, busy, onOps }: Props) {
 }
 
 /** A picture's cards: the picture itself, what a tap on it does, and when it loads. */
-export function ImageCards({ node, lang, busy, onOps }: Props) {
+export function ImageCards({ node, lang, busy, onOps, skip }: Props) {
+  const off = (id: BasicId) => skip?.has(id) === true;
   const [library, setLibrary] = useState(false);
   const p = (node.props ?? {}) as Record<string, unknown>;
   const patch = (label: string, more: Record<string, unknown>) => onOps(label, [{ op: "setProps", nodeId: node.id, props: { ...p, ...more } }]);
@@ -150,18 +153,18 @@ export function ImageCards({ node, lang, busy, onOps }: Props) {
   const edit = say("تعديل|Edit|עריכה");
   return (
     <>
-      <div className={box} data-testid="studio-element">
+      {off("picture") && off("alt") ? null : <div className={box} data-testid="studio-element">
         <div className={head}>{typeLabel(node.type)}</div>
-        {typeof p.src === "string" ? <img src={p.src} alt="" className="h-28 w-full rounded-lg object-cover" /> : null}
-        <button type="button" className={btn} disabled={busy} onClick={() => setLibrary(true)} data-testid="studio-pick-image">{say("تغيير الصورة|Change the picture|החלפת התמונה")}</button>
-        <div className={part}>{say("لقارئ الشاشة|For screen readers|לקורא מסך")}</div>
-        <Field label={say("وصف الصورة (فاضي = زينة بس)|What the picture shows (empty = decoration only)|תיאור התמונה (ריק = קישוט בלבד)")} value={wordsOf(p.alt, lang)} onSave={(v) => patch(edit, { alt: withWords(p.alt, lang, v) })} testId="studio-prop-alt" />
+        {off("picture") ? null : typeof p.src === "string" ? <img src={p.src} alt="" className="h-28 w-full rounded-lg object-cover" /> : null}
+        {off("picture") ? null : <button type="button" className={btn} disabled={busy} onClick={() => setLibrary(true)} data-testid="studio-pick-image">{say("تغيير الصورة|Change the picture|החלפת התמונה")}</button>}
+        {off("alt") ? null : <div className={part}>{say("لقارئ الشاشة|For screen readers|לקורא מסך")}</div>}
+        {off("alt") ? null : <Field label={say("وصف الصورة (فاضي = زينة بس)|What the picture shows (empty = decoration only)|תיאור התמונה (ריק = קישוט בלבד)")} value={wordsOf(p.alt, lang)} onSave={(v) => patch(edit, { alt: withWords(p.alt, lang, v) })} testId="studio-prop-alt" />}
         <MediaLibraryModal open={library} onClose={() => setLibrary(false)} title={say("صورة|Picture|תמונה")} onSelect={(u) => { setLibrary(false); patch(edit, { src: u }); }} />
-      </div>
+      </div>}
 
       <div className={box} data-testid="studio-image-link" data-insp-as="behaviour">
         <div className={head}>{say("لما تنكبس الصورة|When the picture is tapped|בלחיצה על התמונה")}</div>
-        <Field
+        {off("href") ? null : <Field
           label={say("رابط (صفحة بالمتجر متل /shop، أو https://…). فاضي = ما بتعمل إشي|Link (a store page like /shop, or https://…). Empty = nothing happens|קישור (עמוד בחנות כמו /shop, או https://…). ריק = לא קורה דבר")}
           value={href} testId="studio-prop-href"
           onSave={(v) => {
@@ -169,7 +172,7 @@ export function ImageCards({ node, lang, busy, onOps }: Props) {
             if (!t) patch(say("رابط الصورة|The picture's link|קישור התמונה"), { href: undefined, newTab: undefined });
             else if (SAFE_LINK.test(t)) patch(say("رابط الصورة|The picture's link|קישור התמונה"), { href: t });
           }}
-        />
+        />}
         {href ? <Toggle label={say("بيفتح بصفحة جديدة|Opens in a new tab|נפתח בלשונית חדשה")} on={p.newTab === true} busy={busy} onChange={(on) => patch(say("رابط الصورة|The picture's link|קישור התמונה"), { newTab: on || undefined })} testId="studio-image-newtab" /> : null}
         <div className={part}>{say("التحميل|Loading|טעינה")}</div>
         <Toggle label={say("بتتحمّل أول إشي (صورة براس الصفحة)|Loads first (a picture at the top of the page)|נטענת ראשונה (תמונה בראש העמוד)")} on={p.priority === true} busy={busy} onChange={(on) => patch(say("تحميل الصورة|The picture's loading|טעינת התמונה"), { priority: on || undefined })} testId="studio-image-priority" />

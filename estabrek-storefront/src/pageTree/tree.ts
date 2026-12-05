@@ -416,6 +416,15 @@ export function treeNeeds(tree: PageTree) {
     if (!motion && n === tree.root) motion = looksOf(tree).some(([t, l]) => Boolean(motionOf(lookNode(t, l))));
     if (n.type === "product360" && typeof n.props?.productId === "string" && /^[\w-]{1,64}$/.test(n.props.productId)) spinProducts.add(n.props.productId);
   });
+  // The store's products a theme library piece's cards show (library/products.ts), read with the page's others.
+  const libProducts = new Set<string>();
+  eachNode(tree, (n) => {
+    if (n.type !== "lib" || !n.props?.products || typeof n.props.products !== "object" || Array.isArray(n.props.products)) return;
+    for (const v of Object.values(n.props.products as Record<string, unknown>).slice(0, 40)) {
+      const id = v && typeof v === "object" ? (v as { id?: unknown }).id : undefined;
+      if (typeof id === "string" && /^[\w-]{1,64}$/.test(id)) libProducts.add(id);
+    }
+  });
   // Animated media (Lottie, Rive, particles), a clip the page plays or speeds up itself, and smooth scrolling, each
   // player loaded only then (TreeMedia).
   let media = false;
@@ -453,7 +462,7 @@ export function treeNeeds(tree: PageTree) {
   eachNode(tree, (n) => {
     if (!physics && (motionOf(n)?.physics || (WORLD_HOSTS as readonly string[]).includes(n.type) && worldOf(n.props?.world) && !worldOf(n.props?.world)?.baked)) physics = true;
   });
-  return { storyBar, perf, physics, products, categories, seasons: blocks.has("seasons"), stories: blocks.has("stories"), instagram: blocks.has("instagram"), motion, spinProducts: [...spinProducts].slice(0, 12), media, smooth, scenes, triggers, covers, paint, cursor, switcher };
+  return { storyBar, perf, physics, products, categories, seasons: blocks.has("seasons"), stories: blocks.has("stories"), instagram: blocks.has("instagram"), motion, spinProducts: [...spinProducts].slice(0, 12), libProducts: [...libProducts].slice(0, 120), media, smooth, scenes, triggers, covers, paint, cursor, switcher };
 }
 
 /**

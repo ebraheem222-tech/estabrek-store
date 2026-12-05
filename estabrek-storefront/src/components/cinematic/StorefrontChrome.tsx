@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "@/lib/shopPath";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useCart, BAG_OPEN } from "@/store/cart";
+import { SEARCH_OPEN } from "@/lib/shopEvents";
 import { useStorefrontSettings } from "@/components/StorefrontFeaturesProvider";
 import { useOptionalAccount } from "@/store/account";
 import { useBodyScrollLock } from "@/lib/bodyScrollLock";
@@ -106,6 +107,16 @@ function Header() {
         { href: "/#collections", label: tr(lang, "المجموعات", "Collections") },
         rose ? { href: "/#craft", label: tr(lang, "عالم الأقمشة", "The fabric story") } : { href: "/shop", label: tr(lang, "كل المنتجات", "All products") },
       ];
+  // A theme piece's own search button asks for the shop's search (library/actions.ts): this header's, taken.
+  useEffect(() => {
+    const ask = (event: Event) => {
+      event.preventDefault();
+      setMenuOpen(false);
+      setSearchOpen(true);
+    };
+    window.addEventListener(SEARCH_OPEN, ask);
+    return () => window.removeEventListener(SEARCH_OPEN, ask);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const previousFocus = document.activeElement as HTMLElement | null;
