@@ -13,7 +13,7 @@ import { groupsOf, kindName, kindsFor, looksFor, type Ready, type ReadyKind } fr
 import { EASING, enterFrames, hovered, lookCss, overlayCss } from "./looks/preview";
 import { liveMark } from "./looks/live";
 import { SceneThumb } from "./ScenePanel";
-import { shaderPicture } from "./shaderPictures";
+import { pictureLater } from "./shaderPictures";
 import type { ShaderKind } from "../../../estabrek-storefront/src/pageTree/shader";
 import type { ThumbColours } from "./templates/colours";
 
@@ -49,9 +49,8 @@ function LiveSample({ look, colours, moving }: { look: Ready; colours: ThumbColo
   const [pic, setPic] = useState<string | null>(null);
   useEffect(() => {
     if (!shader || pic) return;
-    // One at a time, after the tiles show (only the WebGL ones: a canvas one is its own picture below).
-    const id = window.setTimeout(() => { try { setPic(shaderPicture(shader)); } catch { setPic(null); } }, 40);
-    return () => window.clearTimeout(id);
+    // One at a time, after the tiles show, in the panels' shared line (the 72 shaders would hold up the editor drawn at once).
+    return pictureLater(shader, setPic);
   }, [shader, pic]);
   if (scene) return <div className="absolute inset-0 grid place-items-center bg-[#17141f] p-1"><SceneThumb kind={scene} moving={moving} /></div>;
   return (

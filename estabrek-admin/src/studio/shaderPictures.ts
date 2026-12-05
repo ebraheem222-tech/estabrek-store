@@ -113,7 +113,11 @@ export function pictureLater(kind: ShaderKind, done: (url: string | null) => voi
   }
   let live = true;
   waiting.push(() => {
-    if (live) done(shaderPicture(kind));
+    if (!live) return;
+    // One that can't be drawn goes without its picture; the ones after it still get theirs.
+    let url: string | null = null;
+    try { url = shaderPicture(kind); } catch { url = null; }
+    done(url);
   });
   if (!pumping) pump();
   return () => {
