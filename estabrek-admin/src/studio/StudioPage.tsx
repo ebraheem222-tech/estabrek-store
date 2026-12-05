@@ -151,7 +151,9 @@ import { CodePanel, FormPanel } from "./FormPanels";
 import { GROUP_ICON, InspectorGroup, InspectorJump, type InspectorGroupId } from "./InspectorNav";
 import { InspectorFold, type InspectorFoldState } from "./inspectorFold";
 import { BasicsCard } from "./BasicsCard";
-import { groupLine, opensOn, skipped } from "./basics";
+import { groupLine, opensOn, screenOf, skipped, type BasicId } from "./basics";
+import { ElementBar, StorePages } from "./ElementBar";
+import { barActs, barColours, linkOf, nextSize, type BarAct } from "./elementActs";
 import { FIT_LEAST, PHONE_QUERY, PHONE_TABS, SHEET_ICON, SHEET_WORD, phoneFrame, phoneSheetTop, pinchStep, type SheetView } from "./phone";
 import { besidePlace, dockPref, frameFor, saveDock, saveSections, sectionsPref, sideOf } from "./beside";
 import { wheelOver } from "./canvasWheel";
@@ -179,7 +181,7 @@ import { startPlaneDrag,stepPlaneDrag,type PlaneDrag } from "./planeDrag";
 import { boundsOfQuad,inverse3,multiply3,planeQuad,project3,resizePlane,type Plane } from "../../../shared/geometry/plane";
 import { DragSettings } from "./DragSettings";
 import { BarMenu, MenuRowText, MenuTitle } from "./calmBar";
-import { MENU_ROW, barPref, panelsPref, saveBar, savePanels, type Act, type BarStyle, type PanelsStyle } from "./barPrefs";
+import { MENU_ROW, barPref, elementBarPref, panelsPref, saveBar, saveElementBar, savePanels, type Act, type BarStyle, type PanelsStyle } from "./barPrefs";
 import { ActHead, ActRail } from "./ActRail";
 import { LooksPanel } from "./LooksPanel";
 import { lookOps, withLook, type Ready } from "./looks";
@@ -374,6 +376,15 @@ function StudioDocument() {
   const [cmdMark, setCmdMark] = useState<string | null>(null);
   const [inspAsk, setInspAsk] = useState<{ q: string; n: number }>({ q: "", n: 0 });
   const pagesQ = useQuery({ queryKey: ["pages"], queryFn: PagesAPI.listPages, enabled: cmdOpen });
+  // The small bar on the picked element (ElementBar.tsx, plan ر6): shown unless the owner hid it (this browser's).
+  const [elbarOn, setElbarOn] = useState(elementBarPref);
+  // Put away (✕) for the element picked: back once another is picked.
+  const [barGone, setBarGone] = useState<string | null>(null);
+  const [barPick, setBarPick] = useState(selected);
+  if (barPick !== selected) {
+    setBarPick(selected);
+    if (barGone) setBarGone(null);
+  }
   // The editor's side (ActRail.tsx): one panel beside a rail of actions, or the two columns it had. What the panel
   // shows, whether it is folded away, the look action's own tab, and what it showed before something was picked.
   const [panels, setPanels] = useState<PanelsStyle>(panelsPref);
@@ -4452,6 +4463,30 @@ function StudioDocument() {
       </button>
     )
   );
+  // The bar on the picked element (ر6): hidden from the bar itself, brought back from here.
+  /** Where the bar comes back from once hidden, as the editor is drawn now. */
+  const barBackFrom = onePanel ? whereOf(say("مساعدة|Help|עזרה"), say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? whereOf(say("الشريط فوق|The top bar|הסרגל העליון"), "⋯") : `${modKey()}+K`;
+  /** Hidden or shown always, from the editor's layout (where it comes back from too). */
+  const setElementBar = (on: boolean) => {
+    setBarMenu(null);
+    setElbarOn(on);
+    saveElementBar(on);
+  };
+  /** ✕: away for the element picked, saying it is back for the next one and where it is hidden always. */
+  const barAway = () => {
+    setBarGone(selected);
+    toast.success(say(`الشريط بيرجع لما تختار عنصر تاني. لتخبّيه دايماً: ${barBackFrom}|The bar is back for the next element you pick. To hide it always: ${barBackFrom}|הסרגל חוזר ברכיב הבא שתבחר. להסתרה תמיד: ${barBackFrom}`));
+  };
+  /** The bar on the element in the editor's layout: hidden or shown, a press (the help's «شكل المحرر», the bar's ⋯). */
+  const elbarRow = () => (
+    <button type="button" className={MENU_ROW} onClick={() => setElementBar(!elbarOn)} aria-pressed={elbarOn} data-testid="studio-elbar-pref" data-on={elbarOn ? "1" : "0"}>
+      <MenuRowText
+        icon="✎"
+        name={elbarOn ? say("خبّي الشريط على العنصر المختار|Hide the bar on the picked element|הסתרת הסרגל על הרכיב שנבחר") : say("رجّع الشريط على العنصر المختار|Bring back the bar on the picked element|החזרת הסרגל על הרכיב שנבחר")}
+        hint={say("فوق العنصر عالصفحة: اكتب، الصورة، اللون، فوق وتحت، كرّر، احذف|Over the element on the page: write, the picture, the colour, up and down, duplicate, delete|מעל הרכיב בדף: כתיבה, תמונה, צבע, למעלה ולמטה, שכפול, מחיקה")}
+      />
+    </button>
+  );
   // The editor's one search (ر5): in the bar, as a box to press; as a row in a menu or the help.
   const cmdHint = say(`بحث واحد لكل إشي: فعل، إضافة، إعداد، عنصر أو صفحة (${modKey()}+K)|One search for everything: an action, something to add, a setting, a thing or a page (${modKey()}+K)|חיפוש אחד לכול: פעולה, הוספה, הגדרה, רכיב או דף (${modKey()}+K)`);
   const cmdButton = (asRow = false) => (asRow ? (
@@ -4566,6 +4601,7 @@ function StudioDocument() {
             <div className="my-1 border-t border-white/8" />
             {layoutRow("one")}
             {layoutRow("classic")}
+            {elbarRow()}
           </BarMenu>
           )}
         </div>
@@ -4650,6 +4686,89 @@ function StudioDocument() {
   };
   // No panel draws the settings now (another is open): the search draws them out of sight to read them.
   const drawSettings = selected && index ? () => <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider> : undefined;
+  /* ---------------------------------------- the bar on the picked element (ElementBar.tsx, elementActs.ts: plan ر6) */
+  // Its everyday actions over it on the page (one element picked; not while words are written, something is dragged
+  // or added, or in focus mode, which has its own bar; a phone has its bar under the page; nor once the owner hid it).
+  const barShown = elbarOn && barGone !== selected && selected && index && selected !== index.root && !multi && !phone && !focus && !editing && !drop && !placing && !dragView && !marquee && !resize && !menu ? visiblePart(shapeOf(selected)?.box ?? { x: 0, y: 0, w: 0, h: 0 }, frameBox) : null;
+  const barSlot = selExtra?.kind === "slot" ? selExtra : null;
+  /** The node its colours and link are read from and written to: the element, or the look of an old section's part. */
+  const barNode = selFree && selFree.type !== "page" ? selFree : lookSel;
+  /** A whole old section among the page's: moved and taken out as its own settings do (SectionActions). */
+  const barOld = selSection && topAt >= 0;
+  /** Its words' size as the page draws it now: its own on this screen, else what the shop measured. */
+  const barSize = (() => {
+    if (!selFree || !barShown) return null;
+    const own = shownLook(selFree, screenOf(selFree, screen), "size");
+    if (typeof own === "number") return own;
+    const read = ink?.nodeId === selFree.id ? ink.ink : null;
+    return read && !("unknown" in read) && read.size > 0 ? Math.round(read.size) : null;
+  })();
+  const barList = barShown && selected ? barActs({
+    type: barNode?.type,
+    writable: Boolean(selFree && WRITABLE.has(selFree.type)) || Boolean(partContentOf(selected)) || Boolean(barSlot && barSlot.edit !== "media" && barSlot.edit !== "list"),
+    media: selFree?.type === "image" || selFree?.type === "video" ? (selFree.type as "image" | "video") : barSlot?.edit === "media" ? (barSlot.media === "video" ? "video" : "image") : null,
+    own: Boolean(selFree),
+    copy: Boolean(selFree && selFree.type !== "cell"),
+    remove: Boolean(selFree && selFree.type !== "cell") || Boolean(barOld),
+    canUp: Boolean(selNode?.parentId) && selPos > 0,
+    canDown: Boolean(selNode?.parentId) && selPos >= 0 && selPos < selSiblings.length - 1,
+    colours: barColours(barNode?.type),
+    size: barSize,
+  }).map((a) => (busy && ["picture", "video", "crop", "smaller", "bigger", "up", "down", "copy", "delete"].includes(a.act) ? { ...a, disabled: true } : a)) : [];
+  /** «⋯»: its settings, wherever the editor draws them, their top marked for a moment. */
+  const barSettings = () => {
+    openSettings();
+    window.setTimeout(() => {
+      const root = settingsRoot();
+      const at = root?.querySelector<HTMLElement>('[data-testid="studio-basics"]') ?? (root as HTMLElement | null);
+      if (!at) return;
+      at.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      at.setAttribute("data-insp-flash", "");
+      window.setTimeout(() => at.removeAttribute("data-insp-flash"), 1800);
+    }, 60);
+  };
+  const barRun = (act: BarAct) => {
+    if (!selected) return;
+    if (act === "write") startText(selected);
+    else if (act === "picture" || act === "video") {
+      const media = act === "picture" ? "image" : "video";
+      const word = act === "picture" ? say("غيّر الصورة|Change the picture|החלפת התמונה") : say("غيّر الفيديو|Change the clip|החלפת הסרטון");
+      const el = selFree, slot = barSlot;
+      if (el) setAsked({ media, then: (url) => void change(word, [{ op: "setProps", nodeId: el.id, props: { ...(el.props ?? {}), src: url } }]) });
+      else if (slot) setAsked({ media, then: (url) => void setField(slot.sectionId, parsePath(slot.path), url, main) });
+    } else if (act === "crop" && selFree) {
+      // The picture's own editor, as its «عدّل الصورة» tool and the basics' «قص وتعديل» open it.
+      const t = elementTools(selFree, nodeOf(selNode?.parentId), "").find((x) => x.id === "image-edit");
+      if (t) runTool(t);
+    } else if ((act === "smaller" || act === "bigger") && selFree && barSize) {
+      const to = nextSize(barSize, act === "bigger");
+      if (to) void change(tr("حجم الخط", "Font size"), [styleOp(selFree, screenOf(selFree, screen), { size: to })]);
+    } else if (act === "up" || act === "down") {
+      if (barOld) void moveItem(selected, act === "up" ? -1 : 1);
+      else nudge(selected, act === "up" ? -1 : 1);
+    } else if (act === "copy") duplicateChosen();
+    else if (act === "delete") setAsking(barOld ? { kind: "delete", nodeId: selected, name: label(selected) } : { kind: "delete", nodeId: selected, name: label(selected), tree: true });
+    else if (act === "settings") barSettings();
+  };
+  const barBasics = (ids: readonly BasicId[], title: string) => {
+    if (!barNode) return null;
+    const onOps = selFree ? (l: string, ops: PagesAPI.PageDraftOp[]) => void change(l, ops) : lookChange;
+    const card = (
+      <BasicsCard
+        key={`bar:${barNode.id}`} node={barNode} only={ids} title={title} testId="studio-elbar-basics" colours={templateColours}
+        screen={screen} lang={shopLang} busy={busy} ids={makeIds} onOps={onOps}
+      />
+    );
+    // A button's link: or one of the store's own pages.
+    if (!ids.includes("href") || !selFree) return card;
+    const props = (selFree.props ?? {}) as Record<string, unknown>;
+    return (
+      <div className="space-y-2">
+        {card}
+        <StorePages current={typeof props.href === "string" ? props.href : ""} busy={busy} onPick={(slug) => void change(tr("تعديل", "Edit"), [{ op: "setProps", nodeId: selFree.id, props: { ...props, href: slug } }])} />
+      </div>
+    );
+  };
   const commandList = (): Command[] => {
     const mod = modKey();
     const out: Command[] = [];
@@ -4689,6 +4808,7 @@ function StudioDocument() {
       const layoutAt = onePanel ? atRail(W.help, say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? atTop("⋯") : atTop();
       push({ id: "do:panels", icon: onePanel ? "▥" : "▯", name: onePanel ? say("لوحتين عالجنبين|Two panels at the sides|שני לוחות בצדדים") : say("لوحة وحدة وشريط أفعال|One panel and a rail of actions|לוח אחד וסרגל פעולות"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setPanelsStyle(onePanel ? "two" : "one") });
       push({ id: "do:bar", icon: "▤", name: calm ? say("كل الأزرار فوق|Every button on top|כל הכפתורים למעלה") : say("شريط هادي|Calm bar|סרגל רגוע"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setBar(calm ? "classic" : "calm") });
+      push({ id: "do:elbar", icon: "✎", name: elbarOn ? say("خبّي الشريط على العنصر المختار|Hide the bar on the picked element|הסתרת הסרגל על הרכיב שנבחר") : say("رجّع الشريط على العنصر المختار|Bring back the bar on the picked element|החזרת הסרגל על הרכיב שנבחר"), where: onePanel || calm ? layoutAt : say("الصفحة: فوق العنصر المختار|The page: over the picked element|הדף: מעל הרכיב שנבחר"), words: say("شكل المحرر شريط العنصر|the editor's layout element bar|פריסת העורך סרגל רכיב"), run: () => setElementBar(!elbarOn) });
     }
     /* The store's own design documents, and its pages. */
     if (ownedDesign?.mode === "cms") {
@@ -4844,6 +4964,7 @@ function StudioDocument() {
                     <MenuTitle>{say("شكل المحرر|The editor's layout|פריסת העורך")}</MenuTitle>
                     {layoutRow("two")}
                     {calm ? layoutRow("classic") : null}
+                    {elbarRow()}
                   </div>
                 </div>
               )}
@@ -5146,6 +5267,13 @@ function StudioDocument() {
                 );
               })}
             </div>
+            {barShown && selected && barList.length ? (
+              <ElementBar
+                key={selected} node={selected} acts={barList} box={barShown.box} area={canvas} mod={modKey()} name={label(selected)}
+                run={barRun} basics={barBasics} colours={barColours(barNode?.type)} link={selFree ? linkOf(selFree.type) : []}
+                size={barSize} onHide={barAway}
+              />
+            ) : null}
           </div>
           {focus ? <FocusMask box={shapeOf(focus.id)?.box ?? null} area={canvas} /> : null}
           {videoEditor && focus && nodeOf(focus.id)?.type === "video" ? (
@@ -5518,12 +5646,14 @@ function StudioDocument() {
           if (!a) return;
           if (a.kind === "delete") {
             setAsking(null);
-            if (await run(tr("حذف", "Delete"), [{ op: "remove", nodeId: a.nodeId }])) setSelected(null);
+            // (Unpicked once it is out, unless something else was picked meanwhile: the bar on the element, ر6, makes
+            // taking one out and picking the next a moment's work.)
+            if (await run(tr("حذف", "Delete"), [{ op: "remove", nodeId: a.nodeId }])) setSelected((s) => (s === a.nodeId ? null : s));
           } else if (a.kind === "deleteMany") {
             setAsking(null);
             if (await run(tr("حذف", "Delete"), a.ids.map((x): PagesAPI.PageDraftOp => ({ op: "remove", nodeId: x })))) {
-              setSelected(null);
-              setMore([]);
+              setSelected((s) => (s && a.ids.includes(s) ? null : s));
+              setMore((m) => m.filter((x) => !a.ids.includes(x)));
             }
           } else if (a.kind === "deleteBlock") {
             setAsking(null);

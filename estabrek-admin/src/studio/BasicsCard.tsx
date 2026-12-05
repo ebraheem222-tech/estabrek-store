@@ -15,7 +15,9 @@ import { layoutOps, shownWidths, styleOp, type Ids } from "./columns";
 import { startForm } from "./formFields";
 import { Range } from "./LookPanels";
 import { videoStart, withVideoStart, type VideoStart } from "./MediaPanels";
+import { ColourDots } from "./ColourDots";
 import { Choice, ColourPick, NumberField, SCREEN_LABEL, SplitPicker } from "./StudioTreePanels";
+import type { ThumbColours } from "./templates/colours";
 import { FontPicker } from "./TypePanels";
 import { lookOf, shownLook } from "./look";
 import { say } from "./say";
@@ -58,15 +60,21 @@ function Check({ label, on, busy, onChange, testId }: { label: string; on: boole
   return <input type="checkbox" aria-label={label} checked={on} disabled={busy} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-[#c86b98]" data-testid={testId} />;
 }
 
-export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids }: {
+export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids, only, title, colours, testId = "studio-basics" }: {
   node: PageTreeNode; screen: TreeScreen; lang: Lang; busy: boolean; onOps: Ops;
   /** The picture's own editor (crop, turn, light: the element's «عدّل الصورة» tool). */
   onEditPicture?: () => void;
   /** New ids, for columns split anew (as their own card does). */
   ids?: () => Ids;
+  /** Some of them only (the bar on the element opens its colours, or a button's link: ElementBar.tsx), named `title`. */
+  only?: readonly BasicId[];
+  title?: string;
+  /** The store's theme colours now: its colours drawn as dots of them, a press each (ColourDots), not a list. */
+  colours?: ThumbColours;
+  testId?: string;
 }) {
   const [library, setLibrary] = useState<"picture" | "video" | null>(null);
-  const list = basicsOf(node.type);
+  const list = only ? basicsOf(node.type).filter((id) => only.includes(id)) : basicsOf(node.type);
   if (!list.length) return null;
   const p = (node.props ?? {}) as Record<string, unknown>;
   const on = screenOf(node, screen);
@@ -74,6 +82,10 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
   const look = (label: string, patch: Record<string, unknown>) => onOps(label, [styleOp(node, on, patch)]);
   const props = (label: string, patch: Record<string, unknown>) => onOps(label, [{ op: "setProps", nodeId: node.id, props: { ...p, ...patch } }]);
   const edit = tr("تعديل", "Edit");
+  /** A colour: dots of the store's colours, a line of their own (when `colours`), or the list beside its name. */
+  const colour = (id: BasicId, name: string, value: unknown, onPick: (c: string | null) => void, testId: string, label = name) => colours
+    ? row(id, name, <ColourDots label={label} value={value} busy={busy} onPick={onPick} colours={colours} testId={testId} />, true)
+    : row(id, name, <ColourPick bare label={label} value={value} busy={busy} onPick={onPick} testId={testId} />);
   const anyLook = list.some((id) => lookKeyOf(id));
 
   /**
@@ -164,7 +176,7 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
           </select>
         ));
       case "color":
-        return row(id, tr("لون الكلام", "Text colour"), <ColourPick bare label={tr("لون الكلام", "Text colour")} value={v("color")} busy={busy} onPick={(c) => look(tr("لون الكلام", "Text colour"), { color: c })} testId="studio-basic-color" />);
+        return colour(id, tr("لون الكلام", "Text colour"), v("color"), (c) => look(tr("لون الكلام", "Text colour"), { color: c }), "studio-basic-color");
       case "align":
         return row(id, tr("المحاذاة", "Alignment"), (
           <Choice
@@ -177,9 +189,9 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
       case "iconSize":
         return row(id, tr("الحجم", "Size"), <Range bare label={tr("حجم الأيقونة", "Icon size")} min={12} max={200} unit="px" busy={busy} value={typeof v("iconSize") === "number" ? (v("iconSize") as number) : 24} onSave={(n) => look(tr("حجم الأيقونة", "Icon size"), { iconSize: n === 24 ? null : n })} testId="studio-basic-icon-size" />);
       case "buttonBg":
-        return row(id, tr("لون الزر", "Button colour"), <ColourPick bare label={tr("لون الزر", "Button colour")} value={v("bg")} busy={busy} onPick={(c) => look(tr("لون الزر", "Button colour"), { bg: c })} testId="studio-basic-button-bg" />);
+        return colour(id, tr("لون الزر", "Button colour"), v("bg"), (c) => look(tr("لون الزر", "Button colour"), { bg: c }), "studio-basic-button-bg");
       case "buttonColor":
-        return row(id, tr("لون الكلام", "Text colour"), <ColourPick bare label={tr("لون الكلام", "Text colour")} value={v("color")} busy={busy} onPick={(c) => look(tr("لون الكلام", "Text colour"), { color: c })} testId="studio-basic-button-color" />);
+        return colour(id, tr("لون الكلام", "Text colour"), v("color"), (c) => look(tr("لون الكلام", "Text colour"), { color: c }), "studio-basic-button-color");
       case "buttonShape": {
         const r = v("radius");
         return row(id, tr("الشكل", "Shape"), (
@@ -201,7 +213,7 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
       case "corners":
         return row(id, tr("الزوايا", "Corners"), <Range bare label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(r) => look(tr("الزوايا", "Corners"), { radius: r || null })} testId="studio-basic-corners" />);
       case "bg":
-        return row(id, tr("الخلفية", "Background"), <ColourPick bare label={tr("الخلفية", "Background")} value={lookOf(node, "base").bg} busy={busy} onPick={(c) => look(tr("لون القسم", "Section colour"), { bg: c })} testId="studio-basic-bg" />);
+        return colour(id, tr("الخلفية", "Background"), lookOf(node, "base").bg, (c) => look(tr("لون القسم", "Section colour"), { bg: c }), "studio-basic-bg");
       case "pad": {
         const pad = lookOf(node, "base").pad;
         return row(id, tr("فوق وتحت", "Above, below"), <NumberField bare label={tr("المسافة فوق وتحت", "Space above and below")} suffix="px" value={Array.isArray(pad) ? Number(pad[0]) : undefined} min={0} max={240} onSave={(n) => look(tr("المسافة", "Spacing"), { pad: n === null ? null : [n, 0, n, 0] })} testId="studio-basic-pad" />);
@@ -215,7 +227,7 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
           />
         ));
       case "boxBg":
-        return row(id, tr("الخلفية", "Background"), <ColourPick bare label={tr("لون الخلفية", "Background colour")} value={v("bg") ?? ""} busy={busy} onPick={(c) => look(tr("الخلفية", "Background"), { bg: c })} testId="studio-basic-box-bg" />);
+        return colour(id, tr("الخلفية", "Background"), v("bg") ?? "", (c) => look(tr("الخلفية", "Background"), { bg: c }), "studio-basic-box-bg", tr("لون الخلفية", "Background colour"));
       case "boxRadius":
         return row(id, tr("الزوايا", "Corners"), <Range bare label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(n) => look(tr("الزوايا", "Corners"), { radius: n || null })} testId="studio-basic-box-radius" />);
       case "shadow":
@@ -294,9 +306,9 @@ export function BasicsCard({ node, screen, lang, busy, onOps, onEditPicture, ids
   };
 
   return (
-    <section className="space-y-1.5 rounded-xl border border-accent-400/25 bg-accent-500/6 p-2.5" aria-label={say("الأساسي|The basics|הבסיס")} data-testid="studio-basics" data-kind={node.type}>
+    <section className={only ? "space-y-1.5" : "space-y-1.5 rounded-xl border border-accent-400/25 bg-accent-500/6 p-2.5"} aria-label={title ?? say("الأساسي|The basics|הבסיס")} data-testid={testId} data-kind={node.type}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-white/85">{say("الأساسي|The basics|הבסיס")}</h3>
+        <h3 className="text-xs font-semibold text-white/85">{title ?? say("الأساسي|The basics|הבסיס")}</h3>
         {anyLook ? <span className="text-[10px] text-white/40" data-testid="studio-basics-screen">{SCREEN_LABEL[on]()}</span> : null}
       </div>
       {list.map(field)}

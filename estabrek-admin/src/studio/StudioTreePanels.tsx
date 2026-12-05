@@ -25,6 +25,7 @@ import type { Art } from "./svgArt";
 import { typeLabel } from "./treeIndex";
 import { say } from "./say";
 import { TokenSelect, tokenName, tokenOf, useTokens } from "./designTokens";
+import { COLOURS } from "./colourNames";
 import { SLIDER_ARROW_LOOK_NAMES, SLIDER_DOT_LOOK_NAMES, SLIDER_LOOK_NAMES } from "./sliderLooks";
 
 type Ops = (label: string, ops: PageDraftOp[]) => void;
@@ -89,16 +90,6 @@ export function Choice<T extends string>({ label, value, options, onPick, busy, 
   );
 }
 
-const COLOURS: Array<[string, () => string]> = [
-  ["", () => tr("بلا لون", "None")],
-  ["surface", () => tr("لون السطح", "Surface")],
-  ["bg", () => tr("لون الصفحة", "Page colour")],
-  ["accent-soft", () => tr("لون الثيم الفاتح", "Light theme colour")],
-  ["accent", () => tr("لون الثيم", "Theme colour")],
-  ["text", () => tr("لون الكلام", "Text colour")],
-  ["white", () => tr("أبيض", "White")],
-  ["black", () => tr("أسود", "Black")],
-];
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** The colour box takes #rrggbb only. */
 const six = (h: string) => (h.length === 4 ? `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}` : h.slice(0, 7));
