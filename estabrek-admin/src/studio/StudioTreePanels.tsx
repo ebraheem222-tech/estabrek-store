@@ -17,6 +17,7 @@ import { Field } from "./StudioPanels";
 import { CategoriesPickFields, ProductsSourceFields } from "./CatalogPickers";
 import { CustomFormFields } from "./FormPanel";
 import { startForm } from "./formFields";
+import { SLIDE_FRAMES, type BasicId } from "./basics";
 import { ShapePicker } from "./ShapePanels";
 import { IconGlyph, IconPicker } from "./IconPicker";
 import { iconLineOf, iconShown, withIconLine } from "./iconLibrary";
@@ -46,7 +47,8 @@ export const SCREEN_LABEL: Record<TreeScreen, () => string> = {
 };
 
 /** A whole number that saves when the box is left (or Enter); empty clears it. */
-export function NumberField({ label, value, min, max, onSave, testId, suffix }: { label: string; value: number | undefined; min: number; max: number; onSave: (v: number | null) => void; testId?: string; suffix?: string }) {
+/** `bare`: its name for a screen reader only, no space above (the basics show names in a column of their own). */
+export function NumberField({ label, value, min, max, onSave, testId, suffix, bare = false }: { label: string; value: number | undefined; min: number; max: number; onSave: (v: number | null) => void; testId?: string; suffix?: string; bare?: boolean }) {
   const shown = value === undefined ? "" : String(value);
   const [v, setV] = useState(shown);
   const [was, setWas] = useState(shown);
@@ -63,22 +65,22 @@ export function NumberField({ label, value, min, max, onSave, testId, suffix }: 
   };
   return (
     <label className="block text-[11px] text-white/55">
-      {label}
+      {bare ? <span className="sr-only">{label}</span> : label}
       <span className="flex items-center gap-1">
-        <input type="number" inputMode="numeric" min={min} max={max} dir="ltr" className={control} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} data-testid={testId} />
-        {suffix ? <span className="mt-1 shrink-0 text-white/40" dir="ltr">{suffix}</span> : null}
+        <input type="number" inputMode="numeric" min={min} max={max} dir="ltr" className={bare ? `${control} !mt-0` : control} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()} data-testid={testId} />
+        {suffix ? <span className={`${bare ? "" : "mt-1 "}shrink-0 text-white/40`} dir="ltr">{suffix}</span> : null}
       </span>
     </label>
   );
 }
 
-export function Choice<T extends string>({ label, value, options, onPick, busy, testId }: { label: string; value: T; options: Array<[T, string]>; onPick: (v: T) => void; busy: boolean; testId?: string }) {
+export function Choice<T extends string>({ label, value, options, onPick, busy, testId, bare = false }: { label: string; value: T; options: Array<[T, string]>; onPick: (v: T) => void; busy: boolean; testId?: string; bare?: boolean }) {
   return (
     <div className="text-[11px] text-white/55">
-      {label}
-      <div className="mt-1 flex flex-wrap gap-1" role="group" aria-label={label} data-testid={testId}>
+      {bare ? null : label}
+      <div className={`${bare ? "" : "mt-1 "}flex flex-wrap gap-1`} role="group" aria-label={label} data-testid={testId}>
         {options.map(([k, name]) => (
-          <button key={k} type="button" className={chip(value === k)} aria-pressed={value === k} disabled={busy} onClick={() => value !== k && onPick(k)} data-value={k}>
+          <button key={k} type="button" className={`${chip(value === k)}${bare ? " !px-1.5 !text-[11px]" : ""}`} aria-pressed={value === k} disabled={busy} onClick={() => value !== k && onPick(k)} data-value={k}>
             {name}
           </button>
         ))}
@@ -102,7 +104,7 @@ const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const six = (h: string) => (h.length === 4 ? `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}` : h.slice(0, 7));
 
 /** A theme colour, or a colour of one's own. */
-export function ColourPick({ label, value, busy, onPick, testId }: { label: string; value: unknown; busy: boolean; onPick: (v: string | null) => void; testId?: string }) {
+export function ColourPick({ label, value, busy, onPick, testId, bare = false }: { label: string; value: unknown; busy: boolean; onPick: (v: string | null) => void; testId?: string; bare?: boolean }) {
   const tokens = useTokens();
   const variable = tokenOf(tokens, "colors", value) as { value: string } | undefined;
   const own = typeof value === "string" && HEX.test(value) ? value : variable?.value ?? null;
@@ -138,9 +140,9 @@ export function ColourPick({ label, value, busy, onPick, testId }: { label: stri
   const shown = variable ? String(value) : own || choosing ? "own" : typeof value === "string" ? value : "";
   return (
     <label className="block text-[11px] text-white/55">
-      {label}
+      {bare ? <span className="sr-only">{label}</span> : label}
       <span className="flex items-center gap-1">
-        <select className={control} disabled={busy} value={shown} onChange={(e) => {
+        <select className={bare ? `${control} !mt-0` : control} disabled={busy} value={shown} onChange={(e) => {
           if (e.target.value !== "own") { setChoosing(false); onPick(e.target.value || null); return; }
           setChoosing(true);
           try { input.current?.showPicker(); } catch { input.current?.click(); }
@@ -149,7 +151,7 @@ export function ColourPick({ label, value, busy, onPick, testId }: { label: stri
           {tokens?.colors.length ? <optgroup label={say("المتغيرات|Variables|משתנים")}>{tokens.colors.map((t) => <option key={t.id} value={`$${t.id}`}>◆ {tokenName(t)}</option>)}</optgroup> : null}
           <option value="own">{tr("لون خاص", "A colour of its own")}</option>
         </select>
-        <input ref={input} type="color" aria-label={tr("لون خاص", "A colour of its own")} className="mt-1 h-8 w-9 shrink-0 cursor-pointer rounded-sm border border-white/10 bg-transparent" disabled={busy} value={six(hex)} onChange={(e) => { setHex(e.target.value); setDirty(true); latest.current = { ...latest.current, hex: e.target.value, dirty: true }; }} onBlur={commit} data-testid={testId ? `${testId}-own` : undefined} />
+        <input ref={input} type="color" aria-label={tr("لون خاص", "A colour of its own")} className={`${bare ? "" : "mt-1 "}h-8 w-9 shrink-0 cursor-pointer rounded-sm border border-white/10 bg-transparent`} disabled={busy} value={six(hex)} onChange={(e) => { setHex(e.target.value); setDirty(true); latest.current = { ...latest.current, hex: e.target.value, dirty: true }; }} onBlur={commit} data-testid={testId ? `${testId}-own` : undefined} />
       </span>
     </label>
   );
@@ -183,7 +185,7 @@ export function SplitPicker({ current, busy, onPick, testId = "studio-split" }: 
 
 /* ---------------------------------------------------------------- columns */
 
-export function ColumnsPanel({ node, screen, busy, ids, onOps }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; ids: () => Ids; onOps: Ops }) {
+export function ColumnsPanel({ node, screen, busy, ids, onOps, skip }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; ids: () => Ids; onOps: Ops; skip?: ReadonlySet<BasicId> }) {
   const base = lookOf(node, "base");
   const widths = shownWidths(node, "base");
   const ownHere = screen !== "base" && Array.isArray(lookOf(node, screen).widths) ? (lookOf(node, screen).widths as number[]) : null;
@@ -192,7 +194,7 @@ export function ColumnsPanel({ node, screen, busy, ids, onOps }: { node: PageTre
   return (
     <div className={box} data-testid="studio-columns">
       <div className="text-xs font-medium text-white/70">{tr("الأعمدة", "Columns")}</div>
-      <SplitPicker current={widths} busy={busy} onPick={(w) => split(tr("تقسيم الأعمدة", "Column split"), w)} />
+      {skip?.has("split") ? null : <SplitPicker current={widths} busy={busy} onPick={(w) => split(tr("تقسيم الأعمدة", "Column split"), w)} />}
       <div className="space-y-1">
         <div className="text-[11px] text-white/55">{tr("على كيفك: كم جزء لكل عمود", "Your own: how many parts each column takes")}</div>
         <div className="flex flex-wrap items-end gap-1">
@@ -210,7 +212,7 @@ export function ColumnsPanel({ node, screen, busy, ids, onOps }: { node: PageTre
         </div>
         <p className="text-[11px] leading-5 text-white/40">{tr("بشيل عمود، محتواه بينقل للعمود اللي قبله.", "Removing a column moves what it holds into the one before it.")}</p>
       </div>
-      <NumberField label={tr("المسافة بين الأعمدة", "Space between the columns")} suffix="px" value={typeof base.gap === "number" ? base.gap : undefined} min={0} max={120} onSave={(v) => onOps(tr("المسافة", "Spacing"), [styleOp(node, "base", { gap: v })])} />
+      {skip?.has("gap") ? null : <NumberField label={tr("المسافة بين الأعمدة", "Space between the columns")} suffix="px" value={typeof base.gap === "number" ? base.gap : undefined} min={0} max={120} onSave={(v) => onOps(tr("المسافة", "Spacing"), [styleOp(node, "base", { gap: v })])} />}
       <TokenSelect group="spaces" value={base.gap} busy={busy} onPick={(v) => onOps(tr("المسافة", "Spacing"), [styleOp(node, "base", { gap: v })])} testId="studio-columns-gap-variable" />
       <Choice
         label={tr("ارتفاع الخلايا", "The cells' height")}
@@ -219,14 +221,16 @@ export function ColumnsPanel({ node, screen, busy, ids, onOps }: { node: PageTre
         options={[["stretch", tr("كلها نفس الطول", "All the same height")], ["start", tr("من فوق", "Top")], ["center", tr("بالنص", "Middle")], ["end", tr("من تحت", "Bottom")]]}
         onPick={(v) => onOps(tr("محاذاة", "Alignment"), [styleOp(node, "base", { align: v === "stretch" ? null : v })])}
       />
-      <Choice
-        label={tr("على الموبايل", "On a phone")}
-        value={phone}
-        busy={busy}
-        testId="studio-col-phone"
-        options={[["stack", tr("فوق بعض", "One under the other")], ["reverse", tr("فوق بعض بالعكس", "Under each other, last first")], ["keep", tr("جنب بعض", "Side by side")]]}
-        onPick={(v) => onOps(tr("الأعمدة على الموبايل", "Columns on a phone"), [{ op: "setProps", nodeId: node.id, props: { ...node.props, phone: v === "stack" ? undefined : v } }])}
-      />
+      {skip?.has("phone") ? null : (
+        <Choice
+          label={tr("على الموبايل", "On a phone")}
+          value={phone}
+          busy={busy}
+          testId="studio-col-phone"
+          options={[["stack", tr("فوق بعض", "One under the other")], ["reverse", tr("فوق بعض بالعكس", "Under each other, last first")], ["keep", tr("جنب بعض", "Side by side")]]}
+          onPick={(v) => onOps(tr("الأعمدة على الموبايل", "Columns on a phone"), [{ op: "setProps", nodeId: node.id, props: { ...node.props, phone: v === "stack" ? undefined : v } }])}
+        />
+      )}
       <p className="text-[11px] leading-5 text-white/40">
         {tr("لتغيير العرض بالسحب: اسحب الخط اللي بين خليتين بالصفحة. بينحفظ لـ", "To change widths by dragging: drag the line between two cells on the page. It's kept for")}: {SCREEN_LABEL[screen]()}.
       </p>
@@ -300,23 +304,25 @@ export function CellPanel({ node, cols, busy, onOps }: { node: PageTreeNode; col
 
 /* ---------------------------------------------------------------- section */
 
-export function SectionPanel({ node, busy, onOps }: { node: PageTreeNode; busy: boolean; onOps: Ops }) {
+export function SectionPanel({ node, busy, onOps, skip }: { node: PageTreeNode; busy: boolean; onOps: Ops; skip?: ReadonlySet<BasicId> }) {
   const base = lookOf(node, "base");
   const pad = Array.isArray(base.pad) ? Number(base.pad[0]) : undefined;
   return (
     <div className={box} data-testid="studio-tree-section">
       <div className="text-xs font-medium text-white/70">{tr("إعدادات القسم", "Section settings")}</div>
-      <label className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-white/75">{tr("المحتوى بعرض الصفحة", "Content at the page's width")}</span>
-        <input type="checkbox" disabled={busy} checked={node.props?.contained === true} onChange={(e) => onOps(tr("تعديل", "Edit"), [{ op: "setProps", nodeId: node.id, props: { ...node.props, contained: e.target.checked || undefined } }])} />
-      </label>
+      {skip?.has("width") ? null : (
+        <label className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-white/75">{tr("المحتوى بعرض الصفحة", "Content at the page's width")}</span>
+          <input type="checkbox" disabled={busy} checked={node.props?.contained === true} onChange={(e) => onOps(tr("تعديل", "Edit"), [{ op: "setProps", nodeId: node.id, props: { ...node.props, contained: e.target.checked || undefined } }])} />
+        </label>
+      )}
       {/* A premium theme's: the store draws the page without its side margins, as here. */}
       <label className="flex items-center justify-between gap-2 text-xs" title={say("بالمتجر الصفحة بتترك هوامشها عالجنبين، والمحتوى بضل بعرض الصفحة.|On the store the page drops its side margins; the content keeps to the page's width.|בחנות הדף מוותר על השוליים בצדדים; התוכן נשאר ברוחב הדף.")}>
         <span className="text-white/75">{say("الخلفية بعرض الشاشة كلها|The background across the whole screen|הרקע לרוחב כל המסך")}</span>
         <input type="checkbox" disabled={busy} checked={node.props?.bleed === true} onChange={(e) => onOps(tr("تعديل", "Edit"), [{ op: "setProps", nodeId: node.id, props: { ...node.props, bleed: e.target.checked || undefined } }])} data-testid="studio-section-bleed" />
       </label>
-      <ColourPick label={tr("الخلفية", "Background")} value={base.bg} busy={busy} onPick={(v) => onOps(tr("لون القسم", "Section colour"), [styleOp(node, "base", { bg: v })])} />
-      <NumberField label={tr("المسافة فوق وتحت", "Space above and below")} suffix="px" value={pad} min={0} max={240} onSave={(v) => onOps(tr("المسافة", "Spacing"), [styleOp(node, "base", { pad: v === null ? null : [v, 0, v, 0] })])} />
+      {skip?.has("bg") ? null : <ColourPick label={tr("الخلفية", "Background")} value={base.bg} busy={busy} onPick={(v) => onOps(tr("لون القسم", "Section colour"), [styleOp(node, "base", { bg: v })])} />}
+      {skip?.has("pad") ? null : <NumberField label={tr("المسافة فوق وتحت", "Space above and below")} suffix="px" value={pad} min={0} max={240} onSave={(v) => onOps(tr("المسافة", "Spacing"), [styleOp(node, "base", { pad: v === null ? null : [v, 0, v, 0] })])} />}
     </div>
   );
 }
@@ -332,13 +338,7 @@ const withWords = (t: unknown, lang: Lang, v: string) => {
 };
 const wordsOf = (t: unknown, lang: Lang) => (t && typeof t === "object" ? String((t as Record<string, string>)[lang] ?? "") : typeof t === "string" ? t : "");
 /** The frames a slider can take (its width to its height). */
-const ASPECTS: Array<[string, () => string]> = [
-  ["16 / 9", () => tr("عريض", "Wide")],
-  ["4 / 3", () => tr("كلاسيك", "Classic")],
-  ["1 / 1", () => tr("مربع", "Square")],
-  ["4 / 5", () => tr("طولي", "Tall")],
-  ["9 / 16", () => tr("ستوري", "Story")],
-];
+const ASPECTS = SLIDE_FRAMES;
 
 /**
  * A slider's slides and switches: pictures from the library (several at once), MP4 clips
@@ -385,7 +385,9 @@ function IconFields({ node, busy, setProps }: { node: PageTreeNode; busy: boolea
   );
 }
 
-function SliderFields({ node, lang, busy, setProps }: { node: PageTreeNode; lang: Lang; busy: boolean; setProps: (patch: Record<string, unknown>) => void }) {
+function SliderFields({ node, lang, busy, setProps, skip }: { node: PageTreeNode; lang: Lang; busy: boolean; setProps: (patch: Record<string, unknown>) => void; skip?: ReadonlySet<BasicId> }) {
+  // (What the basics show is theirs.)
+  const SWITCH_ID: Record<string, BasicId> = { arrows: "slideArrows", dots: "slideDots" };
   const p = (node.props ?? {}) as Record<string, unknown>;
   const slides = slidesOf(node);
   const [open, setOpen] = useState(0);
@@ -402,7 +404,7 @@ function SliderFields({ node, lang, busy, setProps }: { node: PageTreeNode; lang
   };
   const change = (patch: Partial<Slide>) => save(changeSlide(slides, at, patch));
   const seconds = typeof p.autoplay === "number" ? p.autoplay : null;
-  const toggle = (key: string, label: string, def = true) => (
+  const toggle = (key: string, label: string, def = true) => (SWITCH_ID[key] && skip?.has(SWITCH_ID[key]) ? null :
     <label key={key} className="flex items-center justify-between gap-2 text-xs">
       <span className="text-white/75">{label}</span>
       <input type="checkbox" disabled={busy} checked={p[key] === undefined ? def : p[key] === true} onChange={(e) => setProps({ [key]: e.target.checked })} data-testid={`studio-slider-${key}`} />
@@ -468,10 +470,12 @@ function SliderFields({ node, lang, busy, setProps }: { node: PageTreeNode; lang
           }} />
         </div>
       ) : null}
-      <label className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-white/75">{tr("بتقلب لحالها", "Turns by itself")}</span>
-        <input type="checkbox" disabled={busy} checked={seconds !== null} onChange={(e) => setProps({ autoplay: e.target.checked ? 5 : undefined })} data-testid="studio-slider-autoplay" />
-      </label>
+      {skip?.has("slideAuto") ? null : (
+        <label className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-white/75">{tr("بتقلب لحالها", "Turns by itself")}</span>
+          <input type="checkbox" disabled={busy} checked={seconds !== null} onChange={(e) => setProps({ autoplay: e.target.checked ? 5 : undefined })} data-testid="studio-slider-autoplay" />
+        </label>
+      )}
       {seconds !== null ? <NumberField label={tr("كل كم ثانية", "Every how many seconds")} suffix="s" value={seconds} min={2} max={30} testId="studio-slider-seconds" onSave={(v) => setProps({ autoplay: v ?? undefined })} /> : null}
       {toggle("loop", tr("بعد الأخيرة بترجع للأولى", "After the last, back to the first"))}
       {toggle("arrows", tr("أسهم", "Arrows"))}
@@ -511,7 +515,7 @@ function SliderFields({ node, lang, busy, setProps }: { node: PageTreeNode; lang
           {SLIDER_DOT_LOOK_NAMES.map(([key, name]) => <option key={key} value={key}>{say(name)}</option>)}
         </select>
       </label>
-      <Choice label={tr("شكل الإطار", "The frame's shape")} value={typeof p.aspect === "string" ? p.aspect : "16 / 9"} busy={busy} testId="studio-slider-aspect" options={ASPECTS.map(([k, name]) => [k, name()] as [string, string])} onPick={(v) => setProps({ aspect: v === "16 / 9" ? undefined : v })} />
+      {skip?.has("slideFrame") ? null : <Choice label={tr("شكل الإطار", "The frame's shape")} value={typeof p.aspect === "string" ? p.aspect : "16 / 9"} busy={busy} testId="studio-slider-aspect" options={ASPECTS.map(([k, name]) => [k, name()] as [string, string])} onPick={(v) => setProps({ aspect: v === "16 / 9" ? undefined : v })} />}
       <p className="text-[11px] leading-5 text-white/40">{tr("بالمتجر بتنسحب بالإصبع، وما بتقلب لحالها عند اللي طالب حركة أقل.", "In the store it swipes by finger, and it doesn't turn by itself for anyone who asked for less motion.")}</p>
       <MediaLibraryModal
         key={String(pick)}
@@ -536,13 +540,16 @@ function SliderFields({ node, lang, busy, setProps }: { node: PageTreeNode; lang
 
 export const EDITABLE = new Set(["heading", "text", "button", "image", "video", "slider", "icon", "spacer", "products", "categories", "form", "lottie", "rive"]);
 
-export function ElementPanel({ node, lang, busy, onOps }: { node: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops }) {
+export function ElementPanel({ node, lang, busy, onOps, skip }: { node: PageTreeNode; lang: Lang; busy: boolean; onOps: Ops; skip?: ReadonlySet<BasicId> }) {
+  /** A field the basics show (the words' key, else the basic's own id). */
+  const off = (id: BasicId) => skip?.has(id) === true;
+  const WORDS_ID: Record<string, BasicId> = { text: "words", label: "label", title: "title" };
   const p = (node.props ?? {}) as Record<string, unknown>;
   const setProps = (patch: Record<string, unknown>) => onOps(tr("تعديل", "Edit"), [{ op: "setProps", nodeId: node.id, props: { ...p, ...patch } }]);
-  const words = (key: string, label: string, multiline = false) => (
+  const words = (key: string, label: string, multiline = false) => (WORDS_ID[key] && off(WORDS_ID[key]) ? null :
     <Field label={label} multiline={multiline} value={wordsOf(p[key], lang)} onSave={(v) => setProps({ [key]: withWords(p[key], lang, v) })} testId={`studio-prop-${key}`} />
   );
-  const link = (key: string, label: string, required = false) => (
+  const link = (key: string, label: string, required = false) => (key === "href" && off("href") ? null :
     <Field label={label} value={typeof p[key] === "string" ? (p[key] as string) : ""} testId={`studio-prop-${key}`} onSave={(v) => {
       const t = v.trim();
       if (!t && !required) return setProps({ [key]: undefined });
@@ -577,7 +584,7 @@ export function ElementPanel({ node, lang, busy, onOps }: { node: PageTreeNode; 
         );
       // A picture's and a clip's settings are their own cards (MediaPanels.tsx).
       case "slider":
-        return <SliderFields node={node} lang={lang} busy={busy} setProps={setProps} />;
+        return <SliderFields node={node} lang={lang} busy={busy} setProps={setProps} skip={skip} />;
       case "icon":
         return (
           <>
@@ -639,14 +646,14 @@ export function ElementPanel({ node, lang, busy, onOps }: { node: PageTreeNode; 
           <>
             {words("title", tr("العنوان (اختياري)", "Title (optional)"))}
             <ProductsSourceFields p={p} busy={busy} setProps={setProps} />
-            <NumberField label={tr("كم منتج", "How many")} value={typeof p.limit === "number" ? p.limit : 8} min={1} max={48} onSave={(v) => setProps({ limit: v ?? 8 })} />
+            {off("limit") ? null : <NumberField label={tr("كم منتج", "How many")} value={typeof p.limit === "number" ? p.limit : 8} min={1} max={48} onSave={(v) => setProps({ limit: v ?? 8 })} />}
             <Choice label={tr("الترتيب", "Layout")} value={String(p.layout ?? "grid")} busy={busy} options={[["grid", tr("شبكة", "Grid")], ["row", tr("صف بيتمرّر", "A scrolling row")]]} onPick={(v) => setProps({ layout: v })} />
             <Choice
               label={tr("شكل الكروت", "Card look")} value={String(p.card ?? "plain")} busy={busy} testId="studio-products-card"
               options={[["plain", tr("عادي", "Plain")], ["bordered", tr("بإطار", "Framed")], ["shadow", tr("بظل", "Shadowed")], ["soft", tr("بلون ناعم", "Soft colour")], ["lift", tr("بيطلع مع الماوس", "Lifts under the mouse")]]}
               onPick={(v) => setProps({ card: v === "plain" ? undefined : v })}
             />
-            <NumberField label={tr("كم بالصف (فاضي = 4)", "How many in a row (empty = 4)")} value={typeof p.columns === "number" ? p.columns : undefined} min={1} max={6} onSave={(v) => setProps({ columns: v ?? undefined })} testId="studio-products-columns" />
+            {off("perRow") ? null : <NumberField label={tr("كم بالصف (فاضي = 4)", "How many in a row (empty = 4)")} value={typeof p.columns === "number" ? p.columns : undefined} min={1} max={6} onSave={(v) => setProps({ columns: v ?? undefined })} testId="studio-products-columns" />}
           </>
         );
       case "categories":
@@ -667,9 +674,9 @@ export function ElementPanel({ node, lang, busy, onOps }: { node: PageTreeNode; 
         return (
           <>
             {/* The shop's own two forms, or one of the owner's own: its fields and where it goes (FormPanel.tsx). A fresh one starts with three fields. */}
-            <Choice label={tr("النوع", "Kind")} value={String(p.kind ?? "newsletter")} busy={busy} testId="studio-form-kind"
+            {off("formKind") ? null : <Choice label={tr("النوع", "Kind")} value={String(p.kind ?? "newsletter")} busy={busy} testId="studio-form-kind"
               options={[["newsletter", tr("النشرة البريدية", "Newsletter")], ["contact", tr("تواصل", "Contact")], ["custom", say("فورم من عندك|A form of your own|טופס משלך")]]}
-              onPick={(v) => setProps(v === "custom" && !Array.isArray(p.fields) ? { kind: v, ...startForm(lang) } : { kind: v })} />
+              onPick={(v) => setProps(v === "custom" && !Array.isArray(p.fields) ? { kind: v, ...startForm(lang) } : { kind: v })} />}
             {words("title", tr("العنوان (اختياري)", "Title (optional)"))}
             {p.kind === "custom" ? <CustomFormFields p={p} lang={lang} busy={busy} setProps={setProps} /> : null}
           </>
@@ -689,7 +696,19 @@ export function ElementPanel({ node, lang, busy, onOps }: { node: PageTreeNode; 
 
 /* ---------------------------------------------------------------- actions */
 
-export function NodeActions({ canUp, canDown, busy, onUp, onDown, onCopy, onDelete }: { canUp: boolean; canDown: boolean; busy: boolean; onUp: () => void; onDown: () => void; onCopy?: () => void; onDelete?: () => void }) {
+export function NodeActions({ canUp, canDown, busy, onUp, onDown, onCopy, onDelete, compact = false }: { canUp: boolean; canDown: boolean; busy: boolean; onUp: () => void; onDown: () => void; onCopy?: () => void; onDelete?: () => void; compact?: boolean }) {
+  // `compact` (beside the element's tools, ر4): each a sign, its name in its tooltip and for a screen reader.
+  if (compact) {
+    const sign = "grid h-7 w-7 place-items-center rounded-full bg-white/6 text-[12px] text-white/75 hover:bg-white/10 disabled:opacity-35";
+    return (
+      <span className="flex items-center gap-1 border-s border-white/10 ps-1" data-testid="studio-node-actions" data-compact="">
+        <button type="button" className={sign} disabled={busy || !canUp} onClick={onUp} title={tr("لقدّام", "Earlier")} aria-label={tr("لقدّام", "Earlier")}><span aria-hidden="true">↑</span></button>
+        <button type="button" className={sign} disabled={busy || !canDown} onClick={onDown} title={tr("لورا", "Later")} aria-label={tr("لورا", "Later")}><span aria-hidden="true">↓</span></button>
+        {onCopy ? <button type="button" className={sign} disabled={busy} onClick={onCopy} title={tr("نسخة", "Copy")} aria-label={tr("نسخة", "Copy")} data-testid="studio-copy"><span aria-hidden="true">⧉</span></button> : null}
+        {onDelete ? <button type="button" className={`${sign} text-red-300`} disabled={busy} onClick={onDelete} title={tr("حذف", "Delete")} aria-label={tr("حذف", "Delete")} data-testid="studio-delete"><span aria-hidden="true">🗑️</span></button> : null}
+      </span>
+    );
+  }
   return (
     <div className="flex flex-wrap gap-1" data-testid="studio-node-actions">
       <button type="button" className={btn} disabled={busy || !canUp} onClick={onUp}>↑ {tr("لقدّام", "Earlier")}</button>

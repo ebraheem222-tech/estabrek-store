@@ -93,6 +93,36 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
   });
 
+  test("a theme library piece's words in another of the store's languages: a batch in, the same keys out; off until switched on", async () => {
+    const piece = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/piece").send(body);
+    const texts = { "0": "Get notified", "1": "Bag [", "2": "Close ×", "3": "XL", "4": "014" };
+    expect((await piece({ from: "en", to: "ar", texts }).expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+
+    answer = () => ({ texts: { "0": "خبّروني", "1": "السلة [", "2": "إغلاق", "3": "XL", "9": "مش مطلوبة" } });
+    const out = await piece({ from: "en", to: "ar", keep: ["Concrete"], texts }).expect(200);
+    // Kept: the ones that came back translated with their marks. "Close ×" lost its mark, "XL" came back as it was.
+    expect(out.body).toEqual({ texts: { "0": "خبّروني", "1": "السلة [" } });
+    expect(seen.at(-1)!.system).toContain("from English into natural Modern Standard Arabic");
+    expect(seen.at(-1)!.system).toContain('"Concrete"');
+    expect(seen.at(-1)!.user).toContain('"1":"Bag ["');
+    expect(seen.at(-1)!.user).not.toContain('"4"');
+
+    // The same batch again costs nothing; nothing to translate asks nothing.
+    const calls = seen.length;
+    expect((await piece({ from: "en", to: "ar", keep: ["Concrete"], texts }).expect(200)).body).toEqual(out.body);
+    expect((await piece({ from: "en", to: "ar", texts: { a: "2026", b: " " } }).expect(200)).body).toEqual({ texts: {} });
+    expect(seen.length).toBe(calls);
+    // Refused before any call: the same language twice, a language the shop can't have, too much at once.
+    await piece({ from: "ar", to: "ar", texts }).expect(400);
+    await piece({ from: "en", to: "fr", texts }).expect(400);
+    await piece({ from: "en", to: "ar", texts: Object.fromEntries(Array.from({ length: 61 }, (_, i) => [String(i), "Word"])) }).expect(400);
+    await piece({ from: "en", to: "ar", texts: { a: "x".repeat(601) } }).expect(400);
+    expect(seen.length).toBe(calls);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(1);
+  });
+
   test("off without the key: can't be switched on; everything says FEATURE_OFF", async () => {
     expect((await setAi({ smartSearch: true }).expect(400)).body.error).toBe("AI_KEY_MISSING");
     expect((await request(app).get("/v1/admin/ai").expect(200)).body).toMatchObject({ keyReady: false, settings: { smartSearch: false } });

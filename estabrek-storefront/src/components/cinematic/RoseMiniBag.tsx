@@ -77,9 +77,11 @@ export function RoseMiniBag({ freeOver = null }: { freeOver?: number | null }) {
       setFresh((event as CustomEvent<{ variantId?: string }>).detail?.variantId ?? null);
       setOpen(true);
     };
-    // The header's bag icon (when the owner chose so): the bag as it is, nothing marked as new.
-    const shown = () => {
+    // The header's bag icon (when the owner chose so), or a theme piece's own bag button: the bag as it is, nothing
+    // marked as new. Taken (who asked knows the small bag opened: library/actions.ts).
+    const shown = (event: Event) => {
       if (onBagPage()) return;
+      event.preventDefault();
       opener.current = document.activeElement;
       setFresh(null);
       setOpen(true);

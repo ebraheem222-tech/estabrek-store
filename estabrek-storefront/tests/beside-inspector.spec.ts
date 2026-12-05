@@ -33,13 +33,14 @@ test("a picked button comes closer; its settings open beside it, one section at 
   await page.waitForTimeout(600);
   const button = await canvasBox(page, "cta");
 
-  // Its content first, in the panel on its left; the other sections wait.
+  // Its basics first (its words and link among them), in the panel on its left; the sections wait as lines
+  // (docs/cms-editor-comfort-plan.ar.md ر4).
   await expect(info(page)).toHaveAttribute("data-side", "left");
   const panel = (await info(page).boundingBox())!;
   expect(panel.x + panel.width).toBeLessThanOrEqual(button.x);
-  await expect(page.getByTestId("studio-insp-open")).toHaveAttribute("data-group", "content");
-  await expect(info(page).getByTestId("studio-element")).toBeVisible();
-  await expect(info(page).getByTestId("studio-prop-label")).toBeInViewport();
+  await expect(info(page).getByTestId("studio-basics")).toHaveAttribute("data-kind", "button");
+  await expect(info(page).getByTestId("studio-basic-label")).toBeInViewport();
+  await expect(info(page).locator('[data-testid="studio-insp-line"][data-open]')).toHaveCount(0);
   await expect(info(page).getByTestId("studio-motion")).toBeHidden();
   await expect(info(page).getByTestId("studio-button-style")).toBeHidden();
   // The strips: settings on its left, look and adding on its right.
@@ -71,7 +72,9 @@ test("a picked button comes closer; its settings open beside it, one section at 
   await page.locator('[data-testid="studio-beside-tab"][data-group="motion"]').click();
   await expect(info(page)).toBeVisible();
 
-  // Every setting in one list again, then docked at the side as before.
+  // Every setting in one list again, then docked at the side as before (the two choices behind «العرض» while the
+  // sections are lines).
+  await info(page).getByTestId("studio-insp-modes-open").click();
   await info(page).getByTestId("studio-insp-sections").click();
   await expect(info(page).getByTestId("studio-element")).toBeVisible();
   await expect(info(page).getByTestId("studio-motion")).toBeVisible();

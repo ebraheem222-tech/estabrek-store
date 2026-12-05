@@ -8,6 +8,8 @@ async function open(page: Page, lang = "en", extra = "") {
   await page.goto(`http://127.0.0.1:5178/tests/fixtures/editor-controls.html?lang=${lang}${extra}`);
   await expect(page.getByTestId("studio")).toBeVisible();
   await ready(page);
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-page-motion-open").click();
   await page.locator('[data-testid="studio-layer"][data-node="objects"]').click();
 }

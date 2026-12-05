@@ -5,6 +5,7 @@ import { roseReact } from "@/lib/roseEvents";
 import { signal } from "@/lib/signals";
 import { abConvert } from "@/lib/ab";
 import { noteHomeBag } from "@/lib/homeStats";
+import { BAG_ADDED, BAG_OPEN } from "@/lib/shopEvents";
 
 /** What the shopper wrote or chose for one line (a gift card's name and message, a configurator's parts). */
 export type LineDetail = { label: string; value: string };
@@ -28,10 +29,8 @@ export function lineKey(variantId: string, details?: LineDetail[] | null): strin
   return details?.length ? `${variantId}|${details.map((d) => `${d.label}=${d.value}`).join("|")}` : variantId;
 }
 const lineOf = (variantId: string, quantity: number, details?: LineDetail[]): CartItem => ({ variantId, quantity, ...(details ? { details } : {}), key: lineKey(variantId, details) });
-/** Sent on window when a piece is added to the bag ({ variantId, quantity }): the small bag (RoseMiniBag) opens on it. */
-export const BAG_ADDED = "estabrek:bag-added";
-/** Sent on window to open the small bag as it is (the header's bag icon, when the owner chose so). */
-export const BAG_OPEN = "estabrek:bag-open";
+// Sent on window: a piece added to the bag, and "open the small bag as it is" (lib/shopEvents.ts).
+export { BAG_ADDED, BAG_OPEN };
 
 type CartCtx = {
   items: CartItem[];
@@ -144,4 +143,9 @@ export function useCart() {
   const v = useContext(Ctx);
   if (!v) throw new Error("useCart must be used within CartProvider");
   return v;
+}
+
+/** The bag where there is one, null on a page drawn outside the shop's providers (a piece shown on its own). */
+export function useOptionalCart() {
+  return useContext(Ctx);
 }

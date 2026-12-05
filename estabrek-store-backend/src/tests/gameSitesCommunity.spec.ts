@@ -182,6 +182,9 @@ describe("A Discord community", () => {
     const ev = Object.fromEntries(events.map((r) => [r.slug, r]));
     await prisma.collectionItem.update({ where: { id: ev["finals-watch"].id }, data: { data: { ...(ev["finals-watch"].data as Obj), date: day(1) } } });
     await prisma.collectionItem.update({ where: { id: ev["party-night"].id }, data: { data: { ...(ev["party-night"].data as Obj), date: day(-1) } } });
+    // (The cup's day in the site's sample is a fixed date, 2026-12-05: a few days ahead of today here, so the order
+    // and its staying "upcoming" hold whatever day the suite runs on.)
+    await prisma.collectionItem.update({ where: { id: ev["duo-cup"].id }, data: { data: { ...(ev["duo-cup"].data as Obj), date: day(4) } } });
     await fresh();
     let page = JSON.stringify(await served("/events"));
     const where = (t: string) => page.indexOf(t);

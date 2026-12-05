@@ -516,6 +516,8 @@ describe("checking a page tree", () => {
     expect(issuesOf(one({ item: "site-maison", words: { "Hi": { ar: "x".repeat(601) } } })).length).toBeGreaterThan(0);
     // Right to left, or as made.
     expect(ok({ item: "site-maison", dir: "rtl" })).toBe(true);
+    // …or with the language the visitor reads (plan 5.5).
+    expect(ok({ item: "site-maison", dir: "auto" })).toBe(true);
     expect(issuesOf(one({ item: "site-maison", dir: "up" })).length).toBeGreaterThan(0);
     // Its words' size and its drawn words' size: kept (not dropped on the way), from half to twice as made.
     const sized = checkTree(one({ item: "premium-particle-text", textSize: 0.8, drawnSize: 1.4 }));
@@ -523,6 +525,104 @@ describe("checking a page tree", () => {
     expect(issuesOf(one({ item: "premium-particle-text", textSize: 3 })).length).toBeGreaterThan(0);
     expect(issuesOf(one({ item: "premium-particle-text", drawnSize: 0.1 })).length).toBeGreaterThan(0);
     expect(issuesOf(one({ item: "premium-particle-text", drawnSize: "big" })).length).toBeGreaterThan(0);
+  });
+
+  test("a theme library piece's buttons lead where the owner says: safe links, by the part's place in the piece", () => {
+    const one = (links: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-maison", links } }] } });
+    const kept = checkTree(one({ "~div.1.main.1.a.2": { href: "/shop", newTab: true }, "~div.1.header.1.nav.1.button.1": { href: "https://wa.me/972500000000" }, "~div.1.footer.1.a.1": { href: "mailto:hello@example.com" }, "~div.1.a.1": { href: "#contact" } }));
+    expect(kept.ok && kept.tree.root.children![0].props.links).toEqual({ "~div.1.main.1.a.2": { href: "/shop", newTab: true }, "~div.1.header.1.nav.1.button.1": { href: "https://wa.me/972500000000" }, "~div.1.footer.1.a.1": { href: "mailto:hello@example.com" }, "~div.1.a.1": { href: "#contact" } });
+    // Never a script, another site's page by a bare "//", or a part that isn't a place in the piece.
+    expect(issuesOf(one({ "~div.1.a.1": { href: "javascript:alert(1)" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "//evil.example" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "data:text/html,x" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.a.1": { href: "/shop", onclick: "x" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "a[href]": { href: "/shop" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "@card": { href: "/shop" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 81 }, (_, i) => [`~div.1.a.${i + 1}`, { href: "/shop" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`~div.1.a.${i + 1}`, { href: "/shop" }])))).ok).toBe(true);
+  });
+
+  test("a theme library piece's drawings take the owner's pictures: a safe address, on a drawing or a picture of the piece", () => {
+    const one = (pictures: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-maison", pictures } }] } });
+    const kept = checkTree(one({ "~div.1.main.1.svg.2": { src: "/uploads/bag.webp" }, "~div.1.main.1.div.3.img.1": { src: "https://cdn.example.com/a.jpg", fit: "contain", alt: { ar: " شنطة جلد ", en: "A leather bag" } }, "~svg.1": { src: "/logo.svg", alt: {} } }));
+    expect(kept.ok && kept.tree.root.children![0].props.pictures).toEqual({ "~div.1.main.1.svg.2": { src: "/uploads/bag.webp" }, "~div.1.main.1.div.3.img.1": { src: "https://cdn.example.com/a.jpg", fit: "contain", alt: { ar: "شنطة جلد", en: "A leather bag" } }, "~svg.1": { src: "/logo.svg", alt: {} } });
+    // Never a script or a picture written into the address, another site's by a bare "//", or one not over https.
+    for (const src of ["javascript:alert(1)", "data:image/png;base64,AAAA", "//evil.example/a.png", "http://example.com/a.png", "a.png", `/a") url("x`, ""]) expect(issuesOf(one({ "~div.1.svg.1": { src } })).length, src).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.svg.1": {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.svg.1": { src: "/a.png", fit: "stretch" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.svg.1": { src: "/a.png", onload: "x" } })).length).toBeGreaterThan(0);
+    // Only a drawing or a picture takes one: not a box, a button, a part inside a drawing by name, or anything that isn't a place.
+    for (const part of ["~div.1.div.2", "~div.1.a.1", "~div.1.canvas.1", "~div.1.svgx.1", "svg", "@picture", "~div.1.svg.0"]) expect(issuesOf(one({ [part]: { src: "/a.png" } })).length, part).toBeGreaterThan(0);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`~div.1.svg.${i + 1}`, { src: "/a.png" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`~div.1.svg.${i + 1}`, { src: "/a.png" }])))).ok).toBe(true);
+  });
+
+  test("a theme library piece's cards show the store's own products: a card, a product, and the parts inside it that show it", () => {
+    const one = (products: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-maison", products } }] } });
+    const card = "~div.1.section.2.div.3";
+    const bound = { [card]: { id: "prod_1", name: `${card}.div.2.h3.1`, price: `${card}.div.2.p.1`, picture: `${card}.div.1.svg.1` }, "~div.1.section.2.div.4": { id: "cmb3-xyz" } };
+    const kept = checkTree(one(bound));
+    expect(kept.ok && kept.tree.root.children![0].props.products).toEqual(bound);
+    // A product is named by its id alone; nothing else is kept with it.
+    expect(issuesOf(one({ [card]: {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ [card]: { id: "a b" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ [card]: { id: "prod_1", href: "javascript:alert(1)" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "@card": { id: "prod_1" } })).length).toBeGreaterThan(0);
+    // What shows the product is inside its card: never the card itself, another card's part, or a part by name.
+    expect(issuesOf(one({ [card]: { id: "prod_1", name: card } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ [card]: { id: "prod_1", price: "~div.1.section.2.div.4.p.1" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ [card]: { id: "prod_1", name: "h3" } })).length).toBeGreaterThan(0);
+    // Its picture goes on a drawing or a picture (as the owner's own pictures do).
+    expect(issuesOf(one({ [card]: { id: "prod_1", picture: `${card}.div.1` } })).length).toBeGreaterThan(0);
+    expect(checkTree(one({ [card]: { id: "prod_1", picture: `${card}.div.1.img.2` } })).ok).toBe(true);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`~div.1.div.${i + 1}`, { id: "p" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`~div.1.div.${i + 1}`, { id: "p" }])))).ok).toBe(true);
+  });
+
+  test("a theme library piece's forms reach the store: its newsletter list or its messages, by the form's place in the piece", () => {
+    const one = (forms: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-maison", forms } }] } });
+    const bound = { "~div.1.main.1.section.6.form.1": { to: "contact", done: { ar: "وصلت رسالتك", en: "We got it" } }, "~div.1.footer.1.div.2": { to: "newsletter" } };
+    const kept = checkTree(one(bound));
+    expect(kept.ok && kept.tree.root.children![0].props.forms).toEqual(bound);
+    // Only the store's own two places: never an address to send to, a function, or anything else written with it.
+    expect(issuesOf(one({ "~div.1.form.1": {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.form.1": { to: "https://evil.example/collect" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.form.1": { to: "contact", action: "https://evil.example" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.form.1": { to: "contact", email: "someone@else.example" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "form": { to: "contact" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.form.1": { to: "contact", done: { en: "x".repeat(201) } } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`~div.1.form.${i + 1}`, { to: "newsletter" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`~div.1.form.${i + 1}`, { to: "newsletter" }])))).ok).toBe(true);
+  });
+
+  test("a theme library piece's buttons do the store's own things: its bag, its search, the account, a product into the bag", () => {
+    const one = (actions: unknown, products?: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "x", type: "lib", props: { item: "site-concrete", actions, ...(products ? { products } : {}) } }] } });
+    const bound = { "~div.1.header.1.button.2": { do: "bag" }, "~div.1.header.1.button.1": { do: "search" }, "~div.1.header.1.a.4": { do: "account" }, "~div.1.main.1.button.1": { do: "add", product: "prod_1" } };
+    const kept = checkTree(one(bound));
+    expect(kept.ok && kept.tree.root.children![0].props.actions).toEqual(bound);
+    // Only the shop's own four: never a script, an address or a function written with the button.
+    expect(issuesOf(one({ "~div.1.button.1": {} })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "checkout" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "javascript:alert(1)" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "bag", href: "https://evil.example" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "bag", onclick: "x" } })).length).toBeGreaterThan(0);
+    // A product into the bag names the product, by its id alone; the others name none.
+    expect(issuesOf(one({ "~div.1.button.1": { do: "add" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "add", product: "a b" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "add", product: "p", quantity: 99 } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "~div.1.button.1": { do: "search", product: "p" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one({ "button": { do: "bag" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`~div.1.button.${i + 1}`, { do: "bag" }])))).length).toBeGreaterThan(0);
+    expect(checkTree(one(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`~div.1.button.${i + 1}`, { do: "bag" }])))).ok).toBe(true);
+    // A card's own bag button: inside its card, as its name, price and picture are.
+    const card = "~div.1.section.2.div.3";
+    const carded = { [card]: { id: "prod_1", add: `${card}.div.2.button.1` } };
+    const withCard = checkTree(one(undefined, carded));
+    expect(withCard.ok && withCard.tree.root.children![0].props.products).toEqual(carded);
+    expect(issuesOf(one(undefined, { [card]: { id: "prod_1", add: "~div.1.section.2.div.4.button.1" } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(undefined, { [card]: { id: "prod_1", add: card } })).length).toBeGreaterThan(0);
+    expect(issuesOf(one(undefined, { [card]: { id: "prod_1", add: "button" } })).length).toBeGreaterThan(0);
   });
 
   test("a section's WebGL background from the theme library, in the owner's colours", () => {

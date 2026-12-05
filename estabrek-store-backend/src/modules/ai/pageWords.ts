@@ -102,3 +102,69 @@ export function cleanAlt(raw: unknown): string {
   if (typeof v !== "string") return "";
   return fit(v.replace(/\s+/g, " ").trim().replace(/^["'“”«»‘’`]+|["'“”«»‘’`]+$/g, "").trim(), 160);
 }
+
+/* ---------------- A theme library piece's words, in another of the store's languages ---------------- */
+
+/**
+ * A theme library piece (the page tree's "lib") in the store's languages: its words are many short texts (menu links,
+ * buttons, labels, headings, a few sentences), asked for a batch at a time, each back under its own key. What the
+ * piece puts together from parts ("Bag [" + a number + "]") keeps its marks, a name stays a name, and a text the
+ * model gave back as it was (a size, a code) is not kept at all: the piece shows it as the library wrote it.
+ */
+export const PIECE_WORDS_LIMIT = { texts: 60, chars: 8000, text: 600, keep: 6 } as const;
+export type PieceWordsInput = { from: ContentLang; to: ContentLang; texts: Record<string, string>; keep?: string[] };
+
+/** The texts asked for, tidied: the ones with something to translate, no more than a batch holds. */
+export function pieceWordsIn(input: Pick<PieceWordsInput, "texts">): Array<readonly [string, string]> {
+  const out: Array<readonly [string, string]> = [];
+  let chars = 0;
+  for (const [key, value] of Object.entries(input.texts ?? {})) {
+    const text = String(value ?? "").trim().slice(0, PIECE_WORDS_LIMIT.text);
+    if (!text || !/\p{L}/u.test(text)) continue;
+    if (out.length >= PIECE_WORDS_LIMIT.texts || chars + text.length > PIECE_WORDS_LIMIT.chars) break;
+    chars += text.length;
+    out.push([key, text]);
+  }
+  return out;
+}
+
+export function pieceWordsPrompt(input: PieceWordsInput, brief: string, tone: string): { system: string; user: string; maxTokens: number } {
+  const entries = pieceWordsIn(input);
+  const names = (input.keep ?? []).map((n) => tidy(n, 80)).filter(Boolean).slice(0, PIECE_WORDS_LIMIT.keep);
+  const system =
+    `You translate the words of a web page's design for an online shop: its menu links, buttons, labels, headings and short texts. ${brief} ` +
+    `Translate from ${LANG_NAME[input.from]} into natural ${LANG_NAME[input.to]}${tone}. Each text stands on its own and is shown in a small place: keep it about as short as the original (a one-word button stays one or two words). ` +
+    `Keep exactly as they are, in their place at the start or the end: numbers, prices, units, sizes and codes (S, M, XL, 450 gsm), emojis, line breaks, anything in {curly braces}, and marks like [ ] ( ) × → · • | / + © ® ™ : and dashes. ` +
+    `${names.length ? `Never translate these names, keep them letter for letter: ${names.map((n) => `"${n}"`).join(", ")}. ` : ""}` +
+    `A text that is only a name, a code or a number comes back unchanged. No quotation marks around the words, no explanations, nothing added. Reply with JSON only.`;
+  const user = `Texts to translate (keep every key):\n${JSON.stringify(Object.fromEntries(entries))}\nJSON: {"texts": {"<same key>": "<translation>"}}`;
+  return { system, user, maxTokens: Math.min(4000, 400 + entries.reduce((n, [, v]) => n + v.length, 0) * 2) };
+}
+
+const PLACEHOLDERS = /\{[a-zA-Z]+\}/g;
+/** Marks a piece's parts are put together by, at a text's start or its end ("Bag [", "Close ×", "→ Shop"). */
+const LEAD = /^(?:[[\](){}<>×→←↑↓↗↘·•|/+#@©®™*=:]\s*)+/, TAIL = /(?:\s*[[\](){}<>×→←↑↓↗↘·•|/+#@©®™*=:])+$/;
+const marks = (s: string) => s.replace(/\s+/g, "");
+
+/**
+ * What is kept of the model's answer: each text asked for, under its key, when it came back as words in another
+ * language: not empty, not the original again, its {placeholders} and the marks at its two ends all there, no
+ * longer than a piece's word may be.
+ */
+export function cleanPieceWords(raw: unknown, input: Pick<PieceWordsInput, "texts">): Record<string, string> {
+  const given = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { texts?: unknown }).texts : undefined;
+  const texts = given && typeof given === "object" && !Array.isArray(given) ? (given as Record<string, unknown>) : {};
+  const out: Record<string, string> = {};
+  for (const [key, source] of pieceWordsIn(input)) {
+    if (typeof texts[key] !== "string") continue;
+    let t = (texts[key] as string).replace(/[ \t]+/g, " ").trim();
+    if (!/^["'“”«»‘’`]/.test(source)) t = t.replace(/^["'“”«»‘’`]+|["'“”«»‘’`]+$/g, "").trim();
+    if (!t || t === source) continue;
+    if ((t.match(PLACEHOLDERS) ?? []).sort().join() !== (source.match(PLACEHOLDERS) ?? []).sort().join()) continue;
+    const lead = source.match(LEAD)?.[0] ?? "", tail = source.match(TAIL)?.[0] ?? "";
+    if (lead && marks(t.match(LEAD)?.[0] ?? "") !== marks(lead)) continue;
+    if (tail && marks(t.match(TAIL)?.[0] ?? "") !== marks(tail)) continue;
+    out[key] = t.slice(0, Math.min(PIECE_WORDS_LIMIT.text, Math.max(60, source.length * 3)));
+  }
+  return out;
+}

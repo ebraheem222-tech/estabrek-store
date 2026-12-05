@@ -14,30 +14,20 @@ import { FontPicker, useTreeFonts } from "./TypePanels";
 import { ShapePicker } from "./ShapePanels";
 import { say } from "./say";
 import { TokenSelect } from "./designTokens";
+import { PADS, WEIGHTS, type BasicId } from "./basics";
 
 type Ops = (label: string, ops: PageDraftOp[]) => void;
 const box = "space-y-2.5 rounded-xl border border-white/8 p-3";
 const btn = "rounded-lg bg-white/6 px-2 py-1 text-xs hover:bg-white/10 disabled:opacity-40";
 
-const WEIGHTS: Array<[string, () => string]> = [
-  ["", () => tr("متل التصميم", "As designed")],
-  ["100", () => tr("رفيع كتير", "Thin")],
-  ["200", () => tr("رفيع جداً", "Extra light")],
-  ["300", () => tr("رفيع", "Light")],
-  ["400", () => tr("عادي", "Regular")],
-  ["500", () => tr("وسط", "Medium")],
-  ["600", () => tr("نص غامق", "Semi-bold")],
-  ["700", () => tr("غامق", "Bold")],
-  ["800", () => tr("غامق كتير", "Extra bold")],
-  ["900", () => tr("أغمق إشي", "Black")],
-];
-
 /**
  * Words: font, size, weight, colour, alignment, line height, spacing between letters.
  * `only` shows some of them ("letters" = the spacing between letters alone, for a state).
  */
-export function TextStylePanel({ node, screen, busy, onOps, only }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; only?: Array<"iconSize" | "font" | "size" | "weight" | "color" | "align" | "lines" | "letters"> }) {
-  const has = (k: string) => !only || (only as string[]).includes(k);
+export function TextStylePanel({ node, screen, busy, onOps, only, skip }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; only?: Array<"iconSize" | "font" | "size" | "weight" | "color" | "align" | "lines" | "letters">; skip?: ReadonlySet<BasicId> }) {
+  const shows = (k: string) => !only || (only as string[]).includes(k);
+  // (What the basics show is theirs: `skip`.)
+  const has = (k: string) => shows(k) && !skip?.has(k as BasicId);
   const v = (k: string) => shownLook(node, screen, k);
   const save = (label: string, patch: Record<string, unknown>) => onOps(label, [styleOp(node, screen, patch)]);
   const lh = typeof v("lineHeight") === "number" ? (v("lineHeight") as number) : null;
@@ -51,10 +41,10 @@ export function TextStylePanel({ node, screen, busy, onOps, only }: { node: Page
         <div className="text-xs font-medium text-white/70">{tr("الكلام", "The words")}</div>
         <span className="text-[10px] text-white/40">{SCREEN_LABEL[screen]()}</span>
       </div>
-      {only?.includes("iconSize") ? <Range label={tr("حجم الأيقونة", "Icon size")} min={12} max={200} unit="px" busy={busy} value={typeof v("iconSize") === "number" ? (v("iconSize") as number) : 24} onSave={(n) => save(tr("حجم الأيقونة", "Icon size"), { iconSize: n === 24 ? null : n })} testId="studio-icon-size" /> : null}
+      {only?.includes("iconSize") && !skip?.has("iconSize") ? <Range label={tr("حجم الأيقونة", "Icon size")} min={12} max={200} unit="px" busy={busy} value={typeof v("iconSize") === "number" ? (v("iconSize") as number) : 24} onSave={(n) => save(tr("حجم الأيقونة", "Icon size"), { iconSize: n === 24 ? null : n })} testId="studio-icon-size" /> : null}
       {has("font") ? <FontPicker node={node} screen={screen} busy={busy} onOps={onOps} /> : null}
       {has("size") ? <NumberField label={tr("حجم الخط (فاضي = متل التصميم)", "Font size (empty = as designed)")} suffix="px" value={typeof v("size") === "number" ? (v("size") as number) : undefined} min={8} max={200} onSave={(n) => save(tr("حجم الخط", "Font size"), { size: n })} testId="studio-style-size" /> : null}
-      {has("size") ? <TokenSelect group="sizes" value={v("size")} busy={busy} label={say("حجم من المتغيرات (بيتغيّر بكل الصفحات سوا)|A size from the variables (it changes on every page at once)|גודל מהמשתנים (משתנה בכל הדפים יחד)")} onPick={(ref) => save(tr("حجم الخط", "Font size"), { size: ref })} testId="studio-style-size-variable" /> : null}
+      {shows("size") ? <TokenSelect group="sizes" value={v("size")} busy={busy} label={say("حجم من المتغيرات (بيتغيّر بكل الصفحات سوا)|A size from the variables (it changes on every page at once)|גודל מהמשתנים (משתנה בכל הדפים יחד)")} onPick={(ref) => save(tr("حجم الخط", "Font size"), { size: ref })} testId="studio-style-size-variable" /> : null}
       {has("weight") ? (
         <label className="block text-[11px] text-white/55">
           {tr("سماكة الخط", "Weight")}
@@ -83,10 +73,9 @@ export function TextStylePanel({ node, screen, busy, onOps, only }: { node: Page
   );
 }
 
-const PADS: Record<string, [number, number, number, number]> = { s: [6, 14, 6, 14], m: [10, 22, 10, 22], l: [14, 32, 14, 32] };
 
 /** A button: its colours, shape, frame and size (`inState`: no size, a state never changes it). */
-export function ButtonStylePanel({ node, screen, busy, onOps, inState = false }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; inState?: boolean }) {
+export function ButtonStylePanel({ node, screen, busy, onOps, inState = false, skip }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; inState?: boolean; skip?: ReadonlySet<BasicId> }) {
   const v = (k: string) => shownLook(node, screen, k);
   const save = (label: string, patch: Record<string, unknown>) => onOps(label, [styleOp(node, screen, patch)]);
   const radius = v("radius");
@@ -97,14 +86,16 @@ export function ButtonStylePanel({ node, screen, busy, onOps, inState = false }:
   return (
     <div className={box} data-testid="studio-button-style">
       <div className="text-xs font-medium text-white/70">{tr("شكل الزر", "The button's look")}</div>
-      <ColourPick label={tr("لون الزر", "Button colour")} value={v("bg")} busy={busy} onPick={(c) => save(tr("لون الزر", "Button colour"), { bg: c })} testId="studio-button-bg" />
-      <ColourPick label={tr("لون الكلام", "Text colour")} value={v("color")} busy={busy} onPick={(c) => save(tr("لون الكلام", "Text colour"), { color: c })} testId="studio-button-color" />
-      <Choice
-        label={tr("الشكل", "Shape")} value={shape} busy={busy} testId="studio-button-shape"
-        options={[["", tr("متل التصميم", "As designed")], ["square", tr("مربع", "Square")], ["soft", tr("زوايا ناعمة", "Soft corners")], ["pill", tr("كبسولة", "Pill")]]}
-        onPick={(s) => save(tr("شكل الزر", "The button's look"), { radius: s === "square" ? 0 : s === "soft" ? 12 : s === "pill" ? 999 : null })}
-      />
-      {inState ? null : (
+      {skip?.has("buttonBg") ? null : <ColourPick label={tr("لون الزر", "Button colour")} value={v("bg")} busy={busy} onPick={(c) => save(tr("لون الزر", "Button colour"), { bg: c })} testId="studio-button-bg" />}
+      {skip?.has("buttonColor") ? null : <ColourPick label={tr("لون الكلام", "Text colour")} value={v("color")} busy={busy} onPick={(c) => save(tr("لون الكلام", "Text colour"), { color: c })} testId="studio-button-color" />}
+      {skip?.has("buttonShape") ? null : (
+        <Choice
+          label={tr("الشكل", "Shape")} value={shape} busy={busy} testId="studio-button-shape"
+          options={[["", tr("متل التصميم", "As designed")], ["square", tr("مربع", "Square")], ["soft", tr("زوايا ناعمة", "Soft corners")], ["pill", tr("كبسولة", "Pill")]]}
+          onPick={(s) => save(tr("شكل الزر", "The button's look"), { radius: s === "square" ? 0 : s === "soft" ? 12 : s === "pill" ? 999 : null })}
+        />
+      )}
+      {inState || skip?.has("buttonSize") ? null : (
         <Choice
           label={tr("الحجم", "Size")} value={size} busy={busy} testId="studio-button-size"
           options={[["", tr("متل التصميم", "As designed")], ["s", tr("صغير", "Small")], ["m", tr("وسط", "Medium")], ["l", tr("كبير", "Large")]]}
@@ -123,8 +114,8 @@ export function ButtonStylePanel({ node, screen, busy, onOps, inState = false }:
 const SPOTS: Array<[number, number]> = [[0, 0], [50, 0], [100, 0], [0, 50], [50, 50], [100, 50], [0, 100], [50, 100], [100, 100]];
 
 /** A picture or clip: how it fills its frame, which point stays in sight, its corners, see-through. */
-export function MediaStylePanel({ node, screen, busy, onOps, onFindSubject }: {
-  node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops;
+export function MediaStylePanel({ node, screen, busy, onOps, onFindSubject, skip }: {
+  node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; skip?: ReadonlySet<BasicId>;
   /** A picture: finds its subject from its pixels and puts the point there (the studio asks the shop's frame). */
   onFindSubject?: () => void;
 }) {
@@ -171,7 +162,7 @@ export function MediaStylePanel({ node, screen, busy, onOps, onFindSubject }: {
           </div>
         </div>
       </div>
-      <Range label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(r) => save(tr("الزوايا", "Corners"), { radius: r || null })} testId="studio-media-radius" />
+      {skip?.has("corners") ? null : <Range label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(r) => save(tr("الزوايا", "Corners"), { radius: r || null })} testId="studio-media-radius" />}
       <Range label={tr("الشفافية (100 = واضح كله)", "See-through (100 = fully seen)")} min={0} max={100} unit="%" busy={busy} value={Math.round((typeof v("opacity") === "number" ? (v("opacity") as number) : 1) * 100)} onSave={(o) => save(tr("الشفافية", "See-through"), { opacity: o === 100 ? null : o / 100 })} testId="studio-media-opacity" />
     </div>
   );

@@ -92,16 +92,18 @@ test("an element's settings open in a sheet, one group at a time, with the eleme
     const ring = await page.getByTestId("studio-selected-size").boundingBox();
     return ring ? ring.y > canvas.y && ring.y + ring.height < s.y : false;
   }, { timeout: 10000 }).toBe(true);
-  // Its settings: the element's name and path, and its groups as tabs (one shown at a time), the first one open.
+  // Its settings: the element's name and path, its basics, and its groups as lines (one open at a time; a block's
+  // content, its items, open first: docs/cms-editor-comfort-plan.ar.md ر4), each a finger's height.
   await expect(sheet.getByTestId("studio-path")).toContainText("Questions");
-  const chips = sheet.getByTestId("studio-insp-chip");
-  expect(await chips.count()).toBeGreaterThanOrEqual(3);
-  await expect(chips.first()).toHaveAttribute("aria-selected", "true");
-  for (const chip of await chips.all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(28);
-  const look = sheet.locator('[data-testid="studio-insp-chip"][data-group="look"]');
+  await expect(sheet.getByTestId("studio-basics")).toHaveAttribute("data-kind", "accordion");
+  const lines = sheet.getByTestId("studio-insp-line");
+  expect(await lines.count()).toBeGreaterThanOrEqual(3);
+  await expect(lines.first()).toHaveAttribute("aria-expanded", "true");
+  for (const l of await lines.all()) expect((await l.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  const look = sheet.locator('[data-testid="studio-insp-line"][data-insp-group="look"]');
   await look.tap();
-  await expect(look).toHaveAttribute("aria-selected", "true");
-  await expect(chips.first()).toHaveAttribute("aria-selected", "false");
+  await expect(look).toHaveAttribute("aria-expanded", "true");
+  await expect(lines.first()).toHaveAttribute("aria-expanded", "false");
   // The search bar stays flush with the sheet's top as the settings scroll under it, and finds a setting by name.
   const body = page.getByTestId("studio-sheet-body");
   await body.evaluate((el) => el.scrollBy(0, 400));

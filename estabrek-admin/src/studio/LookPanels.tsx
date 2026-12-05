@@ -24,9 +24,10 @@ const control = "mt-1 w-full rounded-lg border border-white/10 bg-surface-925 px
 const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v) < 10 ? 2 : 1));
 
 /** A slider that shows its value, previews while it moves, and saves when it's let go. */
-export function Range({ label, value, min, max, step = 1, unit = "", busy, onLive, onSave, testId }: {
+/** `bare`: its name for a screen reader only, the value beside the slider (the basics' column of names). */
+export function Range({ label, value, min, max, step = 1, unit = "", busy, onLive, onSave, testId, bare = false }: {
   label: string; value: number; min: number; max: number; step?: number; unit?: string; busy: boolean;
-  onLive?: (v: number) => void; onSave: (v: number) => void; testId?: string;
+  onLive?: (v: number) => void; onSave: (v: number) => void; testId?: string; bare?: boolean;
 }) {
   const [v, setV] = useState(value);
   const [was, setWas] = useState(value);
@@ -36,9 +37,9 @@ export function Range({ label, value, min, max, step = 1, unit = "", busy, onLiv
   }
   const commit = () => v !== value && onSave(v);
   return (
-    <label className="block text-[11px] text-white/55">
-      <span className="flex items-center justify-between gap-2">
-        <span>{label}</span>
+    <label className={bare ? "flex items-center gap-2 text-[11px] text-white/55" : "block text-[11px] text-white/55"}>
+      <span className={bare ? "order-last shrink-0" : "flex items-center justify-between gap-2"}>
+        <span className={bare ? "sr-only" : undefined}>{label}</span>
         <span dir="ltr" className="tabular-nums text-white/75">{fmt(v)}{unit}</span>
       </span>
       <input
@@ -49,7 +50,7 @@ export function Range({ label, value, min, max, step = 1, unit = "", busy, onLiv
           onLive?.(n);
         }}
         onPointerUp={commit} onKeyUp={commit} onBlur={commit}
-        className="mt-1 w-full accent-[#c86b98]"
+        className={bare ? "min-w-0 flex-1 accent-[#c86b98]" : "mt-1 w-full accent-[#c86b98]"}
         data-testid={testId}
       />
     </label>

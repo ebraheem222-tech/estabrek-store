@@ -99,7 +99,8 @@ const PAGE_FONTS = 60;
  * library (the shop's own and Google Fonts', over 240), found by its letters (Arabic,
  * Hebrew, English), its kind or its name, each drawn in itself.
  */
-export function FontPicker({ node, screen, busy, onOps }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops }) {
+/** `bare`: its name for a screen reader only, no space above (the basics' column of names). */
+export function FontPicker({ node, screen, busy, onOps, bare = false }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; bare?: boolean }) {
   const fonts = useTreeFonts();
   useFontFaces(fonts);
   const [open, setOpen] = useState(false);
@@ -139,8 +140,8 @@ export function FontPicker({ node, screen, busy, onOps }: { node: PageTreeNode; 
   const chip = (on: boolean) => `rounded-full px-2 py-0.5 text-[10px] ${on ? "bg-accent-500/30 text-white" : "bg-white/5 text-white/60 hover:bg-white/10"}`;
   return (
     <div className="text-[11px] text-white/55">
-      {tr("الخط", "Font")}
-      <button type="button" className={`${control} flex items-center justify-between text-start`} disabled={busy} onClick={toggleOpen} aria-expanded={open} data-testid="studio-font-picker">
+      {bare ? <span className="sr-only">{tr("الخط", "Font")}</span> : tr("الخط", "Font")}
+      <button type="button" className={`${control} ${bare ? "!mt-0 " : ""}flex items-center justify-between text-start`} disabled={busy} onClick={toggleOpen} aria-expanded={open} data-testid="studio-font-picker">
         <span style={chosen ? { fontFamily: previewFamily(chosen) } : undefined}>{current}</span>
         <span aria-hidden="true">▾</span>
       </button>
@@ -372,7 +373,8 @@ export function cornersShow(node: PageTreeNode, screen: TreeScreen): boolean {
 export const boxSkip = (type: string): Array<"bg" | "border" | "radius"> | undefined => (type === "button" ? ["bg", "border", "radius"] : type === "divider" ? ["radius"] : undefined);
 
 /** The box: colour, gradient, frosted glass, frame, corners, a ready shadow (`skip`: what a button's own panel already has). */
-export function BoxPanel({ node, screen, busy, onOps, skip = [] }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; skip?: Array<"bg" | "border" | "radius"> }) {
+/** `skip`: what another card shows (a picture's own corners; the basics' background, corners box and shadow, ر4). */
+export function BoxPanel({ node, screen, busy, onOps, skip = [] }: { node: PageTreeNode; screen: TreeScreen; busy: boolean; onOps: Ops; skip?: Array<"bg" | "border" | "radius" | "radiusRange" | "shadow"> }) {
   const tokens = useTokens();
   const v = (k: string) => shownLook(node, screen, k);
   const save = (label: string, patch: Obj) => onOps(label, [styleOp(node, screen, patch)]);
@@ -411,14 +413,16 @@ export function BoxPanel({ node, screen, busy, onOps, skip = [] }: { node: PageT
           <ColourPick label={tr("لون الإطار", "Frame colour")} value={border.color} busy={busy} onPick={(c) => c && save(tr("الإطار", "Frame"), { border: { ...border, color: c } })} />
         </>
       ) : null}
-      {skip.includes("radius") ? null : <Range label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(n) => save(tr("الزوايا", "Corners"), { radius: n || null })} testId="studio-box-radius" />}
+      {skip.includes("radius") || skip.includes("radiusRange") ? null : <Range label={tr("استدارة الزوايا", "Corner rounding")} min={0} max={120} unit="px" busy={busy} value={typeof v("radius") === "number" ? (v("radius") as number) : 0} onSave={(n) => save(tr("الزوايا", "Corners"), { radius: n || null })} testId="studio-box-radius" />}
       {skip.includes("radius") ? null : <TokenSelect group="radii" value={v("radius")} busy={busy} label={say("زوايا من المتغيرات|Corners from the variables|פינות מהמשתנים")} onPick={(t) => save(tr("الزوايا", "Corners"), { radius: t })} testId="studio-box-radius-variable" />}
       {skip.includes("radius") || cornersShow(node, screen) ? null : <p className="text-[10px] leading-4 text-amber-200/75" data-testid="studio-box-radius-needs">{say("ما إله سطح تبيّن عليه الزوايا: حطّي لون خلفية أو إطار فوق، وبتبيّن.|It has no surface for corners to show on: give it a background colour or a frame above, and they will.|אין לו משטח שעליו הפינות נראות: הוסיפו צבע רקע או מסגרת למעלה, והן יופיעו.")}</p>}
-      <Choice
-        label={tr("ظل جاهز", "A ready shadow")} value={String(v("shadow") ?? "")} busy={busy} testId="studio-box-shadow"
-        options={[["", tr("متل التصميم", "As designed")], ["none", tr("بلا", "None")], ["sm", tr("خفيف", "Light")], ["md", tr("وسط", "Medium")], ["lg", tr("قوي", "Strong")], ...(tokens?.shadows ?? []).map((t) => [`$${t.id}`, `◆ ${tokenName(t)}`] as [string, string])]}
-        onPick={(s) => save(tr("الظل", "Shadow"), { shadow: s || null })}
-      />
+      {skip.includes("shadow") ? null : (
+        <Choice
+          label={tr("ظل جاهز", "A ready shadow")} value={String(v("shadow") ?? "")} busy={busy} testId="studio-box-shadow"
+          options={[["", tr("متل التصميم", "As designed")], ["none", tr("بلا", "None")], ["sm", tr("خفيف", "Light")], ["md", tr("وسط", "Medium")], ["lg", tr("قوي", "Strong")], ...(tokens?.shadows ?? []).map((t) => [`$${t.id}`, `◆ ${tokenName(t)}`] as [string, string])]}
+          onPick={(s) => save(tr("الظل", "Shadow"), { shadow: s || null })}
+        />
+      )}
     </div>
   );
 }

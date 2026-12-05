@@ -318,6 +318,9 @@ export async function renderCmsPageBySlug(
     });
   }
 
+  // The store's products a theme library piece's cards show (library/products.ts).
+  if (tree) for (const id of treeNeeds(tree).libProducts) wantIds.add(id);
+
   // The tree's product elements: hand-picked, new, best sellers or a category.
   const treeProducts = tree ? treeNeeds(tree).products : [];
   if (treeProducts.length) {

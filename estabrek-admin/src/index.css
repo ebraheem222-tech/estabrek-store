@@ -2789,6 +2789,10 @@ layer(base);
 [data-insp-off] {
   display: none !important;
 }
+/* The groups as lines (ر4): the line after an element's own list (its place and size) as close as the others. */
+[data-insp-mode="fold"] [data-insp-list]:has(+ [data-testid="studio-insp-line"]) {
+  margin-block-end: 0.25rem;
+}
 /* A finger on a selection's handle (studio/CanvasHandles.tsx): the handle is a little bigger, and takes a press
    from a little way round it. A mouse meets the handles as they were. */
 @media (pointer: coarse) {
@@ -2839,6 +2843,13 @@ layer(base);
   [data-testid="studio-sheet"] [data-testid="studio-insp-chip"] {
     padding: 0.4rem 0.7rem;
     font-size: 12px;
+  }
+  /* The settings' groups as lines (ر4), and their basics: a finger's height. */
+  [data-testid="studio-sheet"] [data-testid="studio-insp-line"] {
+    min-height: 2.75rem;
+  }
+  [data-testid="studio-sheet"] [data-testid="studio-basics"] [role="group"] button {
+    min-height: 2.25rem;
   }
 }
 /* One section at a time: the chips are tabs, so the headings aren't needed. */

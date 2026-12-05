@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { checkPagePublication, getPagePublication, retryPagePublication, type Page, type PublicationState } from "../api/pages.api";
 import { Link } from "react-router-dom";
@@ -11,7 +12,12 @@ function stateOf(page: Page): PublicationState["state"] {
     : page.publishAt && new Date(page.publishAt).getTime() > Date.now() ? "scheduled" : "live";
 }
 
-export function PagePublicationStatus({ page, lang, hasDraft, canPublish }: { page: Page; lang: string; hasDraft: boolean; canPublish: boolean }) {
+/**
+ * `onAttention`: told whether the page's publication has something the owner should look at (it is hidden by a
+ * feature switched off, its time has passed, the store didn't take the refresh, its state couldn't be read). The
+ * calm top bar keeps this status inside a menu, and says so on the bar while the menu is closed.
+ */
+export function PagePublicationStatus({ page, lang, hasDraft, canPublish, onAttention }: { page: Page; lang: string; hasDraft: boolean; canPublish: boolean; onAttention?: (on: boolean) => void }) {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ["pages", page.id, "publication"], queryFn: () => getPagePublication(page.id), enabled: page.kind !== "block", retry: false,
     refetchInterval: query => {
@@ -21,6 +27,8 @@ export function PagePublicationStatus({ page, lang, hasDraft, canPublish }: { pa
     } });
   const check = useMutation({ mutationFn: (_identity: string) => checkPagePublication(page.id, lang), onError: () => toast.error(tr("تعذّر فحص الرابط العام", "Could not check the public page")) });
   const retry = useMutation({ mutationFn: () => retryPagePublication(page.id), onSuccess: () => client.invalidateQueries({ queryKey: ["pages", page.id, "publication"] }), onError: () => toast.error(tr("تعذّر تحديث الموقع", "Could not refresh the storefront")) });
+  const attention = page.kind !== "block" && Boolean(q.data?.hiddenBy || q.isError || q.data?.delivery?.state === "failed" || (q.data?.publication?.state ?? stateOf(page)) === "expired");
+  useEffect(() => { onAttention?.(attention); }, [attention, onAttention]);
   if (page.kind === "block") return null;
   const state = q.data?.publication?.state ?? stateOf(page);
   const delivery = q.data?.delivery;

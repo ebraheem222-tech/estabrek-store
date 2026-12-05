@@ -79,6 +79,8 @@ for (const kind of ["shop", "cart"] as const) test(`${kind}: SVG edits update th
   const frame = page.frameLocator('[data-testid="studio-frame"]');
   await expect(frame.locator(`[data-commerce-preview="${kind}"]`)).toHaveCount(1);
   await frame.locator("html").evaluate(() => { (window as any).__commerceDocument = "same-document"; });
+  // The calm top bar keeps this under «⋯» (the admin's calmBar.tsx).
+  await page.getByTestId("studio-more-toggle").click();
   await page.getByTestId("studio-page-motion-open").click();
   const id = kind === "shop" ? "commerce-shop" : "commerce-cartItems";
   await page.locator(`[data-testid="studio-layer"][data-node="${id}"]`).click();

@@ -16,7 +16,8 @@ const MODES: Array<[CollideMode, string, () => string, () => string]> = [
   ["magnet", "🧲", () => tr("مغناطيس", "Magnet"), () => tr("لما يقرب من غيره بيلزق جنبه تماماً.", "When it comes near another it sits flush beside it.")],
 ];
 
-export function DragSettings({ prefs, onChange }: { prefs: DragPrefs; onChange: (p: Partial<DragPrefs>) => void }) {
+/** `up`: its panel opens over the button (the button stands under the preview, on the calm bar's tool strip). */
+export function DragSettings({ prefs, onChange, up = false }: { prefs: DragPrefs; onChange: (p: Partial<DragPrefs>) => void; up?: boolean }) {
   const [open, setOpen] = useState(false);
   const now = MODES.find((m) => m[0] === prefs.mode) ?? MODES[0];
   return (
@@ -29,7 +30,7 @@ export function DragSettings({ prefs, onChange }: { prefs: DragPrefs; onChange: 
         {now[1]} {tr("السحب", "Dragging")}
       </button>
       {open ? (
-        <div className="absolute inset-e-0 top-9 z-40 w-72 space-y-3 rounded-xl border border-white/10 bg-surface-900 p-3 text-xs text-white/80 shadow-2xl" data-testid="studio-drag-settings">
+        <div className={`absolute z-40 w-72 space-y-3 rounded-xl border border-white/10 bg-surface-900 p-3 text-xs text-white/80 shadow-2xl ${up ? "bottom-9 inset-s-0" : "inset-e-0 top-9"}`} data-testid="studio-drag-settings">
           <div className="space-y-1" role="radiogroup" aria-label={tr("لما يلاقي عنصر تاني", "When it meets another element")}>
             <div className="text-[11px] text-white/50">{tr("لما يلاقي عنصر تاني", "When it meets another element")}</div>
             {MODES.map(([id, icon, name, hint]) => (
