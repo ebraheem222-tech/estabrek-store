@@ -2,9 +2,10 @@
  * The owner's theme library's WebGL backgrounds (its Premium sections and Diamond sites, docs/themes-library-plan.ar.md
  * phase 3), made the editor's own: each shader's colours are the section's to choose (u_bg, u_c1, u_c2, u_c3, the
  * originals by default), a rainbow one can take the owner's colours instead (u_rainbow 0), and it follows the
- * pointer (u_mouse, 0…1). Plain strings, no imports: the shop draws them (ShaderView.tsx) and the admin's panel
- * makes its pictures from them, by path.
+ * pointer (u_mouse, 0…1). Fifty more in shaderGlslMore.ts, joined to these in SHADERS. Plain strings, no imports but
+ * those: the shop draws them (ShaderView.tsx) and the admin's panel makes its pictures from them, by path.
  */
+import { MORE_SHADERS } from "./shaderGlslMore";
 
 /** What every shader gets: time, size, pointer, the colours; noise; a palette of the colours, or the rainbow. */
 export const SHADER_HEAD = `
@@ -49,7 +50,8 @@ export type ShaderDef = {
   frag: string;
 };
 
-export const SHADERS: Record<string, ShaderDef> = {
+/** The first ones, from the theme library. */
+const FIRST_SHADERS: Record<string, ShaderDef> = {
   aurora: { bg: "#05030f", c1: "#6b24f2", c2: "#00d9f2", c3: "#ff5c9e", frag: `
 void main(){
   vec2 uv = gl_FragCoord.xy / u_res;
@@ -624,5 +626,7 @@ void main(){
   gl_FragColor = vec4(pow(col, vec3(0.92)), 1.0);
 }` },
 };
+
+export const SHADERS: Record<string, ShaderDef> = { ...FIRST_SHADERS, ...MORE_SHADERS };
 
 export const SHADER_KINDS = Object.keys(SHADERS);

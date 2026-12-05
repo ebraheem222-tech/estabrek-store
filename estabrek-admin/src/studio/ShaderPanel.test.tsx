@@ -6,6 +6,8 @@ import type { PageTreeNode } from "../api/pages.api";
 import { SHADERS } from "../../../estabrek-storefront/src/pageTree/shaderGlsl";
 import { SHADER_KIND_LIST, shaderOf } from "../../../estabrek-storefront/src/pageTree/shader";
 import { FX_ENGINES } from "../../../estabrek-storefront/src/pageTree/fxEngines";
+import { MORE_SHADERS, MORE_SHADER_SETS } from "../../../estabrek-storefront/src/pageTree/shaderGlslMore";
+import { GL_BG_SHADERS } from "../../../estabrek-storefront/src/pageTree/glScene";
 import { SHADER_NAMES, ShaderPanel } from "./ShaderPanel";
 
 afterEach(cleanup);
@@ -14,7 +16,7 @@ afterEach(cleanup);
 describe("the library's shaders", () => {
   it("are the same list in the shop's settings, its GLSL and canvases, and the server's rules, each named, its colours 6-digit", () => {
     expect([...SHADER_KIND_LIST].sort()).toEqual([...Object.keys(SHADERS), ...Object.keys(FX_ENGINES)].sort());
-    expect(Object.keys(SHADERS)).toHaveLength(22);
+    expect(Object.keys(SHADERS)).toHaveLength(72);
     expect(Object.keys(FX_ENGINES)).toHaveLength(14);
     const server = readFileSync(resolve(process.cwd(), "../estabrek-store-backend/src/lib/pageTree.ts"), "utf8");
     const listed = /export const SHADER_KINDS = \[([^\]]*)\]/.exec(server)![1].match(/"([a-z]+)"/g)!.map((s) => s.slice(1, -1));
@@ -26,6 +28,12 @@ describe("the library's shaders", () => {
       if (SHADERS[k]) expect(SHADERS[k].frag).toContain("gl_FragColor");
       else expect(typeof FX_ENGINES[k].draw).toBe("function");
     }
+  });
+
+  it("the fifty newer ones: five sets of ten, each one a scene may stand on too", () => {
+    expect(Object.keys(MORE_SHADERS)).toHaveLength(50);
+    for (const set of Object.values(MORE_SHADER_SETS)) expect(Object.keys(set)).toHaveLength(10);
+    for (const k of Object.keys(MORE_SHADERS)) expect(GL_BG_SHADERS).toContain(k);
   });
 
   it("reads only what's safe: a known shader, colours that are colours, numbers in their range", () => {
@@ -40,11 +48,11 @@ describe("a section's WebGL background panel", () => {
   const section = (props: Record<string, unknown> = {}): PageTreeNode => ({ id: "s1", type: "section", props: { contained: true, ...props }, children: [] });
   const last = (onOps: ReturnType<typeof vi.fn>) => (onOps.mock.calls.at(-1)![1] as Array<{ props: Record<string, unknown> }>)[0].props;
 
-  it("picks one of the 36 (22 shaders, 14 canvases), keeping the section's other settings", () => {
+  it("picks one of the 86 (72 shaders, 14 canvases), keeping the section's other settings", () => {
     const onOps = vi.fn();
     render(<ShaderPanel node={section()} busy={false} onOps={onOps} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));
-    expect(screen.getAllByTestId("studio-shader-kind")).toHaveLength(36);
+    expect(screen.getAllByTestId("studio-shader-kind")).toHaveLength(86);
     fireEvent.click(screen.getAllByTestId("studio-shader-kind").find((el) => el.dataset.kind === "ocean")!);
     expect(last(onOps)).toEqual({ contained: true, shader: { kind: "ocean" } });
     fireEvent.click(screen.getAllByTestId("studio-shader-kind").find((el) => el.dataset.kind === "koi")!);

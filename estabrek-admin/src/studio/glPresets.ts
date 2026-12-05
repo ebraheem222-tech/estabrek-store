@@ -2,16 +2,17 @@
  * Ready WebGL scenes to start from (the shop's pageTree/glScene.ts): the theme library's particle tricks — words in
  * dots, a morphing word, a galaxy, a dotted globe, DNA, code rain, fireworks, a warp… — each a whole scene the owner
  * then changes in the builder (GlScenePanel.tsx). Words in the shop's three languages. Pure data, and a maker of a
- * new scene at random from the same parts.
+ * new scene at random from the same parts. Fifty more after these, each on one of the newer shaders (glPresetsMore.ts).
  */
 import { GL_BG_SHADERS, GL_FLOWS, GL_FORMS, type GlShape } from "../../../estabrek-storefront/src/pageTree/glScene";
+import { MORE_GL_PRESETS } from "./glPresetsMore";
 
 type Obj = Record<string, unknown>;
 export type GlPreset = { id: string; name: string; gl: Obj };
 const W = (ar: string, en: string, he: string) => ({ ar, en, he });
 const L = (shapes: GlShape[], more: Obj = {}): Obj => ({ shapes, ...more });
 
-export const GL_PRESETS: GlPreset[] = [
+const FIRST_PRESETS: GlPreset[] = [
   {
     id: "word", name: "كلامك من نجوم بتهرب من الماوس|Your words in stars that flee the pointer|המילים שלך מכוכבים שבורחים מהעכבר",
     gl: { bg: { kind: "radial", c1: "#1b1145", c2: "#05050b" }, layers: [L(["text"], { text: W("أهلاً وسهلاً", "WELCOME", "ברוכים הבאים"), count: 7000, size: 2.2, colouring: "blend", c1: "#c4b5fd", c2: "#22d3ee", spin: 0, wander: 0.08, twinkle: 0.2 })], pointer: { mode: "repel", radius: 0.2, strength: 1.4 }, click: "burst" },
@@ -187,6 +188,7 @@ export const GL_PRESETS: GlPreset[] = [
     gl: { bg: { kind: "shader", shader: "aurora", speed: 0.5 }, layers: [L(["cloud"], { count: 900, size: 2.6, sprite: "star", colouring: "one", c1: "#ffffff", scale: 2.6, twinkle: 0.9, wander: 0.1, speed: 0.5, spin: 0 })], pointer: { mode: "none" } },
   },
 ];
+export const GL_PRESETS: GlPreset[] = [...FIRST_PRESETS, ...MORE_GL_PRESETS];
 
 /** A new scene at random from the same parts: a background, one or two layers, colours that go together. */
 const PALETTES = [
@@ -195,7 +197,7 @@ const PALETTES = [
 ];
 const BGS: Obj[] = [
   { kind: "radial", c1: "#1b1145", c2: "#05050b" }, { kind: "color", c1: "#05050a" }, { kind: "gradient", c1: "#04111f", c2: "#000000" },
-  ...["aurora", "ink", "mesh", "plasma", "tunnel", "oil"].filter((k) => (GL_BG_SHADERS as readonly string[]).includes(k)).map((shader) => ({ kind: "shader", shader, speed: 0.6 })),
+  ...["aurora", "ink", "mesh", "plasma", "tunnel", "oil", "nebula", "lights", "silk", "hexgrid", "stained", "deepsea"].filter((k) => (GL_BG_SHADERS as readonly string[]).includes(k)).map((shader) => ({ kind: "shader", shader, speed: 0.6 })),
 ];
 export function randomScene(rand: () => number = Math.random): Obj {
   const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
