@@ -22,7 +22,8 @@ import { startGl, type Rgb } from "../../../estabrek-storefront/src/pageTree/glE
 import { Range } from "./LookPanels";
 import { Field } from "./StudioPanels";
 import { Choice, ColourPick } from "./StudioTreePanels";
-import { SHADER_NAMES, shaderPicture } from "./ShaderPanel";
+import { SHADER_NAMES } from "./ShaderPanel";
+import { pictureLater } from "./shaderPictures";
 import { GL_PRESETS, randomScene, type GlPreset } from "./glPresets";
 import { uploadImages } from "../api/uploads.api";
 import { DepthError, depthFile, estimateDepth } from "../lib/depth";
@@ -149,10 +150,7 @@ function PresetTile({ preset, lang, busy, onPick }: { preset: GlPreset; lang: La
 
 function ShaderTile({ kind, on, busy, onPick }: { kind: string; on: boolean; busy: boolean; onPick: () => void }) {
   const [pic, setPic] = useState<string | null>(null);
-  useEffect(() => {
-    const id = window.setTimeout(() => setPic(shaderPicture(kind as never)), 30);
-    return () => window.clearTimeout(id);
-  }, [kind]);
+  useEffect(() => pictureLater(kind as never, setPic), [kind]);
   const name = say(SHADER_NAMES[kind as keyof typeof SHADER_NAMES] ?? kind);
   return (
     <button type="button" disabled={busy} aria-pressed={on} onClick={onPick} title={name} className={`overflow-hidden rounded-md border ${on ? "border-accent-400 ring-1 ring-accent-400/60" : "border-white/8 hover:border-white/25"} disabled:opacity-40`} data-testid="studio-gl-shader" data-kind={kind}>

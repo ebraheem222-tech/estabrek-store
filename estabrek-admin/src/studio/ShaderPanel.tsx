@@ -1,117 +1,49 @@
 /**
  * A section's live background from the theme library (the shop's pageTree/shader.ts, shaderGlsl.ts and
- * fxEngines.ts, read by path): 21 WebGL shaders and 10 physics and generative canvases, each with its picture (drawn
- * once here: the shaders in one shared WebGL context, the canvases run a few seconds), and for the chosen one its
+ * fxEngines.ts, read by path): 72 WebGL shaders (the library's 22 and fifty more in five sets, shaderGlslMore.ts) and
+ * 14 physics and generative canvases, each with its picture (drawn once here, one at a time: the shaders in one shared
+ * WebGL context, the canvases run a few seconds), and for the chosen one its
  * colours (a background and three, each its own or the theme's), rainbow or the colours for the ones drawn in a
  * rainbow, its speed, following the pointer, film grain and a veil for the words on it.
  */
 import { useEffect, useState } from "react";
 import type { PageDraftOp, PageTreeNode } from "../api/pages.api";
-import { SHADERS, SHADER_HEAD } from "../../../estabrek-storefront/src/pageTree/shaderGlsl";
+import { SHADERS } from "../../../estabrek-storefront/src/pageTree/shaderGlsl";
+import { MORE_SHADERS, MORE_SHADER_SETS, type MoreShaderSet } from "../../../estabrek-storefront/src/pageTree/shaderGlslMore";
 import { SHADER_KIND_LIST, shaderOf, type ShaderKind } from "../../../estabrek-storefront/src/pageTree/shader";
-import { FX_ENGINES, FX_WARMUP } from "../../../estabrek-storefront/src/pageTree/fxEngines";
+import { FX_ENGINES } from "../../../estabrek-storefront/src/pageTree/fxEngines";
 import { Range } from "./LookPanels";
 import { ColourPick } from "./StudioTreePanels";
 import { say } from "./say";
+import { pictureLater, pictureNow } from "./shaderPictures";
 
 type Obj = Record<string, unknown>;
 
 export { SHADER_NAMES } from "./shaderNames";
 import { SHADER_NAMES } from "./shaderNames";
-/** The kinds in two groups: WebGL shaders, then physics and generative canvases. */
+/** The titles of the five sets of more shaders. */
+const SET_TITLES: Record<MoreShaderSet, string> = {
+  nature: "سما وطبيعة|Sky and nature|שמיים וטבע",
+  space: "فضا وضو|Space and light|חלל ואור",
+  matter: "سوائل ومواد|Liquids and materials|נוזלים וחומרים",
+  pattern: "نقوش وهندسة|Patterns|דוגמאות וגאומטריה",
+  digital: "رقمي وريترو|Digital and retro|דיגיטלי ורטרו",
+};
+/** The kinds in groups: the library's WebGL shaders, the five sets of more, then physics and generative canvases. */
 const GROUPS: Array<[string, ShaderKind[]]> = [
-  ["شيدر WebGL|WebGL shaders|שיידרים WebGL", SHADER_KIND_LIST.filter((k) => SHADERS[k])],
+  ["شيدر WebGL|WebGL shaders|שיידרים WebGL", SHADER_KIND_LIST.filter((k) => SHADERS[k] && !MORE_SHADERS[k])],
+  ...(Object.keys(SET_TITLES) as MoreShaderSet[]).map((set): [string, ShaderKind[]] => [SET_TITLES[set], SHADER_KIND_LIST.filter((k) => MORE_SHADER_SETS[set][k])]),
   ["فيزياء ورسم حيّ (بيتفاعل مع الماوس)|Physics and live drawing (answer the pointer)|פיזיקה וציור חי (מגיבים לעכבר)", SHADER_KIND_LIST.filter((k) => FX_ENGINES[k])],
 ];
 const defOf = (k: ShaderKind) => SHADERS[k] ?? FX_ENGINES[k];
 
-/** A canvas background's picture: a few seconds of it run on a small canvas. */
-function fxPicture(kind: ShaderKind): string | null {
-  const fx = FX_ENGINES[kind];
-  const canvas = document.createElement("canvas");
-  canvas.width = 384;
-  canvas.height = 240;
-  let ctx: CanvasRenderingContext2D | null = null;
-  try { ctx = canvas.getContext("2d"); } catch { ctx = null; }
-  if (!ctx || !fx) return null;
-  const rgb = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const s: Record<string, unknown> = { resized: true };
-  const frames = FX_WARMUP[kind] ?? 150;
-  try {
-    for (let i = 0; i < frames; i++) {
-      fx.draw({ ctx, t: i / 60, w: canvas.width, h: canvas.height, s, bg: rgb(fx.bg), c1: rgb(fx.c1), c2: rgb(fx.c2), c3: rgb(fx.c3), pointer: null, press: null });
-      s.resized = false;
-    }
-    return canvas.toDataURL("image/jpeg", 0.82);
-  } catch {
-    return null;
-  }
-}
-
-/** The pictures, drawn once in one WebGL context (browsers allow only a few), each a still moment of its shader. */
-const pictures = new Map<string, string>();
-let painter: { gl: WebGLRenderingContext; canvas: HTMLCanvasElement } | null | undefined;
-export function shaderPicture(kind: ShaderKind): string | null {
-  const done = pictures.get(kind);
-  if (done) return done;
-  if (FX_ENGINES[kind]) {
-    const pic = fxPicture(kind);
-    if (pic) pictures.set(kind, pic);
-    return pic;
-  }
-  if (painter === undefined) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 192;
-    canvas.height = 120;
-    let gl: WebGLRenderingContext | null = null;
-    try { gl = canvas.getContext("webgl", { preserveDrawingBuffer: true, antialias: false }); } catch { gl = null; }
-    painter = gl ? { gl, canvas } : null;
-  }
-  if (!painter) return null;
-  const { gl, canvas } = painter;
-  const def = SHADERS[kind];
-  const compile = (type: number, src: string) => {
-    const s = gl.createShader(type)!;
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    return s;
-  };
-  const prog = gl.createProgram()!;
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }"));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, SHADER_HEAD + def.frag));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-  gl.useProgram(prog);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, "p");
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const rgb = (h: string) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  gl.uniform1f(gl.getUniformLocation(prog, "u_time"), 6);
-  gl.uniform2f(gl.getUniformLocation(prog, "u_res"), canvas.width, canvas.height);
-  gl.uniform2f(gl.getUniformLocation(prog, "u_mouse"), 0.5, 0.5);
-  gl.uniform3fv(gl.getUniformLocation(prog, "u_bg"), rgb(def.bg));
-  gl.uniform3fv(gl.getUniformLocation(prog, "u_c1"), rgb(def.c1));
-  gl.uniform3fv(gl.getUniformLocation(prog, "u_c2"), rgb(def.c2));
-  gl.uniform3fv(gl.getUniformLocation(prog, "u_c3"), rgb(def.c3));
-  gl.uniform1f(gl.getUniformLocation(prog, "u_rainbow"), def.rainbow ? 1 : 0);
-  gl.drawArrays(gl.TRIANGLES, 0, 6);
-  const url = canvas.toDataURL("image/jpeg", 0.82);
-  gl.deleteProgram(prog);
-  pictures.set(kind, url);
-  return url;
-}
-
 function Tile({ kind, on, busy, onPick }: { kind: ShaderKind; on: boolean; busy: boolean; onPick: () => void }) {
   const def = defOf(kind);
-  const [pic, setPic] = useState<string | null>(() => pictures.get(kind) ?? null);
+  const [pic, setPic] = useState<string | null>(() => pictureNow(kind));
   useEffect(() => {
     if (pic) return;
     // One at a time, after the panel shows.
-    const id = window.setTimeout(() => setPic(shaderPicture(kind)), 30);
-    return () => window.clearTimeout(id);
+    return pictureLater(kind, setPic);
   }, [kind, pic]);
   return (
     <button type="button" disabled={busy} aria-pressed={on} onClick={onPick} title={say(SHADER_NAMES[kind])} className={`overflow-hidden rounded-lg border text-start ${on ? "border-accent-400 ring-1 ring-accent-400/60" : "border-white/8 hover:border-white/25"} disabled:opacity-40`} data-testid="studio-shader-kind" data-kind={kind}>
