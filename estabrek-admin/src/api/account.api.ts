@@ -9,6 +9,8 @@ export type UpdateProfileInput = {
   secondPhone?: string | null;
   /** The admin's language for this member; null = the store's main language. */
   locale?: "ar" | "en" | "he" | null;
+  /** The page editor as this member keeps it (studio/editorMode.ts): the keys sent replace theirs, the others stay. */
+  editor?: { mode?: "basic" | "full"; welcomed?: boolean };
 };
 
 export async function getAdminMe() {

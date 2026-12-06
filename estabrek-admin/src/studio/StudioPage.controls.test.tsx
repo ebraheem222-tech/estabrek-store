@@ -32,6 +32,9 @@ beforeEach(()=>{
   localStorage.setItem("studio.panels","two");
   // …and on the Add panel's long list (AddPanel.doors.test.tsx holds the doors).
   localStorage.setItem("studio.add","list");
+  // …with the tools under the page all out, and the first-time card seen (editorMode.ts, plan ر7: its own tests).
+  localStorage.setItem("studio.canvasTools","out");
+  localStorage.setItem("studio.welcomed","1");
   setLangForTests("en");
   client=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
   client.setQueryData(["store-themes"],[]);
@@ -310,4 +313,73 @@ test("the two columns are a press away from the one panel and back, kept for thi
   expect(localStorage.getItem("studio.panels")).toBe("one");
   expect(screen.getByTestId("studio-rail")).toBeTruthy();
   expect(screen.queryByRole("tablist",{name:"Side panel"})).toBeNull();
+});
+
+// «أساسي» (docs/cms-editor-comfort-plan.ar.md ر7): what a new account meets the first time, and «كل الخيارات» a press
+// away, kept on the account.
+test("a new account: the first-time card in the panel, the tools under the page behind «أكثر», «كل الخيارات» a press away and kept on the account",async()=>{
+  const patches:unknown[]=[];
+  const adapter=api.defaults.adapter!;
+  api.defaults.adapter=async config=>{ if(String(config.url).includes("/account/profile")) patches.push(JSON.parse(String(config.data))); return (adapter as (c:typeof config)=>Promise<never>)(config); };
+  for(const key of ["studio.panels","studio.add","studio.canvasTools","studio.welcomed"]) localStorage.removeItem(key);
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/studio/${pageId}`]}><Routes><Route path="/studio/:id" element={<StudioPage/>}/></Routes></MemoryRouter></QueryClientProvider>);
+  await waitFor(()=>expect(screen.getByTestId("studio-rail")).toBeTruthy());
+  await waitFor(()=>expect(screen.getByTestId("studio-more-tools-toggle")).toBeTruthy());
+
+  // The panel asks what the owner wants to do today: five things, no Add panel yet.
+  expect(within(screen.getByTestId("studio-panel-head")).getByRole("heading").textContent).toBe("What do you want to do today?");
+  expect(screen.getAllByTestId("studio-welcome-task").map(b=>b.dataset.task)).toEqual(["words","section","look","order","publish"]);
+  expect(screen.queryByTestId("studio-add-door")).toBeNull();
+
+  // Under the page: one «أكثر», the tools behind it by name, in the owner's words.
+  const strip=screen.getByTestId("studio-canvas-tools");
+  expect(strip.dataset.tools).toBe("more");
+  expect([...strip.querySelectorAll("button")].map(b=>b.dataset.testid)).toEqual(["studio-more-tools-toggle"]);
+  expect(screen.queryByTestId("studio-refresh-view")).toBeNull();
+  fireEvent.click(screen.getByTestId("studio-more-tools-toggle"));
+  const menu=screen.getByTestId("studio-more-tools-menu");
+  expect(within(menu).getByTestId("studio-canvas-mode-free").textContent).toBe("Move anywhere");
+  expect(within(menu).getByTestId("studio-canvas-mode-flow").textContent).toBe("One after another");
+  expect(within(menu).getByTestId("studio-deep-selection").textContent).toBe("Pick small parts");
+  expect(within(menu).getByTestId("studio-pick-objects").textContent).toBe("What's under the mouse");
+  for(const id of ["studio-drag-toggle","studio-motion-live","studio-refresh-view","studio-zoom"]) expect([id,Boolean(within(menu).queryByTestId(id))]).toEqual([id,true]);
+  // What is on isn't as usual: it shows outside «أكثر».
+  fireEvent.click(within(menu).getByTestId("studio-canvas-mode-flow"));
+  await waitFor(()=>expect(within(screen.getByTestId("studio-canvas-tools")).getAllByTestId("studio-canvas-mode-flow")).toHaveLength(1));
+  expect(screen.getByTestId("studio-canvas-mode-flow").closest('[data-testid="studio-more-tools-menu"]')).toBeNull();
+  fireEvent.click(screen.getByTestId("studio-canvas-mode-free"));
+
+  // «إضافة» over the card: the Add panel itself, and the card seen (on the account).
+  act("add");
+  await waitFor(()=>expect(screen.getAllByTestId("studio-add-door").length).toBeGreaterThan(5));
+  expect(screen.queryByTestId("studio-welcome")).toBeNull();
+  expect(panelAct()).toBe("add");
+  expect(localStorage.getItem("studio.welcomed")).toBe("1");
+  await waitFor(()=>expect(patches).toContainEqual({editor:{welcomed:true}}));
+
+  // It comes back from the help, which says «أساسي» first in the editor's layout.
+  act("help");
+  const help=screen.getByTestId("studio-help");
+  expect(within(help).getByTestId("studio-mode").dataset.mode).toBe("basic");
+  expect(within(help).getByTestId("studio-mode-basic").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(help).getByTestId("studio-welcome-open"));
+  expect(screen.getAllByTestId("studio-welcome-task")).toHaveLength(5);
+
+  // «كل الخيارات»: every button on top, the two columns, the long list; kept on the account and here.
+  localStorage.setItem("studio.bar","calm");
+  act("help");
+  fireEvent.click(within(screen.getByTestId("studio-help")).getByTestId("studio-mode-full"));
+  await waitFor(()=>expect(screen.getByTestId("studio-top").dataset.bar).toBe("classic"));
+  expect(screen.queryByTestId("studio-rail")).toBeNull();
+  expect(screen.getByRole("tablist",{name:"Side panel"})).toBeTruthy();
+  expect(localStorage.getItem("studio.bar")).toBeNull();
+  expect(localStorage.getItem("studio.mode")).toBe("full");
+  expect(authStore.getState().admin?.editor?.mode).toBe("full");
+  await waitFor(()=>expect(patches).toContainEqual({editor:{mode:"full"}}));
+  // …and «أساسي» back from the bar itself.
+  fireEvent.click(screen.getByTestId("studio-mode-back"));
+  await waitFor(()=>expect(screen.getByTestId("studio-top").dataset.bar).toBe("calm"));
+  expect(screen.getByTestId("studio-rail")).toBeTruthy();
+  expect(screen.getByTestId("studio-canvas-tools").dataset.tools).toBe("more");
+  await waitFor(()=>expect(patches).toContainEqual({editor:{mode:"basic"}}));
 });

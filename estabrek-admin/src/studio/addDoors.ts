@@ -9,6 +9,8 @@
  * 96 things) is parted again inside, one part showing at a time. The search still looks through all of it at once,
  * and the long list is a press away for who prefers it.
  */
+import { modeLayout } from "./editorMode";
+
 export type DoorKey = "text" | "media" | "sections" | "store" | "blocks" | "decor" | "games" | "library" | "templates" | "mine";
 
 /** A part of a door: its name (say()), the things in it by name, and whole groups of the long list (after them). */
@@ -150,10 +152,13 @@ export type AddStyle = "doors" | "list";
 const STYLE_KEY = "studio.add";
 export const addStylePref = (): AddStyle => {
   try {
-    return localStorage.getItem(STYLE_KEY) === "list" ? "list" : "doors";
+    const kept = localStorage.getItem(STYLE_KEY);
+    if (kept === "list" || kept === "doors") return kept;
   } catch {
-    return "doors";
+    // Nothing kept: as the editor's mode has it.
   }
+  // As the editor's mode has it (editorMode.ts): the doors, the long list in «كل الخيارات».
+  return modeLayout().add;
 };
 export const saveAddStyle = (style: AddStyle) => {
   try {

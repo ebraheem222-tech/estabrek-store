@@ -29,7 +29,7 @@ export function MenuTitle({ children }: { children: ReactNode }) {
  * outside it, or Escape, closes it. `keep`: what is in it stays mounted while it is closed (hidden), for something in
  * it that goes on watching (the page's publication).
  */
-export function BarMenu({ id, open, onOpen, label, title, toggle, toggleClass, children, align = "end", keep = false, width = "w-64" }: {
+export function BarMenu({ id, open, onOpen, label, title, toggle, toggleClass, children, align = "end", keep = false, width = "w-64", up = false }: {
   id: string;
   open: string | null;
   onOpen: (id: string | null) => void;
@@ -42,6 +42,8 @@ export function BarMenu({ id, open, onOpen, label, title, toggle, toggleClass, c
   align?: "start" | "end";
   keep?: boolean;
   width?: string;
+  /** Its panel over the button (a bar at the bottom of the screen: the tools under the page). */
+  up?: boolean;
 }) {
   const on = open === id;
   const ref = useRef<HTMLDivElement>(null);
@@ -77,7 +79,7 @@ export function BarMenu({ id, open, onOpen, label, title, toggle, toggleClass, c
       {on || keep ? (
         <div
           hidden={!on} role="group" aria-label={label}
-          className={`absolute top-full z-50 mt-1 ${width} max-w-[90vw] space-y-1 rounded-xl border border-white/10 bg-surface-950 p-2 text-xs shadow-2xl ${align === "end" ? "inset-e-0" : "inset-s-0"}`}
+          className={`absolute ${up ? "bottom-full mb-1" : "top-full mt-1"} z-50 ${width} max-w-[90vw] space-y-1 rounded-xl border border-white/10 bg-surface-950 p-2 text-xs shadow-2xl ${align === "end" ? "inset-e-0" : "inset-s-0"}`}
           data-testid={`studio-${id}-menu`}
         >
           {children}

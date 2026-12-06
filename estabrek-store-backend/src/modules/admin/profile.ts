@@ -2,6 +2,7 @@ import { prisma } from "../../lib/prisma.js";
 import { SITE_ROW_ORDER } from "../../lib/siteRow.js";
 import { ALL_PERMISSIONS, OWN_ACCOUNT_PERMISSIONS, cleanPermissions } from "./permissions.js";
 import { mainLanguage } from "../../lib/translations.js";
+import { editorPrefsOf } from "./editorPrefs.js";
 
 /**
  * The signed-in admin as the admin app needs it: profile, owner or team
@@ -17,6 +18,7 @@ export async function adminProfile(adminId: string) {
       role: true,
       status: true,
       locale: true,
+      editor: true,
       phone: true,
       secondEmail: true,
       secondPhone: true,
@@ -39,6 +41,7 @@ export async function adminProfile(adminId: string) {
     ...rest,
     locale: a.locale ?? mainLanguage(settings?.header),
     localeChosen: Boolean(a.locale),
+    editor: editorPrefsOf(a.editor),
     owner,
     staffRole: staffRole ? { id: staffRole.id, name: staffRole.name } : null,
     permissions,

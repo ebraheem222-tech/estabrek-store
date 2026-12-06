@@ -221,3 +221,26 @@ describe("Sign-in hardening", () => {
     await request(app).post("/v1/auth/mfa/finalize").send({ sessionId: s.id, adminId: b.id, totp: "123456" }).expect(401);
   });
 });
+
+describe("Team: each member's own page editor", () => {
+  test("its «أساسي» or «كل الخيارات» and its first-time card are the member's own, on every device, and only those", async () => {
+    const r = await makeRole("محتوى", ["dashboard:read", "pages:read"]);
+    const sara = await makeMember("sara.editor@shop.test", r.id);
+    const lina = await makeMember("lina.editor@shop.test", r.id);
+    const auth = asMember(sara.id);
+
+    // Never chosen: nothing kept (the editor opens on its own default).
+    expect((await request(app).get("/v1/admin/account/me").set("Authorization", auth).expect(200)).body.editor).toEqual({});
+    // Chosen on one device, the card seen on another: both kept.
+    expect((await request(app).patch("/v1/admin/account/profile").set("Authorization", auth).send({ editor: { mode: "full" } }).expect(200)).body.editor).toEqual({ mode: "full" });
+    expect((await request(app).patch("/v1/admin/account/profile").set("Authorization", auth).send({ editor: { welcomed: true } }).expect(200)).body.editor).toEqual({ mode: "full", welcomed: true });
+    expect((await request(app).get("/v1/admin/account/me").set("Authorization", auth).expect(200)).body.editor).toEqual({ mode: "full", welcomed: true });
+    // Her name changed alone: the editor's stays.
+    expect((await request(app).patch("/v1/admin/account/profile").set("Authorization", auth).send({ name: "Sara" }).expect(200)).body.editor).toEqual({ mode: "full", welcomed: true });
+    // Nothing that isn't the editor's.
+    await request(app).patch("/v1/admin/account/profile").set("Authorization", auth).send({ editor: { mode: "wild" } }).expect(400);
+    await request(app).patch("/v1/admin/account/profile").set("Authorization", auth).send({ editor: { mode: "basic", script: "x" } }).expect(400);
+    // Another member's is hers alone.
+    expect((await request(app).get("/v1/admin/account/me").set("Authorization", asMember(lina.id)).expect(200)).body.editor).toEqual({});
+  });
+});
