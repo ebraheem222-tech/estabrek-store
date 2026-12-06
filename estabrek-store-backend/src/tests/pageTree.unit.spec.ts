@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
-import { NODE_PROPS, TREE_LIMITS, checkTree, legacySectionIds, storedTree, syncWithSections, treeFromSections } from "../lib/pageTree.js";
+import { NODE_PROPS, SHADER_RECIPE_LAYERS, TREE_LIMITS, checkTree, legacySectionIds, storedTree, syncWithSections, treeFromSections } from "../lib/pageTree.js";
+import { RECIPE_LAYERS } from "../../../estabrek-storefront/src/pageTree/shaderRecipe";
 import { PREVIEW_TTL_MS, previewPageId, previewToken } from "../lib/previewToken.js";
 
 // Pages as a tree of elements (src/lib/pageTree.ts); no database needed.
@@ -635,6 +636,28 @@ describe("checking a page tree", () => {
     expect(issuesOf(one({ kind: "aurora", c1: "url(x)" })).length).toBeGreaterThan(0);
     expect(issuesOf(one({ kind: "aurora", speed: 9 })).length).toBeGreaterThan(0);
     expect(issuesOf(one({ kind: "aurora", veil: 1 })).length).toBeGreaterThan(0);
+  });
+
+  test("a background the editor's maker made: its seven layers by name, a seed and a size, nothing else", () => {
+    const one = (shader: unknown) => ({ version: 1, root: { id: "page", type: "page", props: {}, children: [{ id: "s", type: "section", props: { shader }, children: [] }] } });
+    const ok = (shader: unknown) => checkTree(one(shader)).ok;
+    const recipe = { base: "fog", warp: "swirl", pattern: "none", palette: "gradient", motion: "drift", pointer: "light", finish: "vignette", seed: 4821, scale: 1.4 };
+    expect(ok({ kind: "recipe", recipe })).toBe(true);
+    expect(ok({ kind: "recipe", recipe, bg: "#0b0612", c1: "accent", speed: 0.5, mouse: false, veil: 0.3 })).toBe(true);
+    // A piece it doesn't have, code where a name goes, a key of its own, a seed that isn't whole, a size out of range,
+    // a layer left out.
+    expect(ok({ kind: "recipe", recipe: { ...recipe, base: "lava" } })).toBe(false);
+    expect(ok({ kind: "recipe", recipe: { ...recipe, finish: "void main(){}" } })).toBe(false);
+    expect(ok({ kind: "recipe", recipe: { ...recipe, frag: "void main(){ gl_FragColor = vec4(1.0); }" } })).toBe(false);
+    expect(ok({ kind: "recipe", recipe: { ...recipe, seed: 1.5 } })).toBe(false);
+    expect(ok({ kind: "recipe", recipe: { ...recipe, scale: 9 } })).toBe(false);
+    const { pointer: _left, ...without } = recipe;
+    expect(ok({ kind: "recipe", recipe: without })).toBe(false);
+    // A recipe only with kind "recipe", and that kind only with one.
+    expect(ok({ kind: "recipe" })).toBe(false);
+    expect(ok({ kind: "aurora", recipe })).toBe(false);
+    // The shop's own lists, the same names in the same order.
+    expect(SHADER_RECIPE_LAYERS).toEqual(RECIPE_LAYERS);
   });
 
   test("the theme library's text and pointer tricks: flap, proximity, particles, flashlight, trail, scroll-speed marquee", () => {

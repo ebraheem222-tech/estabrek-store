@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { SHADERS, SHADER_HEAD } from "./shaderGlsl";
 import { FX_ENGINES, FX_WARMUP, type FxFrame } from "./fxEngines";
 import type { ShaderSpec } from "./shader";
+import { recipeDef } from "./shaderRecipeGlsl";
 
 type Rgb = [number, number, number];
 const hexRgb = (h: string): Rgb => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -30,9 +31,12 @@ const GRAIN = `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/s
 export function ShaderView({ spec, colours }: { spec: ShaderSpec; colours: { bg?: string; c1?: string; c2?: string; c3?: string } }) {
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"idle" | "running" | "still" | "none">("idle");
-  const fx = FX_ENGINES[spec.kind];
-  const def = SHADERS[spec.kind] ?? fx;
-  const rainbow = spec.rainbow ?? Boolean(SHADERS[spec.kind]?.rainbow);
+  // One the background maker made: its program from its layers, the same object while the recipe is the same.
+  const recipe = spec.kind === "recipe" ? spec.recipe : undefined;
+  const made = recipe ? recipeDef(recipe) : undefined;
+  const fx = made ? undefined : FX_ENGINES[spec.kind];
+  const def = made ?? SHADERS[spec.kind] ?? fx;
+  const rainbow = made ? false : spec.rainbow ?? Boolean(SHADERS[spec.kind]?.rainbow);
   useEffect(() => {
     const el = box.current;
     if (!el || !def) return;
@@ -158,10 +162,19 @@ export function ShaderView({ spec, colours }: { spec: ShaderSpec; colours: { bg?
       gl.uniform3fv(u("u_c2"), col.c2);
       gl.uniform3fv(u("u_c3"), col.c3);
       gl.uniform1f(u("u_rainbow"), rainbow ? 1 : 0);
+      // A made one's seed and size; and how much the pointer is over the section (eased in and out), for its
+      // pointer layer.
+      if (made) {
+        gl.uniform4fv(u("u_seed"), made.uniforms.u_seed);
+        gl.uniform1f(u("u_scale"), made.uniforms.u_scale);
+      }
+      const uH = made ? u("u_hover") : null;
+      let hover = 0;
       const draw = (seconds: number) => {
         gl.uniform1f(uT, seconds);
         gl.uniform2f(uR, c.width, c.height);
         gl.uniform2f(uM, mx, my);
+        if (uH) gl.uniform1f(uH, hover);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       };
       // A still moment that shows the shader well (not its first, plain one).
@@ -180,6 +193,7 @@ export function ShaderView({ spec, colours }: { spec: ShaderSpec; colours: { bg?
       const loop = () => {
         mx += (tx - mx) * 0.06;
         my += (ty - my) * 0.06;
+        hover += ((px ? 1 : 0) - hover) * 0.05;
         draw(((performance.now() - born) / 1000) * spec.speed);
         raf = requestAnimationFrame(loop);
       };
