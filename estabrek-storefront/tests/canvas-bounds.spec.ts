@@ -159,7 +159,8 @@ test("the wheel turned while something is carried keeps it under the pointer", a
 test("in the flow layout too: boundaries while it is carried, the page scrolls at the edge, and the view comes to the part", async ({ page }) => {
   test.setTimeout(180000);
   await open(page);
-  await page.getByRole("button", { name: "Flow layout", exact: true }).click();
+  // «ورا بعض» (plan ر7: «ترتيب», "Flow layout", before).
+  await page.getByRole("button", { name: "One after another", exact: true }).click();
   const before = await zoomNow(page);
   // The headline is in the rows of the first part.
   const at = await canvasPoint(page, '[data-tree-node="headline"]');

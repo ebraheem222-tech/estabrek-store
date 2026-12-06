@@ -181,8 +181,19 @@ import { startPlaneDrag,stepPlaneDrag,type PlaneDrag } from "./planeDrag";
 import { boundsOfQuad,inverse3,multiply3,planeQuad,project3,resizePlane,type Plane } from "../../../shared/geometry/plane";
 import { DragSettings } from "./DragSettings";
 import { BarMenu, MenuRowText, MenuTitle } from "./calmBar";
-import { MENU_ROW, barPref, elementBarPref, panelsPref, saveBar, saveElementBar, savePanels, type Act, type BarStyle, type PanelsStyle } from "./barPrefs";
+import { MENU_ROW, barPref, canvasToolsPref, elementBarPref, panelsPref, saveBar, saveCanvasTools, saveElementBar, savePanels, type Act, type BarStyle, type CanvasTools, type PanelsStyle } from "./barPrefs";
+import { chooseEditorMode, editorMode, markWelcomed, welcomed, type EditorMode } from "./editorMode";
+import { GuideTour, WelcomeCard, type TaskKey } from "./Welcome";
 import { ActHead, ActRail } from "./ActRail";
+
+/** How things move on the page, in the owner's words (plan ر7; «تحريك حر» and «ترتيب» before). */
+const MOVE_NAMES = {
+  free: () => say("حرّك وين ما بدك|Move anywhere|הזזה לכל מקום"),
+  flow: () => say("ورا بعض|One after another|אחד אחרי השני"),
+};
+/** A click picks the small parts («تحديد داخلي» before); a list of what is under the mouse («اختيار عنصر» before). */
+const DEEP_NAME = () => say("اختيار الأجزاء الصغيرة|Pick small parts|בחירת חלקים קטנים");
+const PICK_NAME = () => say("شو في تحت الماوس|What's under the mouse|מה יש מתחת לעכבר");
 import { LooksPanel } from "./LooksPanel";
 import { lookOps, withLook, type Ready } from "./looks";
 import { decorArt } from "./decor";
@@ -388,6 +399,19 @@ function StudioDocument() {
   // The editor's side (ActRail.tsx): one panel beside a rail of actions, or the two columns it had. What the panel
   // shows, whether it is folded away, the look action's own tab, and what it showed before something was picked.
   const [panels, setPanels] = useState<PanelsStyle>(panelsPref);
+  // «أساسي» or «كل الخيارات» (editorMode.ts, plan ر7), and the tools under the page out or behind «أكثر».
+  const [mode, setMode] = useState<EditorMode>(editorMode);
+  const [canvasTools, setCanvasToolsNow] = useState<CanvasTools>(canvasToolsPref);
+  // The first-time card («شو بدك تعمل اليوم؟», Welcome.tsx) until it is seen, and one of its tours going on.
+  const [welcome, setWelcome] = useState(() => !welcomed());
+  const [tour, setTour] = useState<TaskKey | null>(null);
+  // Something picked on the page: the owner is at work, and the card has done its part.
+  useEffect(() => {
+    if (!selected || !welcome) return;
+    setWelcome(false);
+    void markWelcomed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   // The Add panel behind doors (a few things first) or as the long list it was: this browser's, in either layout.
   const [addStyle, setAddStyle] = useState<AddStyle>(addStylePref);
   const addDoors = addStyle === "doors";
@@ -397,6 +421,8 @@ function StudioDocument() {
   const [actBefore, setActBefore] = useState<Act>("add");
   const actBack = useRef<Act>("add");
   const onePanel = panels === "one" && !phone;
+  /** The first-time card shows in the one panel, in place of the Add panel (a phone, or the two columns: not yet). */
+  const welcomeShown = welcome && onePanel;
   const [themePreview, setThemePreview] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<"light" | "dark" | null | undefined>(undefined);
   const [themeSaving, setThemeSaving] = useState(false);
@@ -3222,8 +3248,8 @@ function StudioDocument() {
         <>
           <p className="text-xs leading-6 text-white/45">
           {tr(
-            "كبسة بتختار أعمق عنصر ظاهر. Alt مع الكبسة بتتنقل بين العناصر المتراكبة، و«اختيار عنصر» بعرضها بقائمة. كبستين على نص بتكتب مكانه. الأسهم بتنقل بين العناصر، وEsc للأب، وEnter لأول ابن أو لكتابة النص. Ctrl+Z للتراجع. Ctrl مع عجلة الماوس للتكبير، والمسطرة مع السحب للتحريك.",
-            "Click to select the deepest visible object. Alt+click cycles overlapping objects; Choose object lists them. Double-click text to write in place. Arrows move between elements, Esc goes to the parent, Enter to the first child or to write the text. Ctrl+Z undoes. Ctrl+wheel zooms, Space+drag moves the canvas.",
+            "كبسة بتختار أعمق عنصر ظاهر. Alt مع الكبسة بتتنقل بين العناصر المتراكبة، و«شو في تحت الماوس» بعرضها بقائمة. كبستين على نص بتكتب مكانه. الأسهم بتنقل بين العناصر، وEsc للأب، وEnter لأول ابن أو لكتابة النص. Ctrl+Z للتراجع. Ctrl مع عجلة الماوس للتكبير، والمسطرة مع السحب للتحريك.",
+            "Click to select the deepest visible object. Alt+click cycles overlapping objects; «What's under the mouse» lists them. Double-click text to write in place. Arrows move between elements, Esc goes to the parent, Enter to the first child or to write the text. Ctrl+Z undoes. Ctrl+wheel zooms, Space+drag moves the canvas.",
           )}
           </p>
           <ToolsGuide />
@@ -4213,7 +4239,7 @@ function StudioDocument() {
       <section>
         {moreTitle(tr("طريقة التحريك", "Positioning mode"))}
         <div className={moreRow}>
-          {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, name]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={moreBtn(canvasMode === mode)} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{name}</button>)}
+          {([["free", MOVE_NAMES.free()], ["flow", MOVE_NAMES.flow()]] as const).map(([mode, name]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={moreBtn(canvasMode === mode)} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{name}</button>)}
           <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} />
         </div>
       </section>
@@ -4223,7 +4249,7 @@ function StudioDocument() {
           <button type="button" onClick={toggleLive} aria-pressed={motionLive} className={moreBtn(motionLive)} data-testid="studio-motion-live">{motionLive ? "❚❚" : "▶"} {tr("الحركة", "Motion")}</button>
           <button type="button" disabled={!index} onClick={() => { openPageMotion(); openSheet("settings"); }} className={moreBtn()} data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
           <button type="button" onClick={() => { setThemeOpen((v) => !v); openSheet("settings"); }} aria-pressed={themeOpen} className={moreBtn(themeOpen)} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
-          <button type="button" aria-pressed={deepSelection} className={moreBtn(deepSelection)} data-testid="studio-deep-selection" onClick={toggleDeep}>{tr("تحديد داخلي", "Deep selection")}</button>
+          <button type="button" aria-pressed={deepSelection} className={moreBtn(deepSelection)} data-testid="studio-deep-selection" onClick={toggleDeep}>{DEEP_NAME()}</button>
           <div className="relative">
             <button type="button" onClick={() => setHistoryOpen((v) => !v)} disabled={(!canUndo && !canRedo) || busy} aria-expanded={historyOpen} className={moreBtn(historyOpen)} data-testid="studio-history-toggle">☰ {tr("السجل", "History")}</button>
             {historyOpen ? <HistoryList done={history.current.done.map((x) => x.label)} undone={history.current.undone.map((x) => x.label)} busy={busy} onBack={(n) => void stepHistory(-n)} onForward={(n) => void stepHistory(n)} onClose={() => setHistoryOpen(false)} /> : null}
@@ -4352,11 +4378,11 @@ function StudioDocument() {
   );
   const modeGroup = (
     <div className="flex shrink-0 gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label={tr("طريقة التحريك", "Positioning mode")}>
-      {([["free", tr("تحريك حر", "Free move")], ["flow", tr("ترتيب", "Flow layout")]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded-sm px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} title={mode === "free" ? say("اسحب العناصر لأي مكان بحرية|Drag things anywhere you like|גררו רכיבים לכל מקום") : say("العناصر بتضل بصفوف وأعمدة مرتّبة|Things stay in tidy rows and columns|הרכיבים נשארים בשורות ועמודות")} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
+      {([["free", MOVE_NAMES.free()], ["flow", MOVE_NAMES.flow()]] as const).map(([mode, label]) => <button key={mode} type="button" disabled={busy} aria-pressed={canvasMode === mode} className={`h-7 rounded-sm px-2 text-xs ${canvasMode === mode ? "bg-accent-500/30 text-white" : "text-white/60"}`} title={mode === "free" ? say("اسحب العناصر لأي مكان بحرية|Drag things anywhere you like|גררו רכיבים לכל מקום") : say("العناصر بتضل بصفوف وأعمدة مرتّبة|Things stay in tidy rows and columns|הרכיבים נשארים בשורות ועמודות")} data-testid={`studio-canvas-mode-${mode}`} onClick={() => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); }}>{label}</button>)}
     </div>
   );
-  const deepButton = <button type="button" aria-pressed={deepSelection} className={`h-7 rounded-lg px-2 text-xs ${deepSelection ? "bg-accent-500/20" : ""}`} title={say("الكبسة بتختار أعمق عنصر تحت الماوس|A click picks the innermost thing under the mouse|לחיצה בוחרת את הרכיב הפנימי ביותר")} data-testid="studio-deep-selection" onClick={toggleDeep}>{tr("تحديد داخلي", "Deep selection")}</button>;
-  const pickButton = <button type="button" disabled={!layout} className="h-7 rounded-lg px-2 text-xs" title={say("قائمة بكل العناصر تحت الماوس لتختار منها|A list of everything under the mouse to pick from|רשימה של כל מה שמתחת לעכבר")} data-testid="studio-pick-objects" onClick={event => { const p = last.current?.p ?? (selShape ? { x: selShape.box.x + selShape.box.w / 2, y: selShape.box.y + selShape.box.h / 2 } : { x: frameBox.x + frameBox.w / 2, y: frameBox.y + 60 }); const r = event.currentTarget.getBoundingClientRect(); pickPoint(p, candidates => setMenu({ x: r.left, y: r.bottom + 4, candidates })); }}>{tr("اختيار عنصر", "Choose object")}</button>;
+  const deepButton = <button type="button" aria-pressed={deepSelection} className={`h-7 rounded-lg px-2 text-xs ${deepSelection ? "bg-accent-500/20" : ""}`} title={say("الكبسة بتختار أعمق عنصر تحت الماوس|A click picks the innermost thing under the mouse|לחיצה בוחרת את הרכיב הפנימי ביותר")} data-testid="studio-deep-selection" onClick={toggleDeep}>{DEEP_NAME()}</button>;
+  const pickButton = <button type="button" disabled={!layout} className="h-7 rounded-lg px-2 text-xs" title={say("قائمة بكل العناصر تحت الماوس لتختار منها|A list of everything under the mouse to pick from|רשימה של כל מה שמתחת לעכבר")} data-testid="studio-pick-objects" onClick={event => { const p = last.current?.p ?? (selShape ? { x: selShape.box.x + selShape.box.w / 2, y: selShape.box.y + selShape.box.h / 2 } : { x: frameBox.x + frameBox.w / 2, y: frameBox.y + 60 }); const r = event.currentTarget.getBoundingClientRect(); pickPoint(p, candidates => setMenu({ x: r.left, y: r.bottom + 4, candidates })); }}>{PICK_NAME()}</button>;
   const shortcutsButton = (asRow = false) => (
     <button type="button" className={asRow ? MENU_ROW : "h-7 rounded-lg px-2 text-xs hover:bg-white/8"} title={say("اختصارات المحرر (?)|Editor shortcuts (?)|קיצורי העורך (?)")} aria-label={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} onClick={() => { setBarMenu(null); setKeysOpen(true); }} data-testid="studio-shortcuts-open">
       {asRow ? <MenuRowText icon="⌨" name={say("اختصارات المحرر|Editor shortcuts|קיצורי העורך")} hint={say("كل اختصارات لوحة المفاتيح، بكبسة ?|Every keyboard shortcut, also with ?|כל קיצורי המקלדת, גם עם ?")} /> : "⌨"}
@@ -4463,6 +4489,51 @@ function StudioDocument() {
       </button>
     )
   );
+  /* «أساسي» or «كل الخيارات» (editorMode.ts, plan ر7): every layout choice at once, kept on the account. */
+  const chooseMode = (m: EditorMode) => {
+    setBarMenu(null);
+    void chooseEditorMode(m);
+    setMode(m);
+    setBarStyle(barPref());
+    setPanels(panelsPref());
+    setAddStyle(addStylePref());
+    setSections(sectionsPref());
+    setCanvasToolsNow(canvasToolsPref());
+    setDock(dockPref(panelsPref() === "one" ? "side" : "beside"));
+    toast.success(m === "full"
+      ? say("المحرر صار بكل خياراته: كل الأزرار فوق، لوحتين، القائمة الطويلة وكل الإعدادات.|The editor shows all its options: every button on top, two panels, the long list and every setting.|העורך מציג את כל האפשרויות: כל הכפתורים למעלה, שני לוחות, הרשימה הארוכה וכל ההגדרות.")
+      : say("المحرر صار أساسي: القليل اللي بينكبس كل يوم قدّامك، والباقي باسمه ورا كبسة.|The editor is basic: the few things pressed every day in front, the rest under a name a press away.|העורך בסיסי: המעט שנלחץ כל יום מלפנים, והשאר בשמו מאחורי לחיצה."));
+  };
+  const modeRow = () => (
+    <div className="space-y-1" role="group" aria-label={say("المحرر|The editor|העורך")} data-testid="studio-mode" data-mode={mode}>
+      {([
+        ["basic", "◔", say("أساسي|Basic|בסיסי"), say("القليل اللي بينكبس كل يوم قدّامك، والباقي باسمه ورا كبسة|The few things pressed every day in front, the rest under a name a press away|המעט שנלחץ כל יום מלפנים, והשאר בשמו מאחורי לחיצה")],
+        ["full", "◉", say("كل الخيارات|All the options|כל האפשרויות"), say("كل شي ظاهر مرة وحدة: كل الأزرار فوق، لوحتين، القائمة الطويلة وكل الإعدادات|Everything showing at once: every button on top, two panels, the long list and every setting|הכול מוצג בבת אחת: כל הכפתורים למעלה, שני לוחות, הרשימה הארוכה וכל ההגדרות")],
+      ] as const).map(([m, icon, name, hint]) => (
+        <button key={m} type="button" aria-pressed={mode === m} className={`${MENU_ROW} ${mode === m ? "bg-accent-500/15 ring-1 ring-accent-400/40" : ""}`} onClick={() => (mode === m ? setBarMenu(null) : chooseMode(m))} data-testid={`studio-mode-${m}`}>
+          <MenuRowText icon={icon} name={name} hint={hint} />
+        </button>
+      ))}
+    </div>
+  );
+  /** The tools under the page: out, or behind «أكثر» each by its name. */
+  const setCanvasTools = (v: CanvasTools) => { setBarMenu(null); setCanvasToolsNow(v); saveCanvasTools(v); };
+  const toolsRow = () => (
+    <button type="button" className={MENU_ROW} onClick={() => setCanvasTools(canvasTools === "out" ? "more" : "out")} data-testid="studio-tools-pref" data-to={canvasTools === "out" ? "more" : "out"}>
+      {canvasTools === "out"
+        ? <MenuRowText icon="⋯" name={say("أدوات تحت الصفحة ورا «أكثر»|The tools under the page behind «More»|הכלים מתחת לדף מאחורי «עוד»")} hint={say("كبسة وحدة تحت الصفحة بتفتحهم، كل واحد باسمه|One button under the page opens them, each by its name|כפתור אחד מתחת לדף פותח אותם, כל אחד בשמו")} />
+        : <MenuRowText icon="▭" name={say("كل أدوات تحت الصفحة ظاهرين|Every tool under the page showing|כל הכלים מתחת לדף מוצגים")} hint={say("طريقة التحريك، السحب، الاختيار، الحركة والعرض، كلهم قدّامك|How things move, dragging, picking, motion and the view, all in front|אופן ההזזה, הגרירה, הבחירה, התנועה והתצוגה, הכול מלפנים")} />}
+    </button>
+  );
+  /** The first-time card: seen once, put away; a tour of it started puts it away too. */
+  const closeWelcome = () => { setWelcome(false); void markWelcomed(); };
+  const startTour = (k: TaskKey) => { closeWelcome(); setBarMenu(null); setTour(k); };
+  const openWelcome = () => { setBarMenu(null); setWelcome(true); setAct("add"); setPanelOpen(true); };
+  const welcomeRow = () => (
+    <button type="button" className={MENU_ROW} onClick={openWelcome} data-testid="studio-welcome-open">
+      <MenuRowText icon="✦" name={say("شو بدك تعمل اليوم؟|What do you want to do today?|מה תרצו לעשות היום?")} hint={say("خمس جولات قصيرة: كلام وصور، قسم، ألوان وخطوط، ترتيب، نشر|Five short tours: words and pictures, a section, colours and fonts, the order, publishing|חמישה סיורים קצרים: מילים ותמונות, מקטע, צבעים וגופנים, סדר, פרסום")} />
+    </button>
+  );
   // The bar on the picked element (ر6): hidden from the bar itself, brought back from here.
   /** Where the bar comes back from once hidden, as the editor is drawn now. */
   const barBackFrom = onePanel ? whereOf(say("مساعدة|Help|עזרה"), say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? whereOf(say("الشريط فوق|The top bar|הסרגל העליון"), "⋯") : `${modKey()}+K`;
@@ -4544,6 +4615,7 @@ function StudioDocument() {
             {storeLink()}
           </div>
           <button type="button" className="h-7 rounded-lg px-2 text-[11px] text-white/50 hover:bg-white/6 hover:text-white" title={say("شريط واحد هادي: القليل اللي بينكبس دايماً، والباقي باسمه ورا كبسة|One calm bar: the few pressed all the time, the rest under a name a press away|סרגל אחד רגוע: המעט שנלחץ תמיד, והשאר בשמו מאחורי לחיצה")} onClick={() => setBar("calm")} data-testid="studio-bar-style" data-to="calm">{say("شريط هادي|Calm bar|סרגל רגוע")}</button>
+          {mode === "full" ? <button type="button" className="h-7 rounded-lg px-2 text-[11px] text-accent-200/80 hover:bg-white/6 hover:text-white" title={say("المحرر الأساسي: القليل اللي بينكبس كل يوم قدّامك، والباقي باسمه ورا كبسة|The basic editor: the few things pressed every day in front, the rest under a name a press away|העורך הבסיסי: המעט שנלחץ כל יום מלפנים, והשאר בשמו מאחורי לחיצה")} onClick={() => chooseMode("basic")} data-testid="studio-mode-back">{say("أساسي|Basic|בסיסי")}</button> : null}
           {onePanel ? null : <button type="button" className="h-7 rounded-lg px-2 text-[11px] text-white/50 hover:bg-white/6 hover:text-white" title={say("لوحة وحدة وشريط أفعال: الصفحة بتاخد مساحة أكبر|One panel and a rail of actions: the page gets more room|לוח אחד וסרגל פעולות: הדף מקבל יותר מקום")} onClick={() => setPanelsStyle("one")} data-testid="studio-panels-style" data-to="one">{say("لوحة وحدة|One panel|לוח אחד")}</button>}
         </div>
       </header>
@@ -4599,9 +4671,12 @@ function StudioDocument() {
             {themeButton(true)}
             {shortcutsButton(true)}
             <div className="my-1 border-t border-white/8" />
+            {modeRow()}
+            <div className="my-1 border-t border-white/8" />
             {layoutRow("one")}
             {layoutRow("classic")}
             {elbarRow()}
+            {toolsRow()}
           </BarMenu>
           )}
         </div>
@@ -4609,8 +4684,33 @@ function StudioDocument() {
   );
   /* …and the tools that act on the preview, on its own edge: how things move, how a click picks, the page's motion
      played, the preview refreshed and sized. */
-  const toolStrip = calm ? (
-    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/8 px-2 py-1" role="toolbar" aria-label={say("أدوات التحرير|Editing tools|כלי עריכה")} data-testid="studio-canvas-tools">
+  const toolsTitle = (words: string) => <p className="px-1 pt-1 text-[10px] font-medium text-white/40">{words}</p>;
+  // Outside «أكثر» while not as usual (moving anywhere, the small parts picked, the motion stopped): what is on shows.
+  const flowOut = canvasMode === "flow", deepOut = !deepSelection, liveOut = motionLive;
+  const toolStrip = calm ? (canvasTools === "more" ? (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/8 px-2 py-1" role="toolbar" aria-label={say("أدوات التحرير|Editing tools|כלי עריכה")} data-testid="studio-canvas-tools" data-tools="more">
+      {flowOut ? modeGroup : null}
+      {deepOut ? deepButton : null}
+      {liveOut ? liveButton : null}
+      <span className="ms-auto" />
+      <BarMenu
+        id="more-tools" open={barMenu} onOpen={setBarMenu} up width="w-72"
+        label={say("أكثر: طريقة التحريك، السحب، الاختيار، الحركة، التحديث والتكبير|More: how things move, dragging, picking, motion, refreshing and zoom|עוד: אופן ההזזה, גרירה, בחירה, תנועה, רענון וזום")}
+        toggle={<><span className="text-white/45" data-testid="studio-zoom-now">{Math.round(zoom * 100)}%</span><span>{say("أكثر|More|עוד")}</span><span aria-hidden="true">▴</span></>}
+      >
+        {flowOut ? null : <>{toolsTitle(say("طريقة التحريك|How things move|אופן ההזזה"))}{modeGroup}</>}
+        {toolsTitle(say("السحب|Dragging|גרירה"))}
+        <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} up />
+        {toolsTitle(say("الاختيار|Picking|בחירה"))}
+        <div className="flex flex-wrap gap-1">{deepOut ? null : deepButton}{pickButton}</div>
+        {toolsTitle(say("الصفحة والعرض|The page and the view|הדף והתצוגה"))}
+        <div className="flex flex-wrap items-center gap-1">{liveOut ? null : liveButton}{viewTools}</div>
+        <div className="my-1 border-t border-white/8" />
+        {toolsRow()}
+      </BarMenu>
+    </div>
+  ) : (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-white/8 px-2 py-1" role="toolbar" aria-label={say("أدوات التحرير|Editing tools|כלי עריכה")} data-testid="studio-canvas-tools" data-tools="out">
       {modeGroup}
       <DragSettings prefs={dragPrefs} onChange={changeDragPrefs} up />
       {deepButton}
@@ -4619,7 +4719,7 @@ function StudioDocument() {
       <span className="ms-auto" />
       {viewTools}
     </div>
-  ) : null;
+  )) : null;
 
   /* ------------------------- «شو بدك تعمل؟» (CommandBar.tsx, commands.ts, plan ر5): the whole editor, found by name.
      Built while the search is open, from what this store and this page have; each says where it lives in the
@@ -4642,7 +4742,9 @@ function StudioDocument() {
   };
   const deskOrPhone = (desk: string, onPhone: string) => (phone ? onPhone : desk);
   const draftPlace = phone ? atMore(say("المسودة والمتجر|The draft and the store|הטיוטה והחנות")) : calm ? atTop(say("حالة الصفحة ▾|The page's state ▾|מצב הדף ▾")) : atTop(say("الحفظ والنشר|Saving and publishing|שמירה ופרסום"));
-  const viewPlace = phone ? atMore(W.view) : calm ? atUnder() : atTop(W.view);
+  /** Under the page: behind «أكثر» there in «أساسي» (the tools out, or what is on: outside it). */
+  const underPlace = (out = false) => (canvasTools === "more" && !out ? atUnder(say("أكثر|More|עוד")) : atUnder());
+  const viewPlace = phone ? atMore(W.view) : calm ? underPlace() : atTop(W.view);
   const lookPlace = (tab: string) => (phone ? atBottom(tab) : onePanel ? atRail(W.look, tab) : atSide(tab));
   const openLook = (tab: "theme" | "looks" | "styles") => {
     if (phone) { if (tab === "theme") { setThemeOpen(true); openSheet("settings"); } else openSheet(tab); }
@@ -4795,19 +4897,22 @@ function StudioDocument() {
     push({ id: "do:library", icon: "◈", name: say("مكتبة الثيمات|The theme library|ספריית העיצובים"), where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים")), words: say("مواقع كاملة وأقسام|whole websites and sections|אתרים שלמים ומקטעים"), disabled: busy, run: () => setLibraryOpen(true) });
     push({ id: "do:dynamic", icon: "◑", name: say("ثيم ديناميكي (بيغيّر شكله بكبسة)|A dynamic theme (its whole look changes in a press)|ערכה דינמית (כל המראה מתחלף בלחיצה)"), where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים")), disabled: busy, run: () => setDynamicOpen(true) });
     /* The view and how the canvas is worked. */
-    push({ id: "do:live", icon: motionLive ? "❚❚" : "▶", name: motionLive ? say("وقّف الحركة بالصفحة|Stop the motion on the page|עצירת התנועה בדף") : say("شغّل كل الحركة بالصفحة|Play all the motion on the page|הפעלת כל התנועה בדף"), where: phone ? atMore(W.page) : calm ? atUnder() : atTop(W.motionTheme), run: toggleLive });
+    push({ id: "do:live", icon: motionLive ? "❚❚" : "▶", name: motionLive ? say("وقّف الحركة بالصفحة|Stop the motion on the page|עצירת התנועה בדף") : say("شغّل كل الحركة بالصفحة|Play all the motion on the page|הפעלת כל התנועה בדף"), where: phone ? atMore(W.page) : calm ? underPlace(motionLive) : atTop(W.motionTheme), run: toggleLive });
     push({ id: "do:fit", icon: "⤢", keys: `${mod}+0`, name: say("الصفحة كلها بالشاشة|The whole page on screen|כל הדף במסך"), where: viewPlace, words: say("ملاءمة|fit|התאמה"), run: fit });
     push({ id: "do:zoomIn", icon: "+", keys: `${mod}++`, name: say("كبّر المعاينة|Zoom the preview in|הגדלת התצוגה"), where: viewPlace, run: () => zoomBy(1.25) });
     push({ id: "do:zoomOut", icon: "−", keys: `${mod}+−`, name: say("صغّر المعاينة|Zoom the preview out|הקטנת התצוגה"), where: viewPlace, run: () => zoomBy(1 / 1.25) });
     push({ id: "do:refresh", icon: "↻", name: say("حدّث المعاينة|Refresh the preview|רענון התצוגה"), where: viewPlace, disabled: busy || !layout, run: () => void reload() });
-    for (const [mode, name] of [["free", say("حرّك وين ما بدك (تحريك حر)|Move anywhere (free move)|הזזה לכל מקום (הזזה חופשית)")], ["flow", say("العناصر ورا بعض (ترتيب)|Things one after another (flow)|רכיבים אחד אחרי השני (סידור)")]] as const) push({ id: `do:mode:${mode}`, icon: mode === "free" ? "✥" : "☷", name, where: phone ? atMore(tr("طريقة التحريك", "Positioning mode")) : calm ? atUnder() : atTop(say("التعديل|Editing|עריכה")), disabled: canvasMode === mode || busy, run: () => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); } });
-    push({ id: "do:deep", icon: "◎", name: deepSelection ? say("الكبسة بتختار العنصر كله (وقّف التحديد الداخلي)|A click picks the whole thing (deep selection off)|לחיצה בוחרת את הכול (בחירה עמוקה כבויה)") : say("الكبسة بتختار الأجزاء الصغيرة (تحديد داخلي)|A click picks the small parts (deep selection)|לחיצה בוחרת את החלקים הקטנים (בחירה עמוקה)"), where: phone ? atMore(W.page) : calm ? atUnder() : atTop(say("التعديل|Editing|עריכה")), run: toggleDeep });
+    for (const [mode, name] of [["free", say("حرّك وين ما بدك (تحريك حر)|Move anywhere (free move)|הזזה לכל מקום (הזזה חופשית)")], ["flow", say("العناصر ورا بعض (ترتيب)|Things one after another (flow)|רכיבים אחד אחרי השני (סידור)")]] as const) push({ id: `do:mode:${mode}`, icon: mode === "free" ? "✥" : "☷", name, where: phone ? atMore(tr("طريقة التحريك", "Positioning mode")) : calm ? underPlace(canvasMode === "flow") : atTop(say("التعديل|Editing|עריכה")), disabled: canvasMode === mode || busy, run: () => { cancelDrag(); setCanvasMode(mode); saveCanvasMode(mode); } });
+    push({ id: "do:deep", icon: "◎", name: deepSelection ? say("الكبسة بتختار العنصر كله، مش أجزاءه الصغيرة|A click picks the whole thing, not its small parts|לחיצה בוחרת את הכול, לא את החלקים הקטנים") : say("الكبسة بتختار الأجزاء الصغيرة|A click picks the small parts|לחיצה בוחרת את החלקים הקטנים"), where: phone ? atMore(W.page) : calm ? underPlace(!deepSelection) : atTop(say("التعديل|Editing|עריכה")), words: say("اختيار الأجزاء الصغيرة تحديد داخلي|pick small parts deep selection|בחירת חלקים קטנים בחירה עמוקה"), run: toggleDeep });
     push({ id: "do:shortcuts", icon: "⌨", keys: "?", name: say("اختصارات المحرر|Editor shortcuts|קיצורי העורך"), where: onePanel ? atRail(W.help) : calm ? atTop("⋯") : atTop(say("التعديل|Editing|עריכה")), run: () => setKeysOpen(true) });
     if (onePanel) push({ id: "do:help", icon: "؟", name: say("وين بلاقي كل إشي|Where everything is|איפה כל דבר"), where: atRail(W.help), run: () => openPanel("help") });
     if (!phone) {
       const layoutAt = onePanel ? atRail(W.help, say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? atTop("⋯") : atTop();
       push({ id: "do:panels", icon: onePanel ? "▥" : "▯", name: onePanel ? say("لوحتين عالجنبين|Two panels at the sides|שני לוחות בצדדים") : say("لوحة وحدة وشريط أفعال|One panel and a rail of actions|לוח אחד וסרגל פעולות"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setPanelsStyle(onePanel ? "two" : "one") });
       push({ id: "do:bar", icon: "▤", name: calm ? say("كل الأزرار فوق|Every button on top|כל הכפתורים למעלה") : say("شريط هادي|Calm bar|סרגל רגוע"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setBar(calm ? "classic" : "calm") });
+      push({ id: "do:editorMode", icon: mode === "full" ? "◔" : "◉", name: mode === "full" ? say("المحرر الأساسي|The basic editor|העורך הבסיסי") : say("المحرر بكل خياراته|The editor with all its options|העורך עם כל האפשרויות"), where: mode === "full" && !onePanel && !calm ? atTop(say("أساسي|Basic|בסיסי")) : layoutAt, words: say("شكل المحرر أساسي بسيط كل الخيارات كامل|the editor's layout basic simple all options full|פריסת העורך בסיסי פשוט כל האפשרויות מלא"), run: () => chooseMode(mode === "full" ? "basic" : "full") });
+      if (calm) push({ id: "do:canvasTools", icon: "⋯", name: canvasTools === "out" ? say("أدوات تحت الصفحة ورا «أكثر»|The tools under the page behind «More»|הכלים מתחת לדף מאחורי «עוד»") : say("كل أدوات تحت الصفحة ظاهرين|Every tool under the page showing|כל הכלים מתחת לדף מוצגים"), where: layoutAt, words: say("شكل المحرر أدوات|the editor's layout tools|פריסת העורך כלים"), run: () => setCanvasTools(canvasTools === "out" ? "more" : "out") });
+      if (onePanel) push({ id: "do:welcome", icon: "✦", name: say("شو بدك تعمل اليوم؟ جولات قصيرة|What do you want to do today? Short tours|מה תרצו לעשות היום? סיורים קצרים"), where: atRail(W.help), words: say("جولة بداية مساعدة شرح|tour start help guide|סיור התחלה עזרה הדרכה"), run: openWelcome });
       push({ id: "do:elbar", icon: "✎", name: elbarOn ? say("خبّي الشريط على العنصر المختار|Hide the bar on the picked element|הסתרת הסרגל על הרכיב שנבחר") : say("رجّع الشريط على العنصر المختار|Bring back the bar on the picked element|החזרת הסרגל על הרכיב שנבחר"), where: onePanel || calm ? layoutAt : say("الصفحة: فوق العنصر المختار|The page: over the picked element|הדף: מעל הרכיב שנבחר"), words: say("شكل المحرر شريط العنصر|the editor's layout element bar|פריסת העורך סרגל רכיב"), run: () => setElementBar(!elbarOn) });
     }
     /* The store's own design documents, and its pages. */
@@ -4885,6 +4990,8 @@ function StudioDocument() {
   // The settings are in the panel (docked) unless the owner keeps them floating beside the element.
   const docked = onePanel && !beside;
   const goAct = (a: Act) => {
+    // «إضافة» pressed over the first-time card: the Add panel itself (the card seen).
+    if (a === "add" && act === "add" && panelOpen && welcomeShown) return closeWelcome();
     // The action that is open, pressed again: the panel folds away and the page takes the room.
     if (a === act && panelOpen) return setPanelOpen(false);
     setPanelOpen(true);
@@ -4905,7 +5012,7 @@ function StudioDocument() {
       <ActRail act={act} open={panelOpen} onAct={goAct} />
       {panelOpen ? (
         <aside className="hidden w-64 shrink-0 flex-col border-e border-white/8 md:flex" aria-label={say("لوحة المحرر|The editor's panel|לוח העורך")} data-testid="studio-panel" data-act={act}>
-          <ActHead act={act} back={(act === "edit" || act === "page") && actBefore !== act ? actBefore : null} onBack={() => setAct(actBefore)} onFold={() => setPanelOpen(false)} />
+          <ActHead act={act} title={act === "add" && welcomeShown ? say("شو بدك تعمل اليوم؟|What do you want to do today?|מה תרצו לעשות היום?") : undefined} back={(act === "edit" || act === "page") && actBefore !== act ? actBefore : null} onBack={() => setAct(actBefore)} onFold={() => setPanelOpen(false)} />
           {focus && index && nodeOf(focus.id) ? <div className="max-h-56 shrink-0 overflow-y-auto border-b border-white/8 p-2" data-testid="studio-panel-focus">{focusSide()}</div> : null}
           {act === "edit" || act === "page" ? (
             docked ? (
@@ -4932,7 +5039,7 @@ function StudioDocument() {
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="studio-panel-body">
               {act === "add" ? (
-                index ? addPanel() : null
+                welcomeShown ? <WelcomeCard onTask={startTour} onClose={closeWelcome} /> : index ? addPanel() : null
               ) : act === "sections" ? (
                 <>
                   {index ? layersList((sid, add) => {
@@ -4957,15 +5064,19 @@ function StudioDocument() {
                 </>
               ) : (
                 <div className="space-y-3 text-sm" data-testid="studio-help">
-                  <div className="rounded-xl border border-accent-400/25 bg-accent-500/[0.06] p-1">{cmdButton(true)}</div>
-                  <ToolsGuide />
-                  {calm ? shortcutsButton(true) : null}
+                  <div className="space-y-0.5 rounded-xl border border-accent-400/25 bg-accent-500/[0.06] p-1">{cmdButton(true)}{welcomeRow()}</div>
+                  {/* The editor's layout before the guide (it is long): «أساسي» or «كل الخيارات» seen as the help opens. */}
                   <div className="space-y-1 rounded-xl border border-white/8 p-2">
                     <MenuTitle>{say("شكل المحرر|The editor's layout|פריסת העורך")}</MenuTitle>
+                    {modeRow()}
+                    <div className="my-1 border-t border-white/8" />
                     {layoutRow("two")}
                     {calm ? layoutRow("classic") : null}
                     {elbarRow()}
+                    {calm ? toolsRow() : null}
                   </div>
+                  <ToolsGuide />
+                  {calm ? shortcutsButton(true) : null}
                 </div>
               )}
             </div>
@@ -5458,6 +5569,8 @@ function StudioDocument() {
             );
           })()}
           {keysOpen ? <ShortcutsDialog onClose={() => setKeysOpen(false)} /> : null}
+          {/* A tour of the first-time card going on (Welcome.tsx): its note by the place it points at. */}
+          {tour && !phone ? <GuideTour task={tour} picked={selected} onEnd={(done) => { setTour(null); if (done) toast.success(say("هيك بتنعمل. الجولات بترجع من «؟ مساعدة».|That's how it's done. The tours come back from «? Help».|כך עושים את זה. הסיורים חוזרים מ«? עזרה».")); }} /> : null}
           {cmdOpen ? (
             <CommandBar
               onClose={() => setCmdOpen(false)} commands={commandList()} settings={settingCommands} drawSettings={drawSettings} onMark={setCmdMark}

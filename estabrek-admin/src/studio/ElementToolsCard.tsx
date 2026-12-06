@@ -6,20 +6,38 @@
  * `compact` (the editor's column with the basics, ر4): each tool is its sign, its name in its tooltip and for a
  * screen reader, so the row is one line and the basics stay in sight.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { LAYOUT_EVENT, modeLayout } from "./editorMode";
 import { say } from "./say";
 import { TOOL_GUIDE, type ElementTool } from "./elementTools";
 
 /** Tools that change the page (the others only go somewhere). */
 const changes = (t: ElementTool) => t.go.kind === "worldOn" || t.go.kind === "sceneFromVideo";
 
-/** The tools by name, though the row is of signs (the owner's choice, kept for this browser). */
+/**
+ * The tools by name, though the row is of signs: the owner's choice, kept for this browser, else as the editor's mode
+ * has it (editorMode.ts: by name in «كل الخيارات»).
+ */
 const NAMES_KEY = "studio.tools.names";
-const namesPref = () => { try { return localStorage.getItem(NAMES_KEY) === "on"; } catch { return false; } };
+const namesPref = () => {
+  try {
+    const kept = localStorage.getItem(NAMES_KEY);
+    if (kept === "on" || kept === "off") return kept === "on";
+  } catch {
+    // Nothing kept: as the mode has it.
+  }
+  return modeLayout().toolNames;
+};
 
 /** `children` come first in the row (the studio's own "open it on its own" button). */
 export function ElementToolsCard({ tools, busy, onGo, children, after, compact = false }: { tools: ElementTool[]; busy: boolean; onGo: (tool: ElementTool) => void; children?: ReactNode; after?: ReactNode; compact?: boolean }) {
   const [named, setNamed] = useState(namesPref);
+  // A mode chosen (editorMode.ts): as it has it now.
+  useEffect(() => {
+    const again = () => setNamed(namesPref());
+    window.addEventListener(LAYOUT_EVENT, again);
+    return () => window.removeEventListener(LAYOUT_EVENT, again);
+  }, []);
   if (!tools.length && !children && !after) return null;
   const signs = compact && !named;
   const flip = () => { const on = !named; setNamed(on); try { localStorage.setItem(NAMES_KEY, on ? "on" : "off"); } catch { /* for this visit */ } };

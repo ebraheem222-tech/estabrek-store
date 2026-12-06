@@ -7,6 +7,7 @@
  * Sides are of the screen: "left" and "right" as seen, whatever the page's direction.
  */
 import type { Box, Pt } from "./geometry";
+import { modeLayout } from "./editorMode";
 import { sameView, type View } from "./focus/focusView";
 
 export type Side = "left" | "right";
@@ -144,6 +145,12 @@ export const dockPref = (unset: "beside" | "side" = "beside"): "beside" | "side"
   return kept === "side" || kept === "beside" ? kept : unset;
 };
 export const saveDock = (v: "beside" | "side") => write(KEY.dock, v);
-/** One section of settings at a time (the default) or all of them in one long list. */
-export const sectionsPref = (): boolean => read(KEY.sections) !== "all";
+/**
+ * One section of settings at a time, the basics first, or all of them in one long list: as the owner chose, else as
+ * the editor's mode has it (editorMode.ts: one at a time unless «كل الخيارات»).
+ */
+export const sectionsPref = (): boolean => {
+  const kept = read(KEY.sections);
+  return kept === "all" ? false : kept === "sections" ? true : modeLayout().sections;
+};
 export const saveSections = (on: boolean) => write(KEY.sections, on ? "sections" : "all");

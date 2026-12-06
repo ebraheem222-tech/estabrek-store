@@ -164,6 +164,9 @@ model AdminUser {
   status       AdminStatus @default(ACTIVE)
   /// The admin's language for this member (top bar switch); empty = the store's main language.
   locale       Locale?
+  /// The page editor as this member keeps it, on every device (the admin's studio, plan ر7): its «أساسي» or
+  /// «كل الخيارات», and whether its first-time card was seen. { mode?: "basic" | "full", welcomed?: true }.
+  editor       Json?
   /// For STAFF accounts: what they may do. Owners (SUPERADMIN) ignore it.
   staffRoleId  String?
   staffRole    StaffRole?  @relation(fields: [staffRoleId], references: [id], onDelete: SetNull)
