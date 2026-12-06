@@ -27,12 +27,16 @@
  * taken back; a board of pieces (three or more in a line go, those above fall; two pictures' pieces swapped into
  * place; pieces slid into the empty cell), with its moves; the rules for them (a step, all of them on their marks, a
  * line made, the board solved, out of moves; take a step back, mix the board); a level's stars for few moves.
+ * M5c: turns, cards and dice: sides that take turns (each a tag: its things; the computer plays its own), the turn
+ * and round as the game's own values; dice rolled into a variable (shown rolling); a deck of cards dealt into a hand,
+ * a card played by a tap (its rules: the side's thing first, the other side's second); a thing that hops along its
+ * path so many steps (a die's), and lands; a board of face-down pairs; a box behind an emoji or words (a card).
  */
 
 export type Local = Partial<Record<"ar" | "en" | "he", string>>;
 type Say = (w: unknown) => string;
 
-export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 24, points: 32, cols: 200, rows: 60, layers: 4, levels: 50, path: 12, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4, waves: 20, waveParts: 4, pieces: 8, undo: 200 } as const;
+export const GAME_LIMITS = { things: 40, rules: 40, acts: 8, tags: 4, alive: 200, tileKinds: 24, points: 32, cols: 200, rows: 60, layers: 4, levels: 50, path: 40, joints: 40, actions: 8, states: 12, pics: 8, vars: 12, thingVars: 6, items: 8, conds: 4, waves: 20, waveParts: 4, pieces: 8, undo: 200, sides: 4, cards: 12, hand: 9 } as const;
 export const GAME_LOOKS = ["box", "circle", "image", "emoji", "text", "sprite", "frames"] as const;
 /** The states a body is in by itself (M1): still, moving, going up, coming down, and hurt (a life lost). An action's
  *  own state is its name. */
@@ -53,7 +57,8 @@ export const VIEW3D_CAMERAS = ["follow", "top", "angle", "fixed"] as const;
 export const VIEW3D_LIGHTS = ["day", "sunset", "night", "studio"] as const;
 /** A thing's shape in 3D ("auto": from its look; "card": a picture that faces the camera; "model": a GLB file). */
 export const SHAPES3D = ["auto", "box", "ball", "cylinder", "cone", "card", "model"] as const;
-export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path"] as const;
+/** M5c: "steps": still, but along its path so many steps when a rule hops it (a piece on a board game's track). */
+export const GAME_BEHAVES = ["none", "patrol", "chase", "wander", "spin", "guard", "flee", "homing", "path", "steps"] as const;
 export const GAME_EDGES = ["walls", "sides", "floor", "open"] as const;
 export const GAME_WHENS = ["start", "every", "hit", "out", "tap", "key", "score", "time", "see", "level", "shot", "rest", "break", "beat", "press", "tip", "action", "var", "use", "hurt", "down", "wave", "step", "placed", "board"] as const;
 export const GAME_ACTS = ["spawn", "destroy", "score", "lives", "win", "lose", "speed", "faster", "shake", "sound", "burst", "next", "retry", "home", "explode", "cut", "note", "confetti", "flash", "pose", "dash", "set", "add", "roll", "give", "take", "damage", "heal", "wait", "checkpoint", "shoot", "wave", "undo", "shuffle"] as const;
@@ -66,9 +71,11 @@ export const STAR_KINDS = ["score", "time", "moves"] as const;
 /**
  * M5b: a board of pieces: three (or more) of a kind in a line go and those above fall in their place ("match"); a
  * picture's pieces mixed, two swapped at a time back into place ("swap"); or slid one at a time into the empty cell
- * ("slide").
+ * ("slide"). M5c: face-down pairs, two turned over at a time, kept when they match ("pairs").
  */
-export const BOARD_MODES = ["match", "swap", "slide"] as const;
+export const BOARD_MODES = ["match", "swap", "slide", "pairs"] as const;
+/** M5c: a turn begins or ends. */
+export const TURN_EVENTS = ["start", "end"] as const;
 /** M5b: a line made on the board, the board solved (every piece in its place), out of moves. */
 export const BOARD_EVENTS = ["match", "solved", "out"] as const;
 /** M4: a variable's kind (a number, words, yes or no), how a condition compares, what happens when health runs out. */
@@ -77,7 +84,7 @@ export const GAME_OPS = ["=", "!=", ">", "<", ">=", "<="] as const;
 export type GameOp = (typeof GAME_OPS)[number];
 export const HP_OUTS = ["auto", "destroy", "life", "lose", "none"] as const;
 /** Names the game keeps itself (no variable takes them): the game's score, lives, level and seconds into it; a thing's health. */
-export const BUILT_INS = ["score", "lives", "level", "time", "hp"] as const;
+export const BUILT_INS = ["score", "lives", "level", "time", "hp", "turn", "round"] as const;
 /** How two things are joined: a pin (they turn about it), a weld, a spring, a rope (no further than its length), a slider (along a line). */
 export const GAME_JOINTS = ["pin", "weld", "spring", "rope", "slider"] as const;
 /** How one level gives way to the next: a fade, a wipe across, a closing circle, or at once. */
@@ -125,7 +132,8 @@ export type GameFrames = { states: Record<string, GameFrameState>; mirror: boole
  *  (a frame's), not covering it. `crop` (M2): only a part of the picture (x, y, width, height, each 0…1 of it): a tile
  *  cut from a sheet of tiles. */
 export type Crop = [number, number, number, number];
-export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]>; frames?: GameFrames; fit?: "contain" | "fill"; crop?: Crop };
+/** M5c: `bg`: a rounded box of that colour behind an emoji or words (a card, a tile). */
+export type GameLook = { kind: (typeof GAME_LOOKS)[number]; color: string; src?: string; emoji?: string; text?: string; sheet?: GameSheet; poly?: Array<[number, number]>; frames?: GameFrames; fit?: "contain" | "fill"; crop?: Crop; bg?: string };
 /**
  * An action of a thing (M1): its name (rules and its pictures' state go by it), its key and whether a touch screen
  * gets a button for it (showing `icon`, or the key), how long before it can be done again, how long its pictures
@@ -150,6 +158,17 @@ export type GameWaves = { list: GameWave[]; auto: boolean; loop: boolean; harder
  * "match": its pieces copies of the templates in `pieces` (2–8 kinds), `min` of a kind in a line go, `points` each.
  * "swap" and "slide": `picture` cut into its cells (else numbered pieces). `moves`: as many as there may be (0: no end).
  */
+/**
+ * M5c: the sides that take turns, in order: each a tag (its things: the first is the side's own, a card's and a turn's
+ * first; the next side's first is the second), its name (else its tag), and whether the computer plays it (its rules on
+ * its turn's start; no one's keys or taps then). `time`: seconds a turn lasts (0: till "end turn"); `button`: the stage
+ * shows a button to end the turn.
+ */
+export type GameSide = { tag: string; name: string; computer: boolean };
+export type GameTurns = { sides: GameSide[]; time: number; button: boolean };
+/** M5c: a deck of cards (each a template, so many of it), mixed and dealt into a hand along the bottom of the view, up to
+ *  `hand` held; drawn from by a rule, and mixed again from those played when it runs out. */
+export type GameDeck = { cards: Array<{ what: string; count: number }>; hand: number };
 export type GameBoard = {
   mode: (typeof BOARD_MODES)[number];
   cols: number; rows: number; cell: number; x: number; y: number;
@@ -325,7 +344,14 @@ export type GameWhen =
   | { on: "placed"; what: string; at: string }
   /** A line made on the board (of `what`, "" any kind, at least `count` long; the first: one of its pieces), the board
    *  solved, or out of moves. */
-  | { on: "board"; ev: (typeof BOARD_EVENTS)[number]; what: string; count: number };
+  | { on: "board"; ev: (typeof BOARD_EVENTS)[number]; what: string; count: number }
+  /** M5c: a side's turn begins or ends (`side` "": any side's; the first: the side's thing, the second: the next side's). */
+  | { on: "turn"; ev: (typeof TURN_EVENTS)[number]; side: string }
+  /** A card played from the hand (`what` "": any; the first: its side's thing, the second: the other side's). Played (and
+   *  gone) when a rule for it does its list; one whose conditions don't hold stays in the hand. */
+  | { on: "card"; what: string }
+  /** A thing that hopped along its path has landed (`at` "": anywhere, else on a thing or a tile of it: the second). */
+  | { on: "landed"; who: string; at: string };
 export type GameAct =
   | { act: "spawn"; what: string; at: (typeof GAME_SPOTS)[number]; vx: number; vy: number }
   | { act: "destroy"; who: "self" | "other" | "both" }
@@ -366,7 +392,7 @@ export type GameAct =
   | { act: "give"; item: string; n: number }
   | { act: "take"; item: string; n: number }
   /** Health taken (unless it was hurt a moment ago), knocked back away from the other; health given back. */
-  | { act: "damage"; who: "self" | "other"; amount: number; knock: boolean }
+  | { act: "damage"; who: "self" | "other"; amount: number; knock: boolean; by?: string }
   | { act: "heal"; who: "self" | "other"; amount: number }
   /** What comes after it in the list happens this many seconds later (a timer). */
   | { act: "wait"; seconds: number }
@@ -382,7 +408,16 @@ export type GameAct =
   /** M5b: the last step taken back (where the things that go cell by cell, and those they pushed, were). */
   | { act: "undo" }
   /** The board's pieces mixed again. */
-  | { act: "shuffle" };
+  | { act: "shuffle" }
+  /** M5c: the next side's turn (after this step). */
+  | { act: "endturn" }
+  /** Dice rolled (`count` of `sides` faces each) into a variable (their sum), shown rolling on the stage. */
+  | { act: "dice"; of: "game" | "self" | "other"; name: string; count: number; sides: number }
+  /** So many cards from the deck into the hand. */
+  | { act: "draw"; n: number }
+  /** A thing hops along its path (the first or second, or every one of an id or tag) so many steps, or as many as a
+   *  variable of the game says (`by`); back for fewer than none; it lands at the end of it. */
+  | { act: "hop"; who: string; steps: number; by: string };
 /** A rule: when it happens, if its conditions all hold (M4) do these, else those. */
 export type GameRule = { when: GameWhen; if?: GameCond[]; do: GameAct[]; else?: GameAct[] };
 export type GameWords = { title: string; start: string; win: string; lose: string; again: string; prize: string; help: string };
@@ -422,6 +457,9 @@ export type GameSpec = {
   waves: GameWaves | null;
   /** M5b: a board of pieces (null: none). */
   board: GameBoard | null;
+  /** M5c: sides that take turns, and a deck of cards (null: none). */
+  turns: GameTurns | null;
+  deck: GameDeck | null;
   lives: number;
   /** Seconds (0: no clock). When it runs out: `timeWins` → won, else lost. */
   time: number;
@@ -647,6 +685,7 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
   if (look.kind === "image") { const crop = cropOf(lk.crop); if (crop) look.crop = crop; }
   if (kind === "emoji") look.emoji = typeof lk.emoji === "string" && lk.emoji.length <= 8 && lk.emoji.trim() ? lk.emoji : "⭐";
   if (kind === "text") look.text = say(lk.text).slice(0, 40);
+  if ((kind === "emoji" || kind === "text") && lk.bg !== undefined) { const bg = colourOf(lk.bg, ""); if (bg) look.bg = bg; }
   if (kind === "sprite") {
     const src = srcOf(lk.src);
     if (!src) look.kind = "box";
@@ -715,21 +754,42 @@ function thingOf(raw: unknown, say: Say): GameThing | null {
 }
 /** M5b: a thing made by the game itself (a board's panel, a picture's piece), read as any other. */
 export const plainThing = (raw: Record<string, unknown>): GameThing => thingOf(raw, (w) => (typeof w === "string" ? w : ""))!;
+/** M5c: the sides that take turns, read safely (two at least, each tag once; a name, else its tag). */
+function turnsOf(raw: unknown, say: Say): GameTurns | null {
+  const x = obj(raw), seen = new Set<string>();
+  const sides = (Array.isArray(x.sides) ? x.sides : []).slice(0, GAME_LIMITS.sides).flatMap((r): GameSide[] => {
+    const y = obj(r), tag = tagOf(y.tag);
+    if (!tag || seen.has(tag)) return [];
+    seen.add(tag);
+    return [{ tag, name: say(y.name).slice(0, 24) || tag, computer: y.computer === true }];
+  });
+  return sides.length >= 2 ? { sides, time: num(x.time, 0, 120, 0), button: x.button === true } : null;
+}
+/** M5c: the deck, read safely (each card a template, at most 20 of each; none: no deck). */
+function deckOf(raw: unknown, templates: Set<string>): GameDeck | null {
+  const x = obj(raw);
+  const cards = (Array.isArray(x.cards) ? x.cards : []).slice(0, GAME_LIMITS.cards).flatMap((r) => {
+    const y = obj(r), what = typeof y.what === "string" && templates.has(y.what) ? y.what : "";
+    return what ? [{ what, count: int(y.count, 1, 20, 1) }] : [];
+  });
+  return cards.length ? { cards, hand: int(x.hand, 1, GAME_LIMITS.hand, 5) } : null;
+}
 /** M5b: the board, read safely: its pieces templates there are (a board that matches needs two kinds), in the view. */
 function boardOf(raw: unknown, templates: Set<string>, w: number, h: number): GameBoard | null {
   const x = obj(raw);
   if (!Object.keys(x).length) return null;
   const mode = pick(x.mode, BOARD_MODES, "match");
   const lo = mode === "match" ? 3 : 2;
-  const cols = int(x.cols, lo, 10, mode === "match" ? 7 : 3), rows = int(x.rows, lo, 10, mode === "match" ? 7 : 3);
+  const four = mode === "pairs" ? 4 : 0;
+  const cols = int(x.cols, lo, 10, mode === "match" ? 7 : four || 3), rows = int(x.rows, lo, 10, mode === "match" ? 7 : four || 3);
   const cell = int(x.cell, 24, 160, 56);
   const seen = new Set<string>();
   const pieces = (Array.isArray(x.pieces) ? x.pieces : []).filter((p): p is string => typeof p === "string" && templates.has(p) && !seen.has(p) && Boolean(seen.add(p))).slice(0, GAME_LIMITS.pieces);
-  if (mode === "match" && pieces.length < 2) return null;
+  if ((mode === "match" && pieces.length < 2) || (mode === "pairs" && !pieces.length)) return null;
   return {
     mode, cols, rows, cell,
     x: num(x.x, -2000, 4000, Math.round((w - cols * cell) / 2)), y: num(x.y, -2000, 4000, Math.round((h - rows * cell) / 2)),
-    pieces, picture: mode === "match" ? "" : srcOf(x.picture) ?? "",
+    pieces, picture: mode === "swap" || mode === "slide" ? srcOf(x.picture) ?? "" : "",
     min: int(x.min, 3, 5, 3), moves: int(x.moves, 0, 999, 0), points: int(x.points, 0, 999, 10),
     color: colourOf(x.color, "accent-soft"),
   };
@@ -793,7 +853,10 @@ function whenOf(raw: unknown): GameWhen | null {
     case "wave": return { on: "wave", ev: pick(x.ev, WAVE_EVENTS, "start"), at: int(x.at, 0, GAME_LIMITS.waves, 0) };
     case "step": { const who = whoOf(x.who); return who ? { on: "step", who } : null; }
     case "placed": { const what = whoOf(x.what), at = whoOf(x.at); return what && at ? { on: "placed", what, at } : null; }
-    case "board": return { on: "board", ev: pick(x.ev, BOARD_EVENTS, "match"), what: whoOf(x.what), count: int(x.count, 3, 10, 3) };
+    case "board": return { on: "board", ev: pick(x.ev, BOARD_EVENTS, "match"), what: whoOf(x.what), count: int(x.count, 2, 10, 3) };
+    case "turn": return { on: "turn", ev: pick(x.ev, TURN_EVENTS, "start"), side: tagOf(x.side) };
+    case "card": return { on: "card", what: whoOf(x.what) };
+    case "landed": { const who = whoOf(x.who); return who ? { on: "landed", who, at: whoOf(x.at) } : null; }
     default: return null;
   }
 }
@@ -830,7 +893,7 @@ function actOf(raw: unknown): GameAct | null {
       return name ? { act: "roll", of: varOwner(x.of), name, lo: Math.min(lo, hi), hi: Math.max(lo, hi) } : null;
     }
     case "give": case "take": { const item = tagOf(x.item); return item ? { act: x.act === "give" ? "give" : "take", item, n: int(x.n, 1, 99, 1) } : null; }
-    case "damage": return { act: "damage", who: pick(x.who, ["self", "other"] as const, "other"), amount: int(x.amount, 1, 999, 1), knock: x.knock !== false };
+    case "damage": { const by = tagOf(x.by); return { act: "damage", who: pick(x.who, ["self", "other"] as const, "other"), amount: int(x.amount, 1, 999, 1), knock: x.knock !== false, ...(by ? { by } : {}) }; }
     case "heal": return { act: "heal", who: pick(x.who, ["self", "other"] as const, "self"), amount: int(x.amount, 1, 999, 1) };
     case "wait": return { act: "wait", seconds: num(x.seconds, 0.05, 60, 1) };
     case "checkpoint": return { act: "checkpoint" };
@@ -841,6 +904,10 @@ function actOf(raw: unknown): GameAct | null {
     case "wave": return { act: "wave" };
     case "undo": return { act: "undo" };
     case "shuffle": return { act: "shuffle" };
+    case "endturn": return { act: "endturn" };
+    case "dice": { const name = tagOf(x.name); return name ? { act: "dice", of: varOwner(x.of), name, count: int(x.count, 1, 3, 1), sides: int(x.sides, 2, 20, 6) } : null; }
+    case "draw": return { act: "draw", n: int(x.n, 1, GAME_LIMITS.hand, 1) };
+    case "hop": { const who = whoOf(x.who); return who ? { act: "hop", who, steps: int(x.steps, -40, 40, 1), by: tagOf(x.by) } : null; }
     default: return null;
   }
 }
@@ -920,6 +987,8 @@ export function gameOf(raw: unknown, say: Say = (w) => (typeof w === "string" ? 
     select: x.select === true,
     waves: wavesOf(x.waves),
     board,
+    turns: turnsOf(x.turns, say),
+    deck: deckOf(x.deck, new Set(unique.filter((t) => t.template).map((t) => t.id))),
     lives: int(x.lives, 0, 9, 3),
     time: int(x.time, 0, 600, 0),
     timeWins: x.timeWins === true,
@@ -945,8 +1014,10 @@ export const heightOf3d = (t: GameThing, w: number, h: number) => t.d3.height ||
 
 /** The keys a game plays with (M1): the arrows, Space and Enter; each action's, rule's and motor's; the second player's;
  *  M4: each kind in the bag that has a key. */
-export function keysOf(spec: Pick<GameSpec, "things" | "rules" | "joints"> & { items?: GameItem[] }): Set<string> {
+export function keysOf(spec: Pick<GameSpec, "things" | "rules" | "joints"> & { items?: GameItem[]; deck?: GameDeck | null }): Set<string> {
   const keys = new Set<string>(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter"]);
+  // M5c: a card in the hand played by its place's number.
+  if (spec.deck) for (let i = 1; i <= spec.deck.hand; i++) keys.add(String(i));
   for (const t of spec.things) for (const a of t.actions) keys.add(a.key);
   for (const it of spec.items ?? []) if (it.key) keys.add(it.key);
   for (const r of spec.rules) if (r.when.on === "key" || r.when.on === "press") keys.add(r.when.key);
@@ -964,8 +1035,8 @@ export function actionButtons(spec: Pick<GameSpec, "things">): Array<{ key: Game
 export const isWho = (who: string, t: Pick<GameThing, "id" | "tags">) => (who.startsWith("#") ? t.tags.includes(who.slice(1)) : who === t.id);
 
 /** The stage's own words (GameView.tsx), the game's words aside. */
-export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string }> = {
-  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل", cleared: "خلصت المرحلة!", next: "المرحلة الجاية", map: "خريطة المراحل", locked: "مقفولة", stars: "نجوم", wave: "الموجة", moves: "الحركات" },
-  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use", cleared: "Level cleared!", next: "Next level", map: "The map", locked: "Locked", stars: "stars", wave: "Wave", moves: "Moves" },
-  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש", cleared: "השלב הושלם!", next: "השלב הבא", map: "מפת השלבים", locked: "נעול", stars: "כוכבים", wave: "גל", moves: "מהלכים" },
+export const STAGE_WORDS: Record<"ar" | "en" | "he", { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string; turn: string; deck: string; endTurn: string; dice: string }> = {
+  ar: { start: "ابدأ", again: "العب كمان مرة", win: "ربحت! 🎉", lose: "خلصت اللعبة", score: "النقاط", lives: "الأرواح", time: "الوقت", sound: "الصوت", left: "شمال", right: "يمين", up: "لفوق", down: "لتحت", jump: "نطّ", paused: "اللعبة واقفة، ارجع لعندها لتكمّل", level: "المرحلة", move: "حرّك", health: "الصحّة", bag: "الشنطة", use: "استعمل", cleared: "خلصت المرحلة!", next: "المرحلة الجاية", map: "خريطة المراحل", locked: "مقفولة", stars: "نجوم", wave: "الموجة", moves: "الحركات", turn: "الدور", deck: "الرزمة", endTurn: "خلّص دوري", dice: "النرد" },
+  en: { start: "Start", again: "Play again", win: "You won! 🎉", lose: "Game over", score: "Score", lives: "Lives", time: "Time", sound: "Sound", left: "Left", right: "Right", up: "Up", down: "Down", jump: "Jump", paused: "Paused: come back to it to go on", level: "Level", move: "Move", health: "Health", bag: "Bag", use: "Use", cleared: "Level cleared!", next: "Next level", map: "The map", locked: "Locked", stars: "stars", wave: "Wave", moves: "Moves", turn: "Turn", deck: "Deck", endTurn: "End my turn", dice: "Dice" },
+  he: { start: "התחלה", again: "שחקו שוב", win: "ניצחת! 🎉", lose: "המשחק נגמר", score: "נקודות", lives: "חיים", time: "זמן", sound: "צליל", left: "שמאלה", right: "ימינה", up: "למעלה", down: "למטה", jump: "קפיצה", paused: "המשחק בהשהיה: חזרו אליו כדי להמשיך", level: "שלב", move: "הזזה", health: "בריאות", bag: "תיק", use: "שימוש", cleared: "השלב הושלם!", next: "השלב הבא", map: "מפת השלבים", locked: "נעול", stars: "כוכבים", wave: "גל", moves: "מהלכים", turn: "תור", deck: "חפיסה", endTurn: "סיום התור", dice: "קוביות" },
 };

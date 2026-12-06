@@ -913,4 +913,95 @@ describe("the game editor", () => {
     // Twenty moves left.
     expect(screen.getByTestId("game-ed-try-moves").textContent).toMatch(/20/);
   });
+
+  test("M5c: turns and a deck made in their tab (sides, the computer, the button, cards, the hand), ready rules; a card's box; a hop and the dice in a rule", () => {
+    const onChange = vi.fn();
+    render(<Harness start={{ w: 960, h: 540, gravity: 0, vars: [{ name: "roll", kind: "number", start: 0 }], things: [
+      { id: "me", look: { kind: "emoji", emoji: "🐢" }, x: 100, y: 100, w: 40, h: 40, tags: ["you"] },
+      { id: "bot", look: { kind: "emoji", emoji: "🐇" }, x: 300, y: 100, w: 40, h: 40, tags: ["cpu"] },
+      { id: "strike", look: { kind: "emoji", emoji: "⚔️" }, x: 0, y: 0, w: 60, h: 80, template: true, tags: ["card"] },
+    ] }} onChange={onChange} />);
+    const last = () => onChange.mock.calls.at(-1)![1] as Obj;
+    const tab = (k: string) => fireEvent.click(screen.getAllByTestId("game-ed-tab").find((b) => b.getAttribute("data-tab") === k)!);
+    tab("turns");
+    fireEvent.click(screen.getByTestId("game-ed-turns-add"));
+    expect(obj(last().turns)).toEqual({ sides: [{ tag: "you" }, { tag: "cpu", computer: true }], button: true });
+    expect(screen.getAllByTestId("game-ed-side")).toHaveLength(2);
+    const name = screen.getAllByTestId("game-ed-side-name")[0];
+    fireEvent.change(name, { target: { value: "Me" } });
+    fireEvent.blur(name);
+    expect((obj(last().turns).sides as Obj[])[0]).toEqual({ tag: "you", name: { en: "Me" } });
+    fireEvent.click(screen.getAllByTestId("game-ed-side-computer")[1]);
+    expect((obj(last().turns).sides as Obj[])[1].computer).toBeUndefined();
+    fireEvent.click(screen.getAllByTestId("game-ed-side-computer")[1]);
+    fireEvent.click(screen.getByTestId("game-ed-turns-enter"));
+    fireEvent.click(screen.getByTestId("game-ed-turns-computer"));
+    expect((last().rules as Obj[]).map((r) => r.when)).toEqual([{ on: "key", key: "Enter" }, { on: "turn", ev: "start", side: "cpu" }]);
+    // A deck of the card templates, a hand of four, my turn draws two.
+    fireEvent.click(screen.getByTestId("game-ed-deck-add"));
+    expect(obj(last().deck)).toEqual({ cards: [{ what: "strike", count: 4 }], hand: 5 });
+    const hand = screen.getByTestId("game-ed-deck-hand");
+    fireEvent.change(hand, { target: { value: "4" } });
+    fireEvent.blur(hand);
+    expect(obj(last().deck).hand).toBe(4);
+    fireEvent.click(screen.getByTestId("game-ed-deck-draw"));
+    expect((last().rules as Obj[]).at(-1)).toEqual({ when: { on: "turn", ev: "start", side: "you" }, do: [{ act: "draw", n: 2 }] });
+    // A card's box behind the sword.
+    tab("things");
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "strike")!);
+    fireEvent.change(screen.getByTestId("game-ed-look-bg"), { target: { value: "accent-soft" } });
+    expect(obj((last().things as Obj[]).find((t) => t.id === "strike")!.look).bg).toBe("accent-soft");
+    // The turtle hops along a path: its behaviour, its path's points.
+    fireEvent.click(screen.getAllByTestId("game-ed-pick").find((b) => b.getAttribute("data-thing") === "me")!);
+    fireEvent.change(screen.getByTestId("game-ed-behave"), { target: { value: "steps" } });
+    expect(screen.getByTestId("game-ed-path")).toBeTruthy();
+    // A rule when a card is played: the dice, then damage as much as they say; turns' rules offered now.
+    fireEvent.click(screen.getAllByTestId("game-ed-rule").at(-1)!);
+    const when = screen.getByTestId("game-ed-when") as HTMLSelectElement;
+    expect([...when.options].map((o) => o.value)).toEqual(expect.arrayContaining(["turn", "card"]));
+    fireEvent.change(when, { target: { value: "card" } });
+    fireEvent.change(screen.getByTestId("game-ed-card-what"), { target: { value: "strike" } });
+    fireEvent.change(screen.getAllByTestId("game-ed-act-add").at(-1)!, { target: { value: "dice" } });
+    fireEvent.change(screen.getAllByTestId("game-ed-act-add").at(-1)!, { target: { value: "damage" } });
+    fireEvent.change(screen.getByTestId("game-ed-damage-by"), { target: { value: "roll" } });
+    const rule = (last().rules as Obj[]).at(-1)!;
+    expect(rule.when).toEqual({ on: "card", what: "strike" });
+    expect((rule.do as Obj[]).slice(-2)).toEqual([{ act: "dice", of: "game", name: "roll", count: 1, sides: 6 }, { act: "damage", who: "other", amount: 1, knock: true, by: "roll" }]);
+    // Turns taken away: their rules go with them.
+    tab("turns");
+    fireEvent.click(screen.getByTestId("game-ed-turns-remove"));
+    expect(last().turns).toBeUndefined();
+    expect((last().rules as Obj[]).some((r) => obj(r.when).on === "turn")).toBe(false);
+  });
+
+  test("M5c: the dice race tried here: my turn in the bar, Space rolls the die (shown), and the computer's turn comes; the duel's hand and its button", async () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { frames.push(cb); return frames.length; });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = async (n: number) => { await act(async () => { for (let i = 0; i < n; i++) { now += 1000 / 60; frames.shift()?.(now); } }); };
+    mount("race");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await run(5);
+    expect(screen.getByTestId("game-ed-try-turn").getAttribute("data-side")).toBe("turtle");
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    fireEvent.keyUp(window, { key: " ", code: "Space" });
+    await run(10);
+    expect(screen.getByTestId("game-ed-try-dice").textContent).toMatch(/[1-6]/);
+    await run(60 * 4);
+    expect(screen.getByTestId("game-ed-try-turn").getAttribute("data-side")).toBe("rabbit");
+    cleanup();
+    frames.length = 0;
+    mount("duel");
+    fireEvent.click(screen.getByTestId("game-ed-try"));
+    fireEvent.click(screen.getByTestId("game-ed-play"));
+    await run(5);
+    expect(screen.getByTestId("game-ed-try-cards").textContent).toMatch(/11/);
+    fireEvent.click(screen.getByTestId("game-ed-try-endturn"));
+    await run(3);
+    expect(screen.getByTestId("game-ed-try-turn").getAttribute("data-side")).toBe("dragon");
+    expect(screen.queryByTestId("game-ed-try-endturn")).toBeNull();
+  });
 });
