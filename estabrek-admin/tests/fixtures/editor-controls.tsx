@@ -44,14 +44,28 @@ authStore.setAdmin({ id: "local-canvas-owner", email: "owner@example.test", role
 // lines under them, src/studio/basics.ts).
 const besideFixture = new URLSearchParams(location.search).has("beside");
 const basicsFixture = new URLSearchParams(location.search).has("basics");
-localStorage.setItem("estabrek.studio.dock", besideFixture ? "beside" : "side");
-localStorage.setItem("estabrek.studio.sections", besideFixture || basicsFixture ? "sections" : "all");
-// …and on the editor's two side columns (the Add panel and the layers on one side, the settings on the other): they
-// keep them. ?onePanel shows what a new browser gets: one panel beside a rail of actions (src/studio/ActRail.tsx).
-localStorage.setItem("studio.panels", new URLSearchParams(location.search).has("onePanel") ? "one" : "two");
-// …and on the Add panel's long list. ?onePanel and ?addDoors show it behind its doors, as a new browser gets it in
-// either layout (src/studio/addDoors.ts).
-localStorage.setItem("studio.add", ["onePanel", "addDoors"].some((k) => new URLSearchParams(location.search).has(k)) ? "doors" : "list");
+// ?fresh: none of that, nor anything this browser kept from the editor: what a new account meets the first time.
+// ?kept: none of that either, but what this browser kept stays (the editor again after a ?fresh visit).
+const freshFixture = new URLSearchParams(location.search).has("fresh");
+const keptFixture = new URLSearchParams(location.search).has("kept");
+if (keptFixture) {
+  // As this browser left it.
+} else if (freshFixture) {
+  for (const key of Object.keys(localStorage)) if (/^(estabrek\.)?studio\./.test(key)) localStorage.removeItem(key);
+} else {
+  localStorage.setItem("estabrek.studio.dock", besideFixture ? "beside" : "side");
+  localStorage.setItem("estabrek.studio.sections", besideFixture || basicsFixture ? "sections" : "all");
+  // …and on the editor's two side columns (the Add panel and the layers on one side, the settings on the other): they
+  // keep them. ?onePanel shows what a new browser gets: one panel beside a rail of actions (src/studio/ActRail.tsx).
+  localStorage.setItem("studio.panels", new URLSearchParams(location.search).has("onePanel") ? "one" : "two");
+  // …and on the Add panel's long list. ?onePanel and ?addDoors show it behind its doors, as a new browser gets it in
+  // either layout (src/studio/addDoors.ts).
+  localStorage.setItem("studio.add", ["onePanel", "addDoors"].some((k) => new URLSearchParams(location.search).has(k)) ? "doors" : "list");
+  // …and on the tools under the page all out, the first-time card seen (src/studio/editorMode.ts, plan ر7: ?fresh
+  // shows them as a new account meets them).
+  localStorage.setItem("studio.canvasTools", "out");
+  localStorage.setItem("studio.welcomed", "1");
+}
 
 const text = (en: string, ar: string = en) => ({ en, ar, he: en });
 const savedTheme = new URLSearchParams(location.search).has("theme") ? { id: "circuit", mode: "dark", custom: { palette: { dark: { accent: "#22cc88" } } } } : undefined;

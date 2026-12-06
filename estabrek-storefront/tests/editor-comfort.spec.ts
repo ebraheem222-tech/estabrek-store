@@ -57,6 +57,32 @@ for (const [name, width, height] of [["a wide screen", 1600, 1000], ["a laptop",
   });
 }
 
+// ر7: what a new account meets the first time (nothing kept by the account or the browser: the test page's ?fresh):
+// «أساسي», the panel asking «شو بدك تعمل اليوم؟» with five things, and the tools under the page behind one «أكثر».
+// Before ر7 (2026-12-06, counted the same way, 1600×1000): 44 (the bar 8, the rail 6, the Add panel 20, the tools under
+// the page 10). The plan's goal is 20.
+for (const [name, width, height] of [["a wide screen", 1600, 1000], ["a laptop", 1366, 768]] as const) {
+  test(`what a new account meets the first time, on ${name}: the card and one «أكثر», 22 at most`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width, height });
+    await page.goto(`${EDITOR}&fresh`);
+    await expect(page.frameLocator('[data-testid="studio-frame"]').locator("body")).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId("studio-welcome-task")).toHaveCount(5);
+    await page.waitForTimeout(1500);
+    const m = await measure(page);
+    const parts = await page.evaluate(() => {
+      const shown = (el: Element) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+      const count = (id: string) => [...(document.querySelector(`[data-testid="${id}"]`)?.querySelectorAll("button, a[href], input, select, textarea, [role=tab], summary") ?? [])].filter(shown).length;
+      return { bar: count("studio-top"), rail: count("studio-rail"), panel: count("studio-panel"), tools: count("studio-canvas-tools") };
+    });
+    test.info().annotations.push({ type: "editor-comfort", description: `new account ${width}×${height}: ${JSON.stringify({ ...m, parts })}` });
+    console.log(`editor-comfort new account ${width}x${height}`, JSON.stringify({ ...m, parts }));
+    expect(parts).toEqual({ bar: 8, rail: 6, panel: 7, tools: 1 });
+    expect(m.onScreen).toBeLessThanOrEqual(22);
+    expect(m.previewShare).toBeGreaterThanOrEqual(width >= 1600 ? 41 : 38);
+  });
+}
+
 test("every control the bar had is a press away at most, and the bar as it was is one press away", async ({ page }) => {
   test.setTimeout(240_000);
   await open(page, 1600, 1000);

@@ -1,6 +1,7 @@
 // src/modules/admin/admin.service.ts
 import { prisma } from "../../lib/prisma.js";
 import { adminProfile } from "./profile.js";
+import { mergeEditorPrefs, editorPrefsOf, type EditorPrefs } from "./editorPrefs.js";
 import type { OrderReqStatus } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import argon2 from "argon2";
@@ -155,17 +156,21 @@ export async function getMe(adminId: string) {
  */
 export async function updateProfile(
   adminId: string,
-  data: { name?: string; phone?: string | null; secondEmail?: string | null; secondPhone?: string | null; locale?: "ar" | "en" | "he" | null }
+  data: { name?: string; phone?: string | null; secondEmail?: string | null; secondPhone?: string | null; locale?: "ar" | "en" | "he" | null; editor?: EditorPrefs }
 ) {
-  return prisma.adminUser.update({
+  const { editor, ...rest } = data;
+  // The editor's: merged into what is kept (its mode chosen on one device keeps its first-time card seen on another).
+  const kept = editor ? (await prisma.adminUser.findUnique({ where: { id: adminId }, select: { editor: true } }))?.editor : undefined;
+  const saved = await prisma.adminUser.update({
     where: { id: adminId },
-    data,
+    data: { ...rest, ...(editor ? { editor: mergeEditorPrefs(kept, editor) } : {}) },
     select: {
       id: true,
       email: true,
       name: true,
       role: true,
       locale: true,
+      editor: true,
       phone: true,
       secondEmail: true,
       secondPhone: true,
@@ -175,6 +180,7 @@ export async function updateProfile(
       updatedAt: true,
     },
   });
+  return { ...saved, editor: editorPrefsOf(saved.editor) };
 }
 
 /**

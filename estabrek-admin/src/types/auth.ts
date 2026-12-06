@@ -34,6 +34,8 @@ export type AdminUser = {
   locale?: "ar" | "en" | "he";
   /** They chose it (else it follows the store's main language). */
   localeChosen?: boolean;
+  /** The page editor as this member keeps it, on every device (studio/editorMode.ts, plan ر7). */
+  editor?: { mode?: "basic" | "full"; welcomed?: boolean };
 
   createdAt?: ISODateString;
   updatedAt?: ISODateString;
