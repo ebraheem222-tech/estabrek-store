@@ -226,6 +226,21 @@ describe("the basics card", () => {
     const none = show({ id: "g", type: "game", props: {} });
     expect(none.container.innerHTML).toBe("");
   });
+
+  it("draws some of them under a name of their own (the bar on the element opens a button's colours: plan ر6)", () => {
+    ops.length = 0;
+    render(withStore(
+      <BasicsCard node={{ id: "b", type: "button", props: { label: { en: "Shop" } }, style: { base: { bg: "accent" } } }} only={["buttonBg", "buttonColor", "corners"]} title="Colour" testId="studio-elbar-basics" screen="base" lang="en" busy={false} onOps={(l, o) => void ops.push([l, o])} />,
+    ));
+    // In the basics' order, those of its kind only (a button has no corners of its own here: its shape is).
+    expect(rows()).toEqual(["buttonBg", "buttonColor"]);
+    expect(screen.getByRole("region", { name: "Colour" })).toBe(screen.getByTestId("studio-elbar-basics"));
+    expect(screen.getByTestId("studio-basics-screen").textContent).toBe("The computer");
+    // The same setting, changed the same way, its dot and «رجّع» too.
+    expect([...document.querySelectorAll<HTMLElement>("[data-own]")].map((r) => r.dataset.basic)).toEqual(["buttonBg"]);
+    fireEvent.change(screen.getByTestId("studio-basic-button-color"), { target: { value: "white" } });
+    expect(ops.at(-1)![1]).toEqual([{ op: "setStyle", nodeId: "b", screen: "base", style: { bg: "accent", color: "white" } }]);
+  });
 });
 
 describe("each setting in one place: the groups' cards leave out what the basics show", () => {
