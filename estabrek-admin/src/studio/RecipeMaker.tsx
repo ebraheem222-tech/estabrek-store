@@ -1,16 +1,19 @@
 /**
  * The background maker (the shop's pageTree/shaderRecipe.ts): a section's live background made rather than picked.
  * «فاجئني» makes a new one, «متل هاد بس مختلف» changes one or two of its layers, and each layer, its pattern, its
- * colours and its density can be set by hand. Each one made is looked at before it's given (shaderPictures.ts
+ * colours and its density can be set by hand. Or the owner describes it: the words are read here (recipeWords.ts),
+ * and when the store's AI ("page writer") is on its takes come first. Each one made is looked at before it's given (shaderPictures.ts
  * recipeLook): one nearly black, nearly white or one flat colour is passed over for another.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RECIPE_LAYERS, RECIPE_LAYER_LIST, RECIPE_SCALE, RECIPE_SEED_MAX, makeRecipe, recipeColours, seeded, similarRecipe, type RecipeLayer, type ShaderRecipe } from "../../../estabrek-storefront/src/pageTree/shaderRecipe";
 import { Range } from "./LookPanels";
 import { say } from "./say";
 import { LAYER_TITLES, PIECE_NAMES } from "./recipeNames";
 import { recipePictureColours, recipePictureLater, recipePictureNow } from "./shaderPictures";
 import { chooseMade, type Made } from "./recipeChoice";
+import { readWords, wordsMaker, type RecipeIdea } from "./recipeWords";
+import { pagesAiStatus, recipeIdeas } from "../api/ai.api";
 
 type Obj = Record<string, unknown>;
 const control = "w-full rounded-lg border border-white/10 bg-surface-925 px-2 py-1 text-xs text-white";
@@ -41,6 +44,11 @@ function RecipePicture({ recipe, now }: { recipe: ShaderRecipe; now: Obj | null 
 
 export function RecipeMaker({ now, recipe, busy, save }: { now: Obj | null; recipe: ShaderRecipe | null; busy: boolean; save: (next: Obj) => void }) {
   const [keep, setKeep] = useState(false);
+  const [words, setWords] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  /** Whether the store's AI may be asked (found out at the first description). */
+  const aiOn = useRef<boolean | null>(null);
   const put = (made: Made) => save({ ...only(now, KEPT), kind: "recipe", recipe: made.recipe, ...made.colours });
   const ownColours = () => only(now, COLOURS);
   const surprise = () => {
@@ -55,6 +63,32 @@ export function RecipeMaker({ now, recipe, busy, save }: { now: Obj | null; reci
     const rnd = chance();
     put(chooseMade(() => ({ recipe: similarRecipe(recipe, rnd), colours: ownColours() })));
   };
+  const describe = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const said = words.trim();
+    if (said.length < 2 || busy || thinking) return;
+    const reading = readWords(said);
+    let ideas: RecipeIdea[] = [];
+    let missed = false;
+    setNote(null);
+    setThinking(true);
+    try {
+      if (aiOn.current === null) aiOn.current = await pagesAiStatus().then((s) => s.pageWriter === true, () => false);
+      if (aiOn.current) {
+        try {
+          ideas = (await recipeIdeas(said)).options ?? [];
+        } catch {
+          missed = true;
+        }
+      }
+    } finally {
+      setThinking(false);
+    }
+    if (missed) setNote(say("ما وصلني جواب من الذكاء الاصطناعي، فعملتها من كلماتك.|The AI didn't answer, so it was made from your words.|ה-AI לא ענה, אז הרקע נוצר מהמילים שלך."));
+    else if (!ideas.length && !reading.understood) setNote(say("ما لقيت بكلامك أشياء بعرفها، فعملت وحدة على ذوقي. جرّب كلمات متل: بحر، ضباب، نجوم، نيون، بنفسجي، هادي.|Nothing in your words was something I know, so here's one of my own. Try words like: sea, fog, stars, neon, purple, calm.|לא מצאתי במילים שלך דברים שאני מכיר, אז הנה אחד משלי. נסו מילים כמו: ים, ערפל, כוכבים, ניאון, סגול, רגוע."));
+    const rnd = chance();
+    put(chooseMade(wordsMaker(reading, rnd, ideas, () => (keep ? ownColours() : recipeColours(rnd)))));
+  };
   const change = (patch: Partial<ShaderRecipe>) => recipe && put({ recipe: { ...recipe, ...patch }, colours: ownColours() });
   const cols = recipe ? recipePictureColours(recipe, now ?? {}) : null;
   return (
@@ -63,12 +97,27 @@ export function RecipeMaker({ now, recipe, busy, save }: { now: Obj | null; reci
         <div className="text-xs font-medium text-white/85">{say("مولّد الخلفيات|Background maker|מחולל רקעים")}</div>
         <p className="text-[10px] leading-4 text-white/50">{say("كل كبسة خلفية جديدة من ملايين التركيبات، ما حدا عنده متلها.|Each press makes a new one out of millions of combinations, one nobody else has.|כל לחיצה יוצרת רקע חדש מתוך מיליוני צירופים, שאין לאף אחד אחר.")}</p>
       </div>
+      <form className="flex gap-1.5" onSubmit={(e) => void describe(e)} data-testid="studio-recipe-words-form">
+        <input
+          className={`${control} min-w-0 flex-1`}
+          value={words}
+          maxLength={300}
+          onChange={(e) => setWords(e.target.value)}
+          placeholder={say("اوصفها… مثلاً: سما بنفسجية ونجوم بتلمع|Describe it… e.g. a purple sky with twinkling stars|תארו אותו… למשל: שמיים סגולים עם כוכבים מנצנצים")}
+          aria-label={say("اوصف الخلفية|Describe the background|תארו את הרקע")}
+          data-testid="studio-recipe-words"
+        />
+        <button type="submit" disabled={busy || thinking || words.trim().length < 2} className={`${button} shrink-0`} data-testid="studio-recipe-describe">
+          {thinking ? "…" : say("اعملها|Make it|צרו אותו")}
+        </button>
+      </form>
+      {note ? <p className="text-[10px] leading-4 text-amber-200/80" data-testid="studio-recipe-words-note">{note}</p> : null}
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={busy} onClick={surprise} className="rounded-lg bg-accent-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-400 disabled:opacity-40" data-testid="studio-recipe-surprise">
+        <button type="button" disabled={busy || thinking} onClick={surprise} className="rounded-lg bg-accent-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-400 disabled:opacity-40" data-testid="studio-recipe-surprise">
           ✨ {say("فاجئني|Surprise me|הפתיעו אותי")}
         </button>
         {recipe ? (
-          <button type="button" disabled={busy} onClick={similar} className={button} data-testid="studio-recipe-similar">
+          <button type="button" disabled={busy || thinking} onClick={similar} className={button} data-testid="studio-recipe-similar">
             {say("متل هاد بس مختلف|Like this, but different|כמו זה, אבל אחר")}
           </button>
         ) : null}

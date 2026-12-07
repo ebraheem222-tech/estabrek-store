@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PageTreeNode } from "../api/pages.api";
 import { RECIPE_LAYERS, RECIPE_LAYER_LIST, makeRecipe, recipeColours, recipeDiff, recipeKey, recipeOf, seeded, similarRecipe, type ShaderRecipe } from "../../../estabrek-storefront/src/pageTree/shaderRecipe";
 import { RECIPE_PIECES, recipeDef, recipeFrag } from "../../../estabrek-storefront/src/pageTree/shaderRecipeGlsl";
@@ -8,14 +8,20 @@ import { LAYER_TITLES, PIECE_NAMES, recipeName } from "./recipeNames";
 import { recipeLook } from "./shaderPictures";
 import { chooseMade } from "./recipeChoice";
 import { ShaderPanel } from "./ShaderPanel";
+import { pagesAiStatus, recipeIdeas } from "../api/ai.api";
 
 // What a made one looks like can't be measured without WebGL: each test says.
 vi.mock("./shaderPictures", async (real) => ({ ...(await real<typeof import("./shaderPictures")>()), recipeLook: vi.fn(() => null) }));
+// The store's AI: off unless a test switches it on.
+vi.mock("../api/ai.api", async (real) => ({ ...(await real<typeof import("../api/ai.api")>()), pagesAiStatus: vi.fn(), recipeIdeas: vi.fn() }));
 
 afterEach(() => {
   cleanup();
   vi.mocked(recipeLook).mockReset();
   vi.mocked(recipeLook).mockReturnValue(null);
+  vi.mocked(pagesAiStatus).mockReset();
+  vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+  vi.mocked(recipeIdeas).mockReset();
 });
 
 const RECIPE: ShaderRecipe = { base: "fog", warp: "swirl", pattern: "none", palette: "gradient", motion: "drift", pointer: "light", finish: "vignette", seed: 4821, scale: 1.4 };
@@ -162,5 +168,56 @@ describe("the background maker in the panel", () => {
     fireEvent.change(density, { target: { value: "2.2" } });
     fireEvent.pointerUp(density);
     expect(last(onOps).recipe).toEqual({ ...RECIPE, scale: 2.2 });
+  });
+});
+
+describe("the background maker from words", () => {
+  const section = (): PageTreeNode => ({ id: "s1", type: "section", props: { contained: true, shader: { kind: "aurora", speed: 2, mouse: false } }, children: [] });
+  const saved = (onOps: ReturnType<typeof vi.fn>) => (onOps.mock.calls.at(-1)![1] as Array<{ props: Record<string, unknown> }>)[0].props.shader as Record<string, string> & { recipe: ShaderRecipe };
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    return ((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  };
+  const describeIt = async (words: string) => {
+    const onOps = vi.fn();
+    render(<ShaderPanel node={section()} busy={false} onOps={onOps} />);
+    expect((screen.getByTestId("studio-recipe-describe") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("studio-recipe-words"), { target: { value: words } });
+    fireEvent.click(screen.getByTestId("studio-recipe-describe"));
+    await waitFor(() => expect(onOps).toHaveBeenCalled());
+    return saved(onOps);
+  };
+
+  it("with the store's AI off, the words are read here: its things and colours, the section's own settings kept", async () => {
+    const made = await describeIt("سما بنفسجية ونجوم بتلمع");
+    expect(made).toMatchObject({ kind: "recipe", speed: 2, mouse: false });
+    expect(made.recipe).toMatchObject({ base: "fog", finish: "sparkle" });
+    expect(recipeOf(made.recipe)).toEqual(made.recipe);
+    expect(Math.abs(hue(made.c1) - 274)).toBeLessThanOrEqual(8);
+    expect(recipeIdeas).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("studio-recipe-words-note")).toBeNull();
+  });
+
+  it("with it on, its takes come first and the words fill in", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(recipeIdeas).mockResolvedValue({ options: [{ layers: { base: "marble", warp: "none", palette: "metal" }, colours: { bg: "#100c08", c1: "#c9a44c", c2: "#e8d49a", c3: "#fff3d0" }, scale: 1.1 }] });
+    const made = await describeIt("رخام ذهبي بيلمع");
+    expect(recipeIdeas).toHaveBeenCalledWith("رخام ذهبي بيلمع");
+    expect(made.recipe).toMatchObject({ base: "marble", warp: "none", palette: "metal", finish: "sparkle" });
+    expect(made).toMatchObject({ bg: "#100c08", c1: "#c9a44c", c2: "#e8d49a", c3: "#fff3d0" });
+  });
+
+  it("when the AI doesn't answer, or nothing in the words is known, one is still made and a calm word says so", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(recipeIdeas).mockRejectedValue(new Error("502"));
+    const made = await describeIt("بحر هادي");
+    expect(made.recipe).toMatchObject({ base: "waves", motion: "still" });
+    expect(screen.getByTestId("studio-recipe-words-note").textContent).toMatch(/AI|الذكاء/);
+    cleanup();
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    const any = await describeIt("مرحبا كيفك");
+    expect(recipeOf(any.recipe)).toEqual(any.recipe);
+    expect(screen.getByTestId("studio-recipe-words-note").textContent).toMatch(/بحر|sea/);
   });
 });

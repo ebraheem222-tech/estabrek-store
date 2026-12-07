@@ -110,6 +110,12 @@ test("from the editor: a section's WebGL background picked from its panel, shown
   await expect(page.frameLocator('[data-testid="studio-frame"]').locator(`[data-tree-node="${sec.id}"] [data-pt-shader="recipe"]`)).toHaveCount(1, { timeout: 60_000 });
   await panel.getByTestId("studio-recipe-similar").click();
   await expect.poll(async () => JSON.stringify((await shaderNow())?.recipe)).not.toBe(JSON.stringify(first.recipe));
+  // Or described in words (the store's AI is off here: the editor reads them itself).
+  const liked = JSON.stringify((await shaderNow()).recipe);
+  await panel.getByTestId("studio-recipe-words").fill("سما بنفسجية ونجوم بتلمع");
+  await panel.getByTestId("studio-recipe-describe").click();
+  await expect.poll(async () => JSON.stringify((await shaderNow())?.recipe)).not.toBe(liked);
+  expect((await shaderNow()).recipe).toMatchObject({ base: "fog", finish: "sparkle" });
   await panel.getByTestId("studio-shader-remove").click();
   await expect.poll(shaderNow).toBeUndefined();
 });
