@@ -1,8 +1,8 @@
 /**
  * A WebGL scene the owner builds in the editor: the theme library's particle and shader tricks (Particle Text, the
  * dotted globe, the galaxy, the morphing word, code rain, the warp tunnel…) made into settings. A scene is a
- * background (a colour, a gradient, a glow or one of the library's WebGL shaders) and up to four layers of
- * particles. Each layer takes a shape — a form its particles hold (a sphere, a helix, a galaxy, the owner's words or
+ * background (a colour, a gradient, a glow, one of the library's WebGL shaders, or one the background maker made:
+ * shaderRecipe.ts) and up to four layers of particles. Each layer takes a shape — a form its particles hold (a sphere, a helix, a galaxy, the owner's words or
  * picture…), or a flow they keep moving in (rain, snow, a fountain, fireworks, a vortex…) — and may morph from form
  * to form. The pointer, a press and the scroll act on it; the camera turns, tilts and zooms.
  *
@@ -10,6 +10,7 @@
  * shop draws it (glEngine.ts, GlSceneView.tsx), the admin imports this file by path (no "@/" imports, no React).
  */
 import { SHADER_KIND_LIST, type ShaderKind } from "./shader";
+import { recipeOf, type ShaderRecipe } from "./shaderRecipe";
 
 /** Forms: shapes the particles hold (and morph between). */
 export const GL_FORMS = [
@@ -45,7 +46,8 @@ export const GL_PICTURE_MODES = ["pixels", "edges", "stipple", "blobs", "feature
 export type GlPictureMode = (typeof GL_PICTURE_MODES)[number];
 export type GlFont = (typeof GL_FONTS)[number];
 
-export const GL_BGS = ["none", "color", "gradient", "radial", "shader"] as const;
+/** "recipe": one the background maker made, kept with it as its seven layers, seed and size. */
+export const GL_BGS = ["none", "color", "gradient", "radial", "shader", "recipe"] as const;
 export type GlBgKind = (typeof GL_BGS)[number];
 /** The library's WebGL shaders a scene may stand on (the physics canvases are 2D and stay section backgrounds). */
 export const GL_BG_SHADERS = SHADER_KIND_LIST.slice(0, SHADER_KIND_LIST.indexOf("cloth")) as readonly ShaderKind[];
@@ -111,7 +113,7 @@ export type GlLayer = {
   /** The dots move along the picture's lines, like brush strokes. */
   strokes: number;
 };
-export type GlBg = { kind: GlBgKind; c1?: string; c2?: string; c3?: string; c4?: string; shader: ShaderKind; speed: number; rainbow?: boolean };
+export type GlBg = { kind: GlBgKind; c1?: string; c2?: string; c3?: string; c4?: string; shader: ShaderKind; recipe?: ShaderRecipe; speed: number; rainbow?: boolean };
 export type GlSpec = {
   bg: GlBg;
   layers: GlLayer[];
@@ -197,9 +199,12 @@ export function glSceneOf(raw: unknown, say?: (t: unknown) => string): GlSpec | 
   const r = obj(raw);
   if (!Object.keys(r).length) return null;
   const b = obj(r.bg);
+  const recipe = b.kind === "recipe" ? recipeOf(b.recipe) : null;
   const bg: GlBg = {
-    kind: pick(b.kind, GL_BGS, "color"),
+    // A made background it can't read: a plain colour.
+    kind: b.kind === "recipe" && !recipe ? "color" : pick(b.kind, GL_BGS, "color"),
     shader: pick(b.shader, GL_BG_SHADERS, "aurora"),
+    ...(recipe ? { recipe } : {}),
     speed: num(b.speed, 0, 3, 1),
   };
   for (const k of ["c1", "c2", "c3", "c4"] as const) {

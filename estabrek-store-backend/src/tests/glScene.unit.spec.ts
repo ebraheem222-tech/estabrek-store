@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { GL_BGS, GL_CLICK, GL_COLOURING, GL_FLOWS, GL_FONTS, GL_FORMS, GL_MORPH_BY, GL_POINTER, GL_SCROLL, GL_SPRITES, checkTree } from "../lib/pageTree.js";
 import * as shop from "../../../estabrek-storefront/src/pageTree/glScene";
-import { GL_PRESETS, randomScene } from "../../../estabrek-admin/src/studio/glPresets";
+import { GL_PRESETS } from "../../../estabrek-admin/src/studio/glPresets";
+import { GL_MAKER_LAYERS, GL_MAKER_LAYER_LIST, groundRecipe, makeGlScene, similarGlScene, withGlPiece } from "../../../estabrek-admin/src/studio/glMakerParts";
 
 // The WebGL scene the owner builds in the editor (the shop's pageTree/glScene.ts): the element and a section's background.
 const page = (children: unknown[]) => ({ version: 1, root: { id: "page", type: "page", children } });
@@ -47,10 +48,15 @@ describe("a built WebGL scene", () => {
     if (kept.ok) expect(kept.tree.root.children![0].props!.gl).toEqual({ bg: { kind: "radial" }, layers: [layer({ shapes: ["fireflies"] })] });
   });
 
-  test("the editor's ready designs and its surprises are all saved as they are", () => {
+  test("the editor's ready designs and whatever its scene maker makes are all saved as they are", () => {
     let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const all = [...GL_PRESETS.map((p) => [p.id, p.gl] as const), ...Array.from({ length: 30 }, (_, i) => [`random-${i}`, randomScene(rand)] as const)];
+    // The maker's surprises, ones like them but different, and every piece of every layer put in by hand.
+    const made = Array.from({ length: 150 }, () => makeGlScene(rand));
+    const like = made.slice(0, 60).map((gl) => similarGlScene(similarGlScene(gl, rand), rand));
+    const byHand = (GL_MAKER_LAYER_LIST as string[]).flatMap((l: string) => (GL_MAKER_LAYERS as Record<string, readonly string[]>)[l].map((piece: string) => [`${l}-${piece}`, withGlPiece(made[0], l as never, piece as never, rand)] as const));
+    const onDesigns = GL_PRESETS.slice(0, 40).map((p: { id: string; gl: Record<string, unknown> }) => [`like-${p.id}`, similarGlScene(p.gl, rand)] as const);
+    const all = [...GL_PRESETS.map((p) => [p.id, p.gl] as const), ...made.map((gl, i) => [`made-${i}`, gl] as const), ...like.map((gl, i) => [`like-${i}`, gl] as const), ...byHand, ...onDesigns];
     for (const [id, gl] of all) {
       const got = checkTree(scene(gl as Record<string, unknown>, { height: 480 }));
       expect(got.ok, `${id}: ${JSON.stringify(got.ok ? "" : got.issues)}`).toBe(true);
@@ -84,6 +90,44 @@ describe("a built WebGL scene", () => {
     ]) expect(checkTree(scene(bad)).ok, JSON.stringify(bad)).toBe(false);
     expect(checkTree(scene({}, { height: 100 })).ok).toBe(false);
     expect(checkTree(page([{ id: "gl", type: "glScene", props: {} }])).ok).toBe(false);
+  });
+});
+
+describe("a made background under a WebGL scene", () => {
+  const recipe = { base: "marble", warp: "flow", pattern: "none", palette: "gradient", motion: "drift", pointer: "none", finish: "vignette", seed: 4821, scale: 1.2 };
+  test("kept whole with its layers, its seed and size, its colours and its speed; and read by the shop as it is", () => {
+    const gl = { bg: { kind: "recipe", recipe, c1: "#05050b", c2: "#3b2a6e", c3: "accent", c4: "#7a4a2c", speed: 0.6 }, layers: [layer()] };
+    const got = checkTree(scene(gl, { height: 480 }));
+    expect(got.ok, JSON.stringify(got.ok ? "" : got.issues)).toBe(true);
+    if (got.ok) expect(got.tree.root.children![0].children![0].props!.gl).toEqual(gl);
+    expect(shop.glSceneOf(gl)!.bg).toMatchObject({ kind: "recipe", recipe, c1: "#05050b", speed: 0.6 });
+    // The maker's own grounds, a hundred of them.
+    let seed = 11;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 100; i++) expect(checkTree(scene({ bg: { kind: "recipe", recipe: groundRecipe(rand) }, layers: [layer()] })).ok).toBe(true);
+  });
+
+  test("refused: a recipe on another kind, the kind without one, a piece it doesn't know, code, numbers out of range", () => {
+    for (const bg of [
+      { kind: "color", recipe },
+      { kind: "shader", shader: "aurora", recipe },
+      { kind: "recipe" },
+      { kind: "recipe", recipe: { ...recipe, base: "lava" } },
+      { kind: "recipe", recipe: { ...recipe, warp: "void main(){}" } },
+      { kind: "recipe", recipe: { ...recipe, glsl: "gl_FragColor = vec4(1.0);" } },
+      { kind: "recipe", recipe: { ...recipe, seed: 100000 } },
+      { kind: "recipe", recipe: { ...recipe, seed: 1.5 } },
+      { kind: "recipe", recipe: { ...recipe, scale: 9 } },
+      { kind: "recipe", recipe: "marble" },
+    ]) expect(checkTree(scene({ bg, layers: [layer()] })).ok, JSON.stringify(bg)).toBe(false);
+  });
+
+  test("the shop draws a plain colour where it can't read the recipe, and takes a name it doesn't know as the layer's first", () => {
+    expect(shop.glSceneOf({ bg: { kind: "recipe" }, layers: [layer()] })!.bg).toMatchObject({ kind: "color" });
+    expect(shop.glSceneOf({ bg: { kind: "recipe", recipe: "x" }, layers: [layer()] })!.bg.recipe).toBeUndefined();
+    expect(shop.glSceneOf({ bg: { kind: "recipe", recipe: { ...recipe, base: "lava", seed: -4 } }, layers: [layer()] })!.bg.recipe).toMatchObject({ base: "fog", seed: 0, warp: "flow" });
+    // A recipe left on another kind is not kept.
+    expect(shop.glSceneOf({ bg: { kind: "radial", recipe }, layers: [layer()] })!.bg.recipe).toBeUndefined();
   });
 });
 

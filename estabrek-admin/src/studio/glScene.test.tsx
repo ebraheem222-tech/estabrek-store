@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PageDraft, PageDraftOp, PageTreeNode } from "../api/pages.api";
 import { glSceneOf } from "../../../estabrek-storefront/src/pageTree/glScene";
 import { GlScenePanel } from "./GlScenePanel";
-import { GL_PRESETS, randomScene } from "./glPresets";
+import { GL_PRESETS } from "./glPresets";
 import { MORE_GL_PRESETS } from "./glPresetsMore";
 import { MORE_SHADERS } from "../../../estabrek-storefront/src/pageTree/shaderGlslMore";
 import { newElement } from "./columns";
@@ -38,7 +38,7 @@ describe("a WebGL scene in the editor", () => {
     expect(elementTools({ id: "s", type: "section", props: {}, children: [] }).find((t) => t.id === "gl-bg")?.go).toEqual({ kind: "group", group: "decor", card: "studio-gl" });
   });
 
-  it("every ready design and every surprise is a scene the shop draws", () => {
+  it("every ready design is a scene the shop draws", () => {
     expect(GL_PRESETS.length).toBeGreaterThanOrEqual(20);
     expect(new Set(GL_PRESETS.map((p) => p.id)).size).toBe(GL_PRESETS.length);
     for (const p of GL_PRESETS) {
@@ -47,9 +47,6 @@ describe("a WebGL scene in the editor", () => {
       expect(spec!.layers.length, p.id).toBeGreaterThan(0);
       expect(p.name.split("|"), p.id).toHaveLength(3);
     }
-    let seed = 1;
-    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 40; i++) expect(read(randomScene(rand))?.layers.length).toBeGreaterThan(0);
   });
 
   it("the fifty newer designs each stand on one of the fifty newer shaders, every one of them used", () => {

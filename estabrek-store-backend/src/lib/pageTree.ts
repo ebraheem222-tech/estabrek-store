@@ -798,7 +798,7 @@ export const GL_SPRITES = ["soft", "dot", "ring", "square", "star", "spark", "pl
 export const GL_COLOURING = ["one", "blend", "three", "rainbow", "random", "picture"] as const;
 export const GL_FONTS = ["page", "sans", "serif", "mono", "display"] as const;
 export const GL_PICTURE_MODES = ["pixels", "edges", "stipple", "blobs", "features", "palette"] as const;
-export const GL_BGS = ["none", "color", "gradient", "radial", "shader"] as const;
+export const GL_BGS = ["none", "color", "gradient", "radial", "shader", "recipe"] as const;
 export const GL_POINTER = ["none", "repel", "attract", "swirl", "bulge", "gravity"] as const;
 export const GL_CLICK = ["none", "burst", "shock", "next"] as const;
 export const GL_SCROLL = ["none", "spin", "zoom", "scatter", "rise"] as const;
@@ -928,9 +928,11 @@ const GlLayer = z.object({
   pictureModes: z.array(z.enum(GL_PICTURE_MODES)).max(4).optional(),
   strokes: within(0, 1).optional(),
 }).strict();
-/** A WebGL scene: its background, its layers (60,000 particles at most in all), camera, pointer, press, scroll, morph and finish. */
+/** A WebGL scene: its background (kind "recipe", and only it, with a recipe of the background maker's), its layers
+ *  (60,000 particles at most in all), camera, pointer, press, scroll, morph and finish. */
 const GL_SCENE = {
-  bg: z.object({ kind: z.enum(GL_BGS), c1: color.optional(), c2: color.optional(), c3: color.optional(), c4: color.optional(), shader: z.enum(GL_BG_SHADERS).optional(), speed: within(0, 3).optional(), rainbow: z.boolean().optional() }).strict().optional(),
+  bg: z.object({ kind: z.enum(GL_BGS), c1: color.optional(), c2: color.optional(), c3: color.optional(), c4: color.optional(), shader: z.enum(GL_BG_SHADERS).optional(), recipe: ShaderRecipeSpec.optional(), speed: within(0, 3).optional(), rainbow: z.boolean().optional() }).strict()
+    .refine((b) => (b.kind === "recipe") === Boolean(b.recipe), { message: "A made background (kind recipe) and only it has a recipe", path: ["recipe"] }).optional(),
   layers: z.array(GlLayer).max(4).refine((list) => list.reduce((n, l) => n + (l.count ?? 3000), 0) <= 60000, "60,000 particles at most in all").optional(),
   camera: z.object({ spin: within(-2, 2), tilt: within(-80, 80), zoom: within(0.3, 3), depth: within(0, 1), drag: z.boolean(), focus: within(-1, 1), blur: within(0, 1) }).partial().strict().optional(),
   pointer: z.object({ mode: z.enum(GL_POINTER), radius: within(0.05, 0.8), strength: within(0, 3) }).partial().strict().optional(),

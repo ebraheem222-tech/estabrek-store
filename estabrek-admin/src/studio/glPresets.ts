@@ -1,10 +1,10 @@
 /**
  * Ready WebGL scenes to start from (the shop's pageTree/glScene.ts): the theme library's particle tricks — words in
  * dots, a morphing word, a galaxy, a dotted globe, DNA, code rain, fireworks, a warp… — each a whole scene the owner
- * then changes in the builder (GlScenePanel.tsx). Words in the shop's three languages. Pure data, and a maker of a
- * new scene at random from the same parts. Fifty more after these, each on one of the newer shaders (glPresetsMore.ts).
+ * then changes in the builder (GlScenePanel.tsx). Words in the shop's three languages. Pure data. Fifty more after
+ * these, each on one of the newer shaders (glPresetsMore.ts). A new scene put together from parts: glMakerParts.ts.
  */
-import { GL_BG_SHADERS, GL_FLOWS, GL_FORMS, type GlShape } from "../../../estabrek-storefront/src/pageTree/glScene";
+import type { GlShape } from "../../../estabrek-storefront/src/pageTree/glScene";
 import { MORE_GL_PRESETS } from "./glPresetsMore";
 
 type Obj = Record<string, unknown>;
@@ -190,33 +190,3 @@ const FIRST_PRESETS: GlPreset[] = [
 ];
 export const GL_PRESETS: GlPreset[] = [...FIRST_PRESETS, ...MORE_GL_PRESETS];
 
-/** A new scene at random from the same parts: a background, one or two layers, colours that go together. */
-const PALETTES = [
-  ["#c4b5fd", "#22d3ee", "#f472b6"], ["#fde68a", "#fb923c", "#ef4444"], ["#34d399", "#60a5fa", "#a78bfa"],
-  ["#ffffff", "#93c5fd", "#1d4ed8"], ["#fbcfe8", "#f472b6", "#9d174d"], ["#fef08a", "#a3e635", "#16a34a"],
-];
-const BGS: Obj[] = [
-  { kind: "radial", c1: "#1b1145", c2: "#05050b" }, { kind: "color", c1: "#05050a" }, { kind: "gradient", c1: "#04111f", c2: "#000000" },
-  ...["aurora", "ink", "mesh", "plasma", "tunnel", "oil", "nebula", "lights", "silk", "hexgrid", "stained", "deepsea"].filter((k) => (GL_BG_SHADERS as readonly string[]).includes(k)).map((shader) => ({ kind: "shader", shader, speed: 0.6 })),
-];
-export function randomScene(rand: () => number = Math.random): Obj {
-  const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
-  const forms = GL_FORMS.filter((f) => f !== "image" && f !== "text" && f !== "grid");
-  const palette = pick(PALETTES);
-  const flowFirst = rand() < 0.35;
-  const main: Obj = flowFirst
-    ? L([pick(GL_FLOWS.filter((f) => f !== "fountain"))], { count: 2500, size: 2.4 })
-    : L(rand() < 0.5 ? [pick(forms)] : [pick(forms), pick(forms), pick(forms)].filter((v, i, a) => a.indexOf(v) === i), { count: 7000, size: 2, spin: Math.round((rand() * 0.8 - 0.2) * 10) / 10 });
-  Object.assign(main, { colouring: pick(["blend", "three", "rainbow", "random"]), c1: palette[0], c2: palette[1], c3: palette[2], sprite: pick(["soft", "soft", "dot", "spark", "star"]) });
-  const layers = [main];
-  if (rand() < 0.4) layers.push(L(["fireflies"], { count: 160, size: 5, colouring: "one", c1: palette[0] }));
-  return {
-    bg: pick(BGS),
-    layers,
-    camera: { tilt: Math.round(rand() * 40), spin: Math.round(rand() * 5) / 10, drag: true },
-    pointer: { mode: pick(["repel", "swirl", "bulge", "attract"]), radius: 0.22 },
-    click: pick(["burst", "shock", "next"]),
-    morph: { by: "auto", hold: 2, time: 1.6 },
-    ...(rand() < 0.3 ? { trails: 0.6 } : {}),
-  };
-}
