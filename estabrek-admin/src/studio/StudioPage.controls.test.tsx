@@ -383,3 +383,63 @@ test("a new account: the first-time card in the panel, the tools under the page 
   expect(screen.getByTestId("studio-canvas-tools").dataset.tools).toBe("more");
   await waitFor(()=>expect(patches).toContainEqual({editor:{mode:"basic"}}));
 });
+
+test("a phone: its bar at the bottom asks the rail's five, a new account's first sheet is the first-time card, and what is picked has its actions under the page",async()=>{
+  for(const key of ["studio.panels","studio.add","studio.canvasTools","studio.welcomed"]) localStorage.removeItem(key);
+  // A phone's screen (phone.ts PHONE_QUERY): narrower than a computer's side columns.
+  vi.stubGlobal("matchMedia",(query:string)=>({matches:/max-width/.test(query),media:query,onchange:null,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){},dispatchEvent:()=>false}));
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/studio/${pageId}`]}><Routes><Route path="/studio/:id" element={<StudioPage/>}/></Routes></MemoryRouter></QueryClientProvider>);
+  await waitFor(()=>expect(screen.getByTestId("studio-phone-bar")).toBeTruthy());
+  const tabs=()=>[...document.querySelectorAll<HTMLElement>('[data-testid^="studio-phone-tab-"]')];
+  expect(tabs().map(b=>[b.dataset.act,b.textContent])).toEqual([["add","＋Add"],["edit","✎Edit"],["sections","☰Sections"],["look","◐Store look"],["page","⚙Page"]]);
+  const view=()=>screen.queryByTestId("studio-sheet")?.getAttribute("data-view")??null;
+  const tab=(name:string)=>fireEvent.click(screen.getByTestId(`studio-phone-tab-${name}`));
+
+  // The first time: its first sheet asks what the owner wants to do today.
+  await waitFor(()=>expect(view()).toBe("add"));
+  expect(screen.getByTestId("studio-sheet-title").textContent).toBe("What do you want to do today?");
+  expect(screen.getAllByTestId("studio-welcome-task").map(b=>b.dataset.task)).toEqual(["words","section","look","order","publish"]);
+  expect(screen.getByTestId("studio-welcome").textContent).toContain("It comes back from «⋯» at the top.");
+  // «إضافة» pressed over it: the Add panel itself, the card seen.
+  tab("add");
+  expect(screen.queryByTestId("studio-welcome")).toBeNull();
+  expect(view()).toBe("add");
+  expect(localStorage.getItem("studio.welcomed")).toBe("1");
+
+  // «تعديل» with nothing picked: how to pick, and the page's settings a press away.
+  tab("edit");
+  expect(view()).toBe("edit");
+  expect(screen.getByTestId("studio-sheet-nothing")).toBeTruthy();
+  // «الأقسام»: a row picked; the sheet gets out of the way and the bar under the page has its actions.
+  tab("sections");
+  expect(view()).toBe("sections");
+  pick("copy");
+  expect(view()).toBeNull();
+  const bar=screen.getByTestId("studio-elbar");
+  expect(bar.dataset.place).toBe("dock");
+  expect(screen.getByTestId("studio-phone-bar").contains(bar)).toBe(true);
+  expect([...bar.querySelectorAll<HTMLElement>("button")].map(b=>b.dataset.testid)).toEqual(expect.arrayContaining(["studio-elbar-write","studio-elbar-colour","studio-elbar-copy","studio-elbar-delete","studio-elbar-settings"]));
+  // Its «⋯»: all its settings, in the edit sheet.
+  fireEvent.click(screen.getByTestId("studio-elbar-settings"));
+  expect(view()).toBe("edit");
+  expect(screen.queryByTestId("studio-sheet-nothing")).toBeNull();
+  // «الصفحة»: the page itself picked, its own settings (no actions of an element under the page).
+  tab("page");
+  expect(view()).toBe("page");
+  expect(screen.queryByTestId("studio-elbar")).toBeNull();
+  // «شكل المتجر»: the theme, the looks and the styles, as the rail's.
+  tab("look");
+  expect(view()).toBe("look");
+  expect(screen.getAllByTestId("studio-look-tab").map(b=>b.dataset.tab)).toEqual(["theme","looks","styles"]);
+  // ⋯ at the top: the help (the search, the first-time card, «أساسي» or «كل الخيارات») before the tools.
+  fireEvent.click(screen.getByTestId("studio-more-toggle"));
+  const help=screen.getByTestId("studio-phone-help");
+  expect(within(help).getByTestId("studio-cmd-open")).toBeTruthy();
+  expect(screen.getByTestId("studio-mode").dataset.mode).toBe("basic");
+  fireEvent.click(within(help).getByTestId("studio-welcome-open"));
+  expect(view()).toBe("add");
+  expect(screen.getAllByTestId("studio-welcome-task")).toHaveLength(5);
+  // «بعدين»: the card and its sheet put away, the page back in sight.
+  fireEvent.click(screen.getByTestId("studio-welcome-close"));
+  expect(view()).toBeNull();
+});

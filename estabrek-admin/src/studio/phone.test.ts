@@ -45,4 +45,9 @@ describe("the editor on a phone: its sums", () => {
     }
     expect([...PHONE_TABS]).toEqual(SHEET_VIEWS.filter((v) => v !== "more"));
   });
+
+  it("the bottom bar asks what the computer's rail asks, in its order and by its names (plan ر8)", () => {
+    expect([...PHONE_TABS]).toEqual(["add", "edit", "sections", "look", "page"]);
+    expect(PHONE_TABS.map((v) => `${SHEET_ICON[v]} ${SHEET_WORD[v].split("|")[0]}`)).toEqual(["＋ إضافة", "✎ تعديل", "☰ الأقسام", "◐ شكل المتجر", "⚙ الصفحة"]);
+  });
 });

@@ -7,6 +7,9 @@
  *
  * The bar is drawn first out of sight and then put where elementActs.ts placeBar says, once its own size and the
  * element's name tag are known (the editor's language says which corner is the far one).
+ *
+ * On a phone (`dock`, plan ر8) the same actions sit on the bar under the page, in a row that scrolls sideways when
+ * it is wider than the phone, each a finger's size; the colour and the link open in a box over that bar.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -25,7 +28,7 @@ const AROUND = '[data-testid="studio-turn"], [data-testid="studio-handle"], [dat
 const keep = (e: SyntheticEvent) => e.stopPropagation();
 const canvasless = { onPointerDown: keep, onPointerUp: keep, onPointerMove: keep, onDoubleClick: keep, onContextMenu: keep, onClick: keep };
 
-export function ElementBar({ node, acts, box, area, mod, run, basics, colours, link, name, size, onHide }: {
+export function ElementBar({ node, acts, box, area, mod, run, basics, colours, link, name, size, onHide, dock = false }: {
   /** What is picked (marked on the bar). */
   node: string;
   acts: ReadonlyArray<{ act: BarAct; disabled?: boolean }>;
@@ -47,8 +50,10 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
   size?: number | null;
   /** Puts the bar away for the element picked (✕ at its end). */
   onHide?: () => void;
+  /** On a phone's bar under the page instead of over the element (its words only where they always are). */
+  dock?: boolean;
 }) {
-  const wordy = area.w >= WORDY_CANVAS;
+  const wordy = !dock && area.w >= WORDY_CANVAS;
   const [open, setOpen] = useState<Pop | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -57,7 +62,7 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
   // Its place: beside the element's name, a row up, under it or inside it (placeBar).
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || dock) return;
     const holder = el.offsetParent ?? el.parentElement;
     const base = holder?.getBoundingClientRect();
     const rect = (r: DOMRect | undefined) => (base && r && r.width ? { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height } : null);
@@ -93,6 +98,14 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
   useLayoutEffect(() => {
     const el = ref.current, pop = popRef.current;
     if (!el || !pop) return;
+    if (dock) {
+      // Over the bar under the page, as wide as the phone: the page above it stays in sight as much as it can.
+      const top = (el.closest('[data-testid="studio-phone-bar"]') ?? el).getBoundingClientRect().top;
+      pop.style.bottom = `${Math.max(8, Math.round(window.innerHeight - top + 6))}px`;
+      pop.dataset.side = "dock";
+      pop.style.visibility = "";
+      return;
+    }
     place(el, pop);
     // Again as it grows (the store's pages come in after it opens): it never comes over the bar.
     if (typeof ResizeObserver === "undefined") return;
@@ -149,10 +162,12 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
     <>
       <div
         ref={ref} role="toolbar" aria-label={say("أفعال العنصر|The element's actions|פעולות הרכיב")}
-        className="pointer-events-auto absolute z-20 flex items-center gap-0.5 rounded-lg border border-white/12 bg-surface-950/95 p-0.5 text-white shadow-xl backdrop-blur-sm"
-        style={{ left: box.x, top: Math.max(2, box.y - 34), visibility: "hidden" }}
+        className={dock
+          ? "pointer-events-auto flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain text-white [scrollbar-width:none]"
+          : "pointer-events-auto absolute z-20 flex items-center gap-0.5 rounded-lg border border-white/12 bg-surface-950/95 p-0.5 text-white shadow-xl backdrop-blur-sm"}
+        style={dock ? undefined : { left: box.x, top: Math.max(2, box.y - 34), visibility: "hidden" }}
         {...canvasless}
-        data-testid="studio-elbar" data-node={node}
+        data-testid="studio-elbar" data-node={node} data-place={dock ? "dock" : undefined}
       >
         {acts.map(({ act, disabled }, i) => {
           const w = BAR_WORD[act];
@@ -169,7 +184,7 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
                   opener.current = e.currentTarget;
                   setOpen((o) => (o === pop ? null : pop));
                 }}
-                className={`flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-[13px] leading-none transition-colors disabled:opacity-30 ${act === "delete" ? "hover:bg-red-500/25" : "hover:bg-white/10"} ${pop && open === pop ? "bg-white/12" : ""}`}
+                className={`flex shrink-0 items-center justify-center gap-1 rounded-md leading-none transition-colors disabled:opacity-30 ${dock ? "h-9 min-w-9 px-2 text-[15px]" : "h-7 min-w-7 px-1.5 text-[13px]"} ${dock && w.always ? "bg-accent-500 text-white" : ""} ${act === "delete" ? "hover:bg-red-500/25" : "hover:bg-white/10"} ${pop && open === pop ? "bg-white/12" : ""}`}
                 data-testid={`studio-elbar-${act}`}
               >
                 <span aria-hidden="true">{w.icon}</span>
@@ -179,6 +194,8 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
             </span>
           );
         })}
+        {/* A phone's row is often wider than the phone: its far end fades, so the rest is seen to be there. */}
+        {dock ? <span className="pointer-events-none sticky end-0 h-9 w-5 shrink-0 from-surface-950 to-transparent ltr:bg-linear-to-l rtl:bg-linear-to-r" aria-hidden="true" data-testid="studio-elbar-more" /> : null}
         {onHide ? (
           <>
             <span className="mx-0.5 h-4 w-px bg-white/12" aria-hidden="true" />
@@ -189,8 +206,10 @@ export function ElementBar({ node, acts, box, area, mod, run, basics, colours, l
       {open ? (
         <div
           ref={popRef} role="dialog" aria-label={say(POP_TITLE[open])}
-          className="pointer-events-auto absolute z-30 w-64 max-w-[calc(100%-4px)] rounded-xl border border-white/10 bg-surface-950 p-2.5 text-white shadow-2xl"
-          style={{ left: box.x, top: box.y, visibility: "hidden" }}
+          className={dock
+            ? "pointer-events-auto fixed inset-x-2 z-[60] max-h-[60dvh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-surface-950 p-3 text-white shadow-2xl"
+            : "pointer-events-auto absolute z-30 w-64 max-w-[calc(100%-4px)] rounded-xl border border-white/10 bg-surface-950 p-2.5 text-white shadow-2xl"}
+          style={dock ? { visibility: "hidden" } : { left: box.x, top: box.y, visibility: "hidden" }}
           {...canvasless}
           data-testid="studio-elbar-pop" data-pop={open}
         >

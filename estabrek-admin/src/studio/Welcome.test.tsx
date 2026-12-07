@@ -136,3 +136,28 @@ test("a press that opens what it points at moves the tour on once (the press and
   expect(screen.getByTestId("studio-tour").dataset.step).toBe("2");
   expect(onEnd).not.toHaveBeenCalled();
 });
+
+test("on a phone: the notes point at its bar at the bottom and its sheet (plan ر8)", async () => {
+  const host = place(`
+    <nav data-testid="studio-phone-bar"><button data-testid="studio-phone-tab-add" data-at="0,760,75,56">Add</button></nav>
+    <div data-testid="studio-sheet" data-view="sections"><div data-testid="studio-sheet-body" data-at="0,380,375,380">
+      <button data-testid="studio-add-door" data-door="sections" data-at="12,420,160,56">Ready</button>
+    </div></div>`);
+  host.querySelector('[data-testid="studio-phone-tab-add"]')!.addEventListener("click", () => host.querySelector('[data-testid="studio-sheet"]')!.setAttribute("data-view", "add"));
+  const onEnd = vi.fn();
+  render(<GuideTour task="section" picked={null} onEnd={onEnd} />);
+  await frame();
+  const tour = screen.getByTestId("studio-tour");
+  expect(tour.dataset.step).toBe("1");
+  expect(screen.getByTestId("studio-tour-ring").getAttribute("style")).toContain("left: -4px; top: 756px");
+  fireEvent.click(host.querySelector('[data-testid="studio-phone-tab-add"]')!);
+  await frame();
+  await frame();
+  expect(tour.dataset.step).toBe("2");
+  expect(screen.getByTestId("studio-tour-ring").getAttribute("style")).toContain("left: 8px; top: 416px");
+  // The Add sheet open already when it starts: its first note passed, as the panel's is.
+  cleanup();
+  render(<GuideTour task="section" picked={null} onEnd={vi.fn()} />);
+  await frame();
+  expect(screen.getByTestId("studio-tour").dataset.step).toBe("2");
+});

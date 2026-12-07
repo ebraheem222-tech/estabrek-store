@@ -269,16 +269,17 @@ test("not with two picked, in focus mode or on a phone; in the two columns too",
   if (await floating.count()) expect(touch(await boxOf(bar(two)), await boxOf(floating))).toBe(false);
   await two.close();
 
-  // A phone has its own bar under the page.
+  // A phone has the same actions on its own bar under the page (plan ر8), not over the element.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const phone = await context.newPage();
   await phone.goto(ONE);
   await expect(phone.getByTestId("studio-phone-bar")).toBeVisible({ timeout: 120_000 });
   await expect(phone.getByTestId("studio-waiting")).toHaveCount(0, { timeout: 90_000 });
-  await phone.getByTestId("studio-phone-tab-layers").tap();
+  await phone.getByTestId("studio-phone-tab-sections").tap();
   await phone.locator('[data-testid="studio-layer"][data-node="h-1"]').tap();
   await expect(phone.getByTestId("studio-bar-name")).toBeVisible();
-  await expect(bar(phone)).toHaveCount(0);
+  await expect(bar(phone)).toHaveAttribute("data-place", "dock");
+  expect(await phone.getByTestId("studio-phone-bar").getByTestId("studio-elbar").count()).toBe(1);
   await context.close();
 });
 
