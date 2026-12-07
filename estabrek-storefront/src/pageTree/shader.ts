@@ -4,7 +4,9 @@
  * the shader, its colours (a theme colour's name or a #hex; empty: the shader's own), its rainbow (for the ones
  * drawn in one), its speed, whether it follows the pointer, its film grain, and a veil that keeps words on it
  * readable. Safe, bounded data; the shop draws it (ShaderView.tsx), the admin's panel sets it.
+ * Or one the background maker made: kind "recipe" and its recipe (shaderRecipe.ts), with the same settings.
  */
+import { recipeOf, type ShaderRecipe } from "./shaderRecipe";
 export const SHADER_KIND_LIST = [
   "aurora", "plasma", "ocean", "ink", "caustic", "chrome", "hole", "portal", "synth", "terrain", "rift",
   "sun", "mesh", "dither", "bubbles", "cells", "kaleido", "mandel", "oil", "raymarch", "tunnel", "gem",
@@ -19,7 +21,9 @@ export const SHADER_KIND_LIST = [
 ] as const;
 export type ShaderKind = (typeof SHADER_KIND_LIST)[number];
 export type ShaderSpec = {
-  kind: ShaderKind;
+  /** "recipe": one the background maker made (shaderRecipe.ts), drawn from its layers. */
+  kind: ShaderKind | "recipe";
+  recipe?: ShaderRecipe;
   bg?: string; c1?: string; c2?: string; c3?: string;
   /** Unset: the shader's own way (a rainbow for the ones drawn in one). */
   rainbow?: boolean;
@@ -35,8 +39,9 @@ const num = (raw: unknown, min: number, max: number, fallback: number) => (typeo
 export function shaderOf(raw: unknown): ShaderSpec | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
-  if (!(SHADER_KIND_LIST as readonly unknown[]).includes(r.kind)) return null;
-  const out: ShaderSpec = { kind: r.kind as ShaderKind, speed: num(r.speed, 0, 3, 1), mouse: r.mouse !== false, grain: num(r.grain, 0, 0.4, 0), veil: num(r.veil, 0, 0.85, 0) };
+  const recipe = r.kind === "recipe" ? recipeOf(r.recipe) : null;
+  if (r.kind === "recipe" ? !recipe : !(SHADER_KIND_LIST as readonly unknown[]).includes(r.kind)) return null;
+  const out: ShaderSpec = { kind: r.kind as ShaderKind | "recipe", ...(recipe ? { recipe } : {}), speed: num(r.speed, 0, 3, 1), mouse: r.mouse !== false, grain: num(r.grain, 0, 0.4, 0), veil: num(r.veil, 0, 0.85, 0) };
   for (const k of ["bg", "c1", "c2", "c3"] as const) {
     const c = safeColor(r[k]);
     if (c) out[k] = c;

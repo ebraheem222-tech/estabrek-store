@@ -756,6 +756,32 @@ export const SHADER_KINDS = [
 ] as const;
 
 /**
+ * A background the editor's maker made (kind "recipe"): seven layers, each one of the shop's written pieces (its
+ * pageTree/shaderRecipe.ts RECIPE_LAYERS, the same lists), a seed and a size. Names only, never code: whatever is
+ * saved is something the shop can draw.
+ */
+export const SHADER_RECIPE_LAYERS = {
+  base: ["fog", "cells", "waves", "rings", "stripes", "rays", "blobs", "plasma", "marble", "ridges", "grid"],
+  warp: ["none", "swirl", "kaleido", "tunnel", "ripple", "flow", "polar", "mirror", "fractal"],
+  pattern: ["none", "tiles", "dots", "hex", "scan", "lines", "bands", "weave", "hatch"],
+  palette: ["shop", "gradient", "rainbow", "metal", "duo", "neon", "pastel", "ink"],
+  motion: ["drift", "spin", "pulse", "rise", "sway", "orbit", "breathe", "still"],
+  pointer: ["none", "lens", "push", "twist", "ripple", "light", "reveal"],
+  finish: ["none", "glow", "vignette", "sparkle", "posterize", "soft", "duotone", "sheen"],
+} as const;
+const ShaderRecipeSpec = z.object({
+  base: z.enum(SHADER_RECIPE_LAYERS.base),
+  warp: z.enum(SHADER_RECIPE_LAYERS.warp),
+  pattern: z.enum(SHADER_RECIPE_LAYERS.pattern),
+  palette: z.enum(SHADER_RECIPE_LAYERS.palette),
+  motion: z.enum(SHADER_RECIPE_LAYERS.motion),
+  pointer: z.enum(SHADER_RECIPE_LAYERS.pointer),
+  finish: z.enum(SHADER_RECIPE_LAYERS.finish),
+  seed: z.number().int().min(0).max(99999),
+  scale: z.number().finite().min(0.4).max(3),
+}).strict();
+
+/**
  * A WebGL scene the owner builds in the editor (the shop's pageTree/glScene.ts, the same lists in the same order):
  * up to four layers of particles, each holding forms it may morph between or moving in a flow, over a background.
  */
@@ -1277,15 +1303,17 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     // the colours instead (rainbow false), its speed, following the pointer, film grain, a veil for the words on it.
     // A WebGL scene the owner built (particles in forms and flows), behind its content.
     gl: GlSceneSpec.optional(),
+    // Or one the editor's background maker made: kind "recipe" with its recipe (and only then a recipe).
     shader: z.object({
-      kind: z.enum(SHADER_KINDS),
+      kind: z.union([z.enum(SHADER_KINDS), z.literal("recipe")]),
+      recipe: ShaderRecipeSpec.optional(),
       bg: color.optional(), c1: color.optional(), c2: color.optional(), c3: color.optional(),
       rainbow: z.boolean().optional(),
       speed: z.number().finite().min(0).max(3).optional(),
       mouse: z.boolean().optional(),
       grain: z.number().finite().min(0).max(0.4).optional(),
       veil: z.number().finite().min(0).max(0.85).optional(),
-    }).optional(),
+    }).refine((s) => (s.kind === "recipe") === Boolean(s.recipe), { message: "A made background (kind recipe) and only it has a recipe", path: ["recipe"] }).optional(),
     // Held on the screen while the page scrolls, then the section after it slides up over it from below
     // (a curtain): `hold` = screens it stays first; `under` = what it does while it's covered; `phone`
     // false = not on phones.

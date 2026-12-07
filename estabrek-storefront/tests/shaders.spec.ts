@@ -24,7 +24,7 @@ test("a section's shader runs near the screen, in the owner's colours, behind it
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await showSections(page, [section("a", { kind: "aurora" }), section("b", { kind: "aurora", bg: "#000000", c1: "#16a34a", c2: "#16a34a", c3: "#16a34a" }), section("c", { kind: "tunnel", rainbow: false, veil: 0.5, grain: 0.2 }), section("d", { kind: "koi", c1: "#16a34a" })]);
+  await showSections(page, [section("a", { kind: "aurora" }), section("b", { kind: "aurora", bg: "#000000", c1: "#16a34a", c2: "#16a34a", c3: "#16a34a" }), section("c", { kind: "tunnel", rainbow: false, veil: 0.5, grain: 0.2 }), section("d", { kind: "koi", c1: "#16a34a" }), section("e", { kind: "recipe", recipe: { base: "fog", warp: "swirl", pattern: "none", palette: "gradient", motion: "drift", pointer: "light", finish: "vignette", seed: 4821, scale: 1.4 }, c1: "#16a34a" })]);
   await page.context().addCookies([{ name: "shop-lang", value: "en", url: SITE }]);
   await page.goto("/library-demo");
   const a = page.locator('[data-pt-shader="aurora"]').first();
@@ -60,6 +60,10 @@ test("a section's shader runs near the screen, in the owner's colours, behind it
   await page.mouse.down();
   await page.mouse.up();
   expect(await k.locator("canvas").count()).toBe(1);
+  // One the background maker made: drawn from its layers by the same host.
+  const made = page.locator('[data-pt-shader="recipe"]');
+  await made.scrollIntoViewIfNeeded();
+  await expect(made).toHaveAttribute("data-shader-state", "running");
   expect(errors).toEqual([]);
 
   // Less motion: one still frame.
@@ -96,4 +100,16 @@ test("from the editor: a section's WebGL background picked from its panel, shown
   await expect.poll(async () => ((await draft()).children as any[]).find((n) => n.id === sec.id).props.shader).toEqual({ kind: "ocean", c1: "accent" });
   await panel.getByTestId("studio-shader-remove").click();
   await expect.poll(async () => ((await draft()).children as any[]).find((n) => n.id === sec.id).props.shader).toBeUndefined();
+  // Made rather than picked: «Surprise me», then one like it; the preview draws each.
+  const shaderNow = async () => ((await draft()).children as any[]).find((n) => n.id === sec.id).props.shader;
+  await panel.getByTestId("studio-recipe-surprise").click();
+  await expect.poll(async () => (await shaderNow())?.kind).toBe("recipe");
+  const first = await shaderNow();
+  await expect(panel.getByTestId("studio-recipe-picture")).toHaveAttribute("data-drawn", "", { timeout: 30_000 });
+  await ready();
+  await expect(page.frameLocator('[data-testid="studio-frame"]').locator(`[data-tree-node="${sec.id}"] [data-pt-shader="recipe"]`)).toHaveCount(1, { timeout: 60_000 });
+  await panel.getByTestId("studio-recipe-similar").click();
+  await expect.poll(async () => JSON.stringify((await shaderNow())?.recipe)).not.toBe(JSON.stringify(first.recipe));
+  await panel.getByTestId("studio-shader-remove").click();
+  await expect.poll(shaderNow).toBeUndefined();
 });
