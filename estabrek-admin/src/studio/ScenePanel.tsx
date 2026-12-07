@@ -3,17 +3,22 @@ import type { PageDraftOp, PageTreeNode } from "../api/pages.api";
 import { tr } from "../lib/words";
 import { drawScene } from "../../../estabrek-storefront/src/pageTree/sceneCanvas";
 import { sceneOf } from "../../../estabrek-storefront/src/pageTree/scene";
+import { sceneRecipeOf } from "../../../estabrek-storefront/src/pageTree/sceneRecipe";
 import { Range } from "./LookPanels";
 import { ColourPick } from "./StudioTreePanels";
 
 import { SCENE_GROUPS } from "./sceneKinds";
+import { SceneMaker } from "./SceneMaker";
+import { sceneRecipeName } from "./sceneRecipeNames";
+import { say } from "./say";
 
 export { SCENE_GROUPS };
 
 const inTests = () => typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent);
 
-/** A small picture of a background, drawn once it scrolls into sight; it moves while the pointer rests on it. */
-export function SceneThumb({ kind, moving }: { kind: string; moving: boolean }) {
+/** A small picture of a background, drawn once it scrolls into sight; it moves while the pointer rests on it.
+ *  `recipe`: a made one's layers (kind "recipe"). */
+export function SceneThumb({ kind, moving, recipe }: { kind: string; moving: boolean; recipe?: unknown }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
@@ -24,7 +29,7 @@ export function SceneThumb({ kind, moving }: { kind: string; moving: boolean }) 
     return () => io.disconnect();
   }, [seen]);
   useEffect(() => {
-    const canvas = ref.current, spec = sceneOf({ kind, amount: 40 });
+    const canvas = ref.current, spec = sceneOf({ kind, recipe, amount: 40 });
     if (!canvas || !spec || !seen || inTests()) return;
     let ctx: CanvasRenderingContext2D | null = null;
     try { ctx = canvas.getContext("2d"); } catch { ctx = null; }
@@ -38,7 +43,7 @@ export function SceneThumb({ kind, moving }: { kind: string; moving: boolean }) 
     const tick = (now: number) => { if (!start) start = now; paint(2.4 + (now - start) / 1000); frame = requestAnimationFrame(tick); };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [kind, moving, seen]);
+  }, [kind, moving, seen, recipe]);
   return <canvas ref={ref} aria-hidden="true" className="block h-[54px] w-full rounded-md bg-[#17141f]" />;
 }
 
@@ -51,15 +56,21 @@ export function ScenePanel({ node, busy, onOps }: { node: PageTreeNode; busy: bo
   const [q, setQ] = useState("");
   const find = q.trim().toLowerCase();
   const current = SCENE_GROUPS.flatMap(g => g.kinds).find(([k]) => k === scene?.kind);
+  // One the scene maker made (kind "recipe"), rather than one of the hundred.
+  const recipe = scene?.kind === "recipe" ? sceneRecipeOf(scene.recipe) : null;
+  // One of the hundred picked: the settings stay, a made one's layers go.
+  const pick = (kind: string) => { const rest = { ...scene }; delete rest.recipe; save({ amount: 32, speed: 1, intensity: 1, interactive: false, ...rest, kind }); };
   return (
     <div className="space-y-2.5 rounded-xl border border-white/8 p-3" data-testid="studio-scene">
       <div className="flex items-center justify-between gap-2">
         <div className="text-xs font-medium text-white/70">{tr("مشهد خلفية القسم", "Section background scene")}</div>
         <span className="text-[10px] text-white/40">{tr("100 خلفية متحركة", "100 moving backgrounds")}</span>
       </div>
+      {/* Made rather than picked: above the hundred, with the same settings. */}
+      <SceneMaker now={scene} recipe={recipe} busy={busy} save={save} />
       {/* The chosen background and its settings come first, so they never sit below a hundred tiles. */}
       {scene ? <div className="space-y-2 rounded-lg bg-white/4 p-2" data-testid="studio-scene-settings">
-        <div className="text-[11px] text-white/70">{tr("المختار:", "Chosen:")} <span className="text-white">{current ? current[1]() : String(scene.kind)}</span></div>
+        <div className="text-[11px] text-white/70">{tr("المختار:", "Chosen:")} <span className="text-white">{recipe ? say(sceneRecipeName(recipe)) : current ? current[1]() : String(scene.kind)}</span></div>
         <ColourPick label={tr("لون المشهد", "Scene colour")} value={scene.color ?? "accent"} busy={busy} onPick={(color) => save({ ...scene, color: color ?? undefined })} testId="studio-scene-color" />
         <ColourPick label={tr("اللون الثاني للمشهد", "Scene secondary colour")} value={scene.secondary ?? "text"} busy={busy} onPick={(secondary) => save({ ...scene, secondary: secondary ?? undefined })} testId="studio-scene-secondary" />
         <Range label={tr("كمية عناصر المشهد", "Scene amount")} value={typeof scene.amount === "number" ? scene.amount : 32} min={8} max={100} busy={busy} onSave={(amount) => save({ ...scene, amount })} testId="studio-scene-amount" />
@@ -79,7 +90,7 @@ export function ScenePanel({ node, busy, onOps }: { node: PageTreeNode; busy: bo
               <h4 className="mb-1 text-[10px] font-medium text-white/50">{g.title()} <span className="text-white/30">· {kinds.length}</span></h4>
               <div className="grid grid-cols-3 gap-1">
                 {kinds.map(([kind, name]) => (
-                  <button type="button" key={kind} disabled={busy} aria-pressed={scene?.kind === kind} data-scene-kind={kind} title={name()} onPointerEnter={() => setResting(kind)} onPointerLeave={() => setResting(r => (r === kind ? null : r))} onClick={() => save({ amount: 32, speed: 1, intensity: 1, interactive: false, ...scene, kind })} className={`overflow-hidden rounded-lg p-1 text-center text-[10px] disabled:opacity-40 ${scene?.kind === kind ? "bg-accent-500/30 text-white ring-1 ring-accent-400" : "bg-white/5 text-white/70 hover:bg-white/10"}`}>
+                  <button type="button" key={kind} disabled={busy} aria-pressed={scene?.kind === kind} data-scene-kind={kind} title={name()} onPointerEnter={() => setResting(kind)} onPointerLeave={() => setResting(r => (r === kind ? null : r))} onClick={() => pick(kind)} className={`overflow-hidden rounded-lg p-1 text-center text-[10px] disabled:opacity-40 ${scene?.kind === kind ? "bg-accent-500/30 text-white ring-1 ring-accent-400" : "bg-white/5 text-white/70 hover:bg-white/10"}`}>
                     <SceneThumb kind={kind} moving={resting === kind} />
                     <span className="mt-1 block truncate">{name()}</span>
                   </button>

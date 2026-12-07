@@ -822,6 +822,36 @@ export const SCENE_KINDS = [
   "pixels", "blocks", "planes", "dandelion", "feathers", "linewaves", "blobs", "embers", "gears", "wavefield", "terrain",
 ] as const;
 
+/**
+ * A drawn scene the editor's scene maker made (kind "recipe"): nine layers, each one of the shop's written pieces (its
+ * pageTree/sceneRecipe.ts SCENE_LAYERS, the same lists), a seed and a size. Names only, never code: whatever is saved
+ * is something the shop can draw.
+ */
+export const SCENE_RECIPE_LAYERS = {
+  shape: ["dot", "ring", "star", "spark", "heart", "petal", "leaf", "diamond", "triangle", "square", "hex", "plus", "dash", "crescent", "drop", "flake"],
+  layout: ["scatter", "grid", "brick", "rings", "spiral", "waves", "burst", "frame", "diagonal"],
+  motion: ["float", "fall", "rise", "drift", "circle", "swirl", "pulse", "sway", "twinkle", "zoom", "still"],
+  turn: ["none", "tilt", "spin", "rock", "flip"],
+  look: ["fill", "line", "soft", "glow", "both"],
+  sizes: ["mixed", "even", "depth", "giants"],
+  extra: ["none", "lines", "trail", "echo"],
+  pointer: ["none", "push", "pull", "parallax", "grow", "swirl"],
+  colours: ["two", "one", "accent", "split"],
+} as const;
+const SceneRecipeSpec = z.object({
+  shape: z.enum(SCENE_RECIPE_LAYERS.shape),
+  layout: z.enum(SCENE_RECIPE_LAYERS.layout),
+  motion: z.enum(SCENE_RECIPE_LAYERS.motion),
+  turn: z.enum(SCENE_RECIPE_LAYERS.turn),
+  look: z.enum(SCENE_RECIPE_LAYERS.look),
+  sizes: z.enum(SCENE_RECIPE_LAYERS.sizes),
+  extra: z.enum(SCENE_RECIPE_LAYERS.extra),
+  pointer: z.enum(SCENE_RECIPE_LAYERS.pointer),
+  colours: z.enum(SCENE_RECIPE_LAYERS.colours),
+  seed: z.number().int().min(0).max(99999),
+  size: z.number().finite().min(0.4).max(3),
+}).strict();
+
 const none = z.object({});
 /** A slider's shapes, arrows and dots (the shop draws them: pageTree/sliderLookCss.ts). */
 export const SLIDER_LOOKS = ["plain", "rounded", "card", "frame", "polaroid", "arch", "circle", "blob", "ticket", "film", "phone", "browser", "tilt", "stack", "peek", "trio"] as const;
@@ -1289,14 +1319,17 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     bleed: z.boolean().optional(), // its ground spans the whole screen on the store (the page drops its side margins)
     edges: NodeEdges.optional(),
     particles: z.object({ kind: z.enum(PARTICLES), color: color.optional(), amount: z.number().min(0.2).max(3).optional(), speed: z.number().min(0.2).max(3).optional() }).optional(),
+    // One of the hundred drawn scenes, or one the editor's scene maker made: kind "recipe" with its recipe (and only
+    // then a recipe).
     scene: z.object({
-      kind: z.enum(SCENE_KINDS),
+      kind: z.union([z.enum(SCENE_KINDS), z.literal("recipe")]),
+      recipe: SceneRecipeSpec.optional(),
       color: color.optional(), secondary: color.optional(),
       amount: z.number().int().min(8).max(100).default(32),
       speed: z.number().finite().min(0).max(3).default(1),
       intensity: z.number().finite().min(0).max(2).default(1),
       interactive: z.boolean().default(false),
-    }).optional(),
+    }).refine((s) => (s.kind === "recipe") === Boolean(s.recipe), { message: "A made scene (kind recipe) and only it has a recipe", path: ["recipe"] }).optional(),
     // Pictures left along the pointer's way over it (the theme library's cursor trail): up to eight, and their size.
     trail: z.object({ images: z.array(src).min(1).max(8), size: z.number().int().min(80).max(280).optional() }).optional(),
     // A WebGL background from the theme library: its colours (unset: the shader's own), a rainbow one drawn in
