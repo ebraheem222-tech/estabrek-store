@@ -44,7 +44,7 @@ export function ActRail({ act, open, onAct }: { act: Act; open: boolean; onAct: 
 }
 
 /** The panel's head: what it is showing, a way back to what it showed before, and folding it away. */
-export function ActHead({ act, back, onBack, onFold, children }: { act: Act; back?: Act | null; onBack?: () => void; onFold: () => void; children?: React.ReactNode }) {
+export function ActHead({ act, title, back, onBack, onFold, children }: { act: Act; title?: string; back?: Act | null; onBack?: () => void; onFold: () => void; children?: React.ReactNode }) {
   const [, name, hint] = ACT_WORDS[act];
   return (
     <div className="flex shrink-0 items-center gap-1 border-b border-white/8 px-2 py-1.5" data-testid="studio-panel-head">
@@ -53,7 +53,7 @@ export function ActHead({ act, back, onBack, onFold, children }: { act: Act; bac
           <span className="inline-block ltr:-scale-x-100" aria-hidden="true">→</span> {say(ACT_WORDS[back][1])}
         </button>
       ) : null}
-      <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-white/85" title={say(hint)}>{say(name)}</h2>
+      <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-white/85" title={title ?? say(hint)}>{title ?? say(name)}</h2>
       {children}
       <button type="button" onClick={onFold} className="grid h-6 w-6 place-items-center rounded-lg text-white/50 hover:bg-white/6 hover:text-white" title={say("طيّ اللوحة: الصفحة بتاخد المكان|Fold the panel away: the page takes the room|קיפול הלוח: הדף מקבל את המקום")} aria-label={say("طيّ اللوحة|Fold the panel|קיפול הלוח")} data-testid="studio-panel-fold">
         <span className="inline-block ltr:-scale-x-100" aria-hidden="true">⇥</span>

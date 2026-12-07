@@ -398,6 +398,9 @@ test("opening a shared header starts a distinct preview session with isolated un
   await page.getByTestId("studio-prop-text").fill("Changed original document"); await page.getByTestId("studio-prop-text").blur();
   await expect(page.getByTestId("studio-undo")).toBeEnabled();
   await expect(page.getByTestId("studio-refresh-view")).toBeEnabled();
+  // The headline's own bar (plan ر6) stands over the header: its ✕ puts it away for the headline, to reach what is under it.
+  await page.getByTestId("studio-elbar-hide").click();
+  await expect(page.getByTestId("studio-elbar")).toHaveCount(0);
   await clickPart(page, '.atelier-header .atelier-desktop-nav a');
   await page.getByTestId("studio-region-edit").click();
   await expect(page.getByTestId("studio-frame")).toHaveAttribute("src", /token=good-owned-header/);

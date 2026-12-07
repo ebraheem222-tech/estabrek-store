@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EditorPrefsBody } from "./editorPrefs.js";
 
 export const UpdateProfileBody = z.object({
   name: z.string().min(1).optional(),
@@ -7,6 +8,8 @@ export const UpdateProfileBody = z.object({
   secondPhone: z.string().nullable().optional(),
   /** The admin's language for this member; null = the store's main language. */
   locale: z.enum(["ar", "en", "he"]).nullable().optional(),
+  /** The page editor as this member keeps it (editorPrefs.ts): the keys sent replace theirs, the others stay. */
+  editor: EditorPrefsBody.optional(),
 });
 
 export const EmailChangeRequestBody = z.object({
