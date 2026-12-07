@@ -1,6 +1,6 @@
 name: Storefront and admin tests
 # The shop's browser tests (Playwright, against the test API in tests/catalog-server.mjs and the admin's editor
-# test page) and the admin's own tests, on every pull request and on main. The shop's suite is split in four
+# test page) and the admin's own tests, on every pull request and on main. The shop's suite is split in eight
 # parts that run side by side, each with its own servers.
 on:
   push:
@@ -21,13 +21,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   storefront:
-    name: storefront (part ${{ matrix.shard }} of 4)
+    name: storefront (part ${{ matrix.shard }} of 8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # Eight parts, so that a part still ends well inside its hour when a long editor test fails all three of
+        # its tries (in four parts that alone added twenty minutes and the part was cut off). The count is written
+        # in three places: here, in the job's name and after --shard=.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     defaults:
       run:
         working-directory: estabrek-storefront
@@ -55,7 +58,7 @@ jobs:
         # Next 16 writes each route's types (params as promises) first, so the check covers them too.
         run: npx next typegen && npx tsc --noEmit -p .
       - name: Browser tests
-        run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=line
+        run: npx playwright test --shard=${{ matrix.shard }}/8 --reporter=line
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
