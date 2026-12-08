@@ -45,14 +45,15 @@ const photo = (c: ThumbColours) =>
 /** A live background's picture: a shader's drawn once, a drawn background's moving while the pointer rests, particles' mark. */
 function LiveSample({ look, colours, moving }: { look: Ready; colours: ThumbColours; moving: boolean }) {
   const shader = (look.props?.shader as { kind?: ShaderKind } | undefined)?.kind;
-  const scene = (look.props?.scene as { kind?: string } | undefined)?.kind;
+  const drawn = look.props?.scene as { kind?: string; recipe?: unknown } | undefined;
+  const scene = drawn?.kind;
   const [pic, setPic] = useState<string | null>(null);
   useEffect(() => {
     if (!shader || pic) return;
     // One at a time, after the tiles show, in the panels' shared line (the 72 shaders would hold up the editor drawn at once).
     return pictureLater(shader, setPic);
   }, [shader, pic]);
-  if (scene) return <div className="absolute inset-0 grid place-items-center bg-[#17141f] p-1"><SceneThumb kind={scene} moving={moving} /></div>;
+  if (scene) return <div className="absolute inset-0 grid place-items-center bg-[#17141f] p-1"><SceneThumb kind={scene} recipe={drawn?.recipe} moving={moving} /></div>;
   return (
     <div className="absolute inset-0 grid place-items-center text-2xl" style={pic ? { background: `center/cover url(${pic})` } : { background: `radial-gradient(circle at 30% 30%, ${colours.accent}, ${colours.text})`, color: "#fff" }}>
       {pic ? null : <span aria-hidden="true">{liveMark(look)}</span>}

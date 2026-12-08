@@ -93,6 +93,39 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
   });
 
+  test("the background maker's words: takes of known pieces and colours, behind the page writer's switch; the same words asked once", async () => {
+    const background = (words: unknown) => request(app).post("/v1/admin/ai-pages/background").send({ words });
+    expect((await background("سما بنفسجية").expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+    await background("x").expect(400);
+    await background("ب".repeat(301)).expect(400);
+    await background(7).expect(400);
+    expect(seen.length).toBe(0);
+
+    const purple = { base: "fog", warp: "polar", pattern: "none", palette: "gradient", motion: "drift", pointer: "none", finish: "sparkle", scale: 1.2, bg: "#0b0618", c1: "#8b5cf6", c2: "#c084fc", c3: "#f0abfc" };
+    answer = () => ({ options: [purple, { base: "<script>", finish: "sparkle" }, { ...purple, base: "plasma", palette: "uniform vec3 x;", bg: "purple" }] });
+    const made = await background("  سما بنفسجية ونجوم بتلمع ").expect(200);
+    expect(made.body).toEqual({
+      options: [
+        { layers: { base: "fog", warp: "polar", pattern: "none", palette: "gradient", motion: "drift", pointer: "none", finish: "sparkle" }, colours: { bg: "#0b0618", c1: "#8b5cf6", c2: "#c084fc", c3: "#f0abfc" }, scale: 1.2 },
+        { layers: { base: "plasma", warp: "polar", pattern: "none", motion: "drift", pointer: "none", finish: "sparkle" }, scale: 1.2 },
+      ],
+    });
+    expect(seen.at(-1)!.system).toContain("\n    sparkle: ");
+    expect(seen.at(-1)!.user).toContain("Description: سما بنفسجية ونجوم بتلمع\n");
+    // The same words again (another press) cost nothing: the editor gives each take another pattern.
+    expect((await background("سما بنفسجية ونجوم بتلمع").expect(200)).body).toEqual(made.body);
+    expect(seen.length).toBe(1);
+
+    // Nothing usable back: said, and not kept, so the next press asks again.
+    answer = () => ({ options: [{ base: "lava" }] });
+    expect((await background("بحر هادي").expect(502)).body.error).toBe("AI_EMPTY");
+    await background("بحر هادي").expect(502);
+    expect(seen.length).toBe(3);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(3);
+  });
+
   test("a theme library piece's words in another of the store's languages: a batch in, the same keys out; off until switched on", async () => {
     const piece = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/piece").send(body);
     const texts = { "0": "Get notified", "1": "Bag [", "2": "Close ×", "3": "XL", "4": "014" };

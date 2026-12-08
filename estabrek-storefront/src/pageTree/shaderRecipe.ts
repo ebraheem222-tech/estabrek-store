@@ -124,8 +124,9 @@ export function similarRecipe(r: ShaderRecipe, rnd: () => number): ShaderRecipe 
 export const recipeDiff = (a: ShaderRecipe, b: ShaderRecipe) => RECIPE_LAYER_LIST.filter((l) => a[l] !== b[l]);
 
 export type RecipeColours = { bg: string; c1: string; c2: string; c3: string };
-const hex = (h: number, s: number, l: number) => {
-  // HSL to #rrggbb.
+/** A colour by its hue (degrees), saturation and lightness (0–1), as #rrggbb. */
+export const hslHex = (h: number, s: number, l: number) => {
+  h = ((h % 360) + 360) % 360;
   const k = (n: number) => (n + h / 30) % 12;
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
@@ -139,9 +140,9 @@ export function recipeColours(rnd: () => number): RecipeColours {
   const [a, b] = ways[Math.floor(rnd() * ways.length)];
   const s = 0.6 + rnd() * 0.3;
   if (rnd() < 0.78) {
-    return { bg: hex((h + 200) % 360, 0.35 + rnd() * 0.25, 0.04 + rnd() * 0.05), c1: hex(h, s, 0.52 + rnd() * 0.1), c2: hex((h + a) % 360, s, 0.55 + rnd() * 0.1), c3: hex((h + b) % 360, s * 0.9, 0.62 + rnd() * 0.12) };
+    return { bg: hslHex((h + 200) % 360, 0.35 + rnd() * 0.25, 0.04 + rnd() * 0.05), c1: hslHex(h, s, 0.52 + rnd() * 0.1), c2: hslHex((h + a) % 360, s, 0.55 + rnd() * 0.1), c3: hslHex((h + b) % 360, s * 0.9, 0.62 + rnd() * 0.12) };
   }
-  return { bg: hex(h, 0.3 + rnd() * 0.2, 0.93 + rnd() * 0.04), c1: hex(h, s, 0.42 + rnd() * 0.08), c2: hex((h + a) % 360, s, 0.48 + rnd() * 0.08), c3: hex((h + b) % 360, s * 0.85, 0.36 + rnd() * 0.1) };
+  return { bg: hslHex(h, 0.3 + rnd() * 0.2, 0.93 + rnd() * 0.04), c1: hslHex(h, s, 0.42 + rnd() * 0.08), c2: hslHex((h + a) % 360, s, 0.48 + rnd() * 0.08), c3: hslHex((h + b) % 360, s * 0.85, 0.36 + rnd() * 0.1) };
 }
 /** A recipe's own colours (when the owner set none): from its seed, so it always draws the same. */
 export const recipeOwnColours = (r: ShaderRecipe) => recipeColours(seeded(r.seed * 31 + 5));

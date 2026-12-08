@@ -31,6 +31,77 @@ test("all section scenes paint distinct still backgrounds without blocking merch
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("a scene the editor's maker made is drawn by the shop from its layers: moving, and still for less motion", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/en/scene-demo");
+  const made = page.locator('canvas[data-pt-scene="recipe"]');
+  await made.scrollIntoViewIfNeeded();
+  await expect(made).toHaveAttribute("data-scene-state", "running");
+  await expect(made).toHaveAttribute("aria-hidden", "true");
+  await expect(made).toHaveCSS("pointer-events", "none");
+  const picture = () => made.evaluate((el: HTMLCanvasElement) => {
+    const image = el.getContext("2d")!.getImageData(0, 0, el.width, el.height);
+    let painted = 0;
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i] > 0) painted++;
+    return { share: painted / (image.data.length / 4), image: el.toDataURL() };
+  });
+  const first = await picture();
+  // Its pieces are there, with room left for the section's words.
+  expect(first.share).toBeGreaterThan(0.004);
+  expect(first.share).toBeLessThan(0.6);
+  // It moves (the pointer keeps the page from resting meanwhile).
+  let step = 0;
+  await expect.poll(async () => { await page.mouse.move(40 + (step++ % 5) * 9, 60); return (await picture()).image; }, { timeout: 20_000 }).not.toBe(first.image);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(made).toHaveAttribute("data-scene-state", "static");
+  const still = (await picture()).image;
+  await page.mouse.move(300, 200);
+  await page.waitForTimeout(400);
+  expect((await picture()).image).toBe(still);
+  expect(errors).toEqual([]);
+});
+
+// The editor's own test page (estabrek-admin/tests/fixtures/editor-controls.tsx), with the shop in its preview.
+const editor = "http://127.0.0.1:5178/tests/fixtures/editor-controls.html?lang=en&editingRegression";
+
+test("from the editor: a section's scene made by the scene maker, changed by hand, shown in the preview", async ({ page }) => {
+  test.setTimeout(240_000);
+  const draft = () => page.evaluate(() => (window as any).__canvasHarness.getDraft().tree.root);
+  const ready = () => expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 90_000 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(editor);
+  await ready();
+  const sec = ((await draft()).children as any[]).find((n) => n.type === "section");
+  expect(sec).toBeTruthy();
+  await page.getByRole("tab", { name: "Layers", exact: true }).click();
+  await page.locator(`[data-testid="studio-layer"][data-node="${sec.id}"]`).click();
+  const panel = page.getByTestId("studio-scene");
+  await panel.scrollIntoViewIfNeeded();
+  const sceneNow = async () => ((await draft()).children as any[]).find((n) => n.id === sec.id).props.scene;
+  // Made rather than picked: «Surprise me», its picture in the panel and the scene itself in the preview.
+  await panel.getByTestId("studio-scene-recipe-surprise").click();
+  await expect.poll(async () => (await sceneNow())?.kind).toBe("recipe");
+  const first = await sceneNow();
+  expect(Object.keys(first.recipe).sort()).toEqual(["colours", "extra", "layout", "look", "motion", "pointer", "seed", "shape", "size", "sizes", "turn"]);
+  await expect(panel.getByTestId("studio-scene-recipe-picture")).toHaveAttribute("data-drawn", "", { timeout: 30_000 });
+  await ready();
+  await expect(page.frameLocator('[data-testid="studio-frame"]').locator(`[data-tree-node="${sec.id}"] canvas[data-pt-scene="recipe"]`)).toHaveCount(1, { timeout: 60_000 });
+  // One like it, then a layer by hand.
+  await panel.getByTestId("studio-scene-recipe-similar").click();
+  await expect.poll(async () => JSON.stringify((await sceneNow())?.recipe)).not.toBe(JSON.stringify(first.recipe));
+  const shape = (await sceneNow()).recipe.shape === "heart" ? "star" : "heart";
+  await panel.getByTestId("studio-scene-recipe-shape").selectOption(shape);
+  await expect.poll(async () => (await sceneNow())?.recipe?.shape).toBe(shape);
+  // One of the hundred after it: the made one's layers go, and gone in one press.
+  await panel.locator('[data-scene-kind="lanterns"]').click();
+  await expect.poll(async () => (await sceneNow())?.kind).toBe("lanterns");
+  expect((await sceneNow()).recipe).toBeUndefined();
+  await panel.getByRole("button", { name: "Remove scene" }).click();
+  await expect.poll(sceneNow).toBeUndefined();
+});
+
 test("native scene runtime pauses offscreen and hidden, freezes reduced motion, and disposes observers and frames", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setContent('<style>body{margin:0}section{position:relative;isolation:isolate;height:440px}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:#8b5cf6;border-color:#38bdf8}a{position:relative;z-index:1}</style><section><canvas></canvas><a href="#end">Content link</a></section><div style="height:2000px" id="end"></div>');

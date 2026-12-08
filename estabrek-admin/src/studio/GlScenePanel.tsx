@@ -1,8 +1,9 @@
 /**
  * «ابنِ مشهد WebGL»: the builder of a WebGL scene (the shop's pageTree/glScene.ts, drawn by glEngine.ts), for the
- * element `glScene` and for a section's background (`gl` on both). It starts from a ready design (each drawn here once,
- * as a picture, by the shop's own engine) or a surprise, then everything is the owner's:
- * - the background: a colour, a gradient, a glow, or one of the library's WebGL shaders;
+ * element `glScene` and for a section's background (`gl` on both). It starts from one the scene maker makes
+ * (GlMaker.tsx: a surprise, «متل هاد بس مختلف», each of its layers) or from a ready design (each drawn here once, as a
+ * picture, by the shop's own engine), then everything is the owner's:
+ * - the background: a colour, a gradient, a glow, one of the library's WebGL shaders, or one the background maker made;
  * - up to four layers of particles, each a form (a sphere, a galaxy, a globe, the owner's words or picture…) it may
  *   morph to others from, or a flow (rain, snow, fireworks, a warp…); how many, their size, sprite, colours, glow,
  *   place, and how they move (wander, waves, twinkle, breathing, turning, lines between them);
@@ -18,13 +19,15 @@ import {
   GL_BG_SHADERS, GL_CLICK, GL_COLOURING, GL_FLOWS, GL_FONTS, GL_FORMS, GL_LAYER_DEFAULT, GL_MAX_FORMS, GL_MAX_LAYERS, GL_MORPH_BY, GL_PICTURE_MODES, GL_POINTER, GL_SCROLL, GL_SPRITES,
   glSceneOf, isFlow, type GlShape,
 } from "../../../estabrek-storefront/src/pageTree/glScene";
-import { startGl, type Rgb } from "../../../estabrek-storefront/src/pageTree/glEngine";
 import { Range } from "./LookPanels";
 import { Field } from "./StudioPanels";
 import { Choice, ColourPick } from "./StudioTreePanels";
 import { SHADER_NAMES } from "./ShaderPanel";
 import { pictureLater } from "./shaderPictures";
-import { GL_PRESETS, randomScene, type GlPreset } from "./glPresets";
+import { GL_PRESETS, type GlPreset } from "./glPresets";
+import { GlMaker } from "./GlMaker";
+import { groundRecipe } from "./glMakerParts";
+import { glSnapshot } from "./glPictures";
 import { uploadImages } from "../api/uploads.api";
 import { DepthError, depthFile, estimateDepth } from "../lib/depth";
 import { say } from "./say";
@@ -79,39 +82,19 @@ const PICTURE_MODE_NAMES: Record<(typeof GL_PICTURE_MODES)[number], string> = {
   palette: "بألوانها الأساسية (بوستر)|In its main colours (a poster)|בצבעים העיקריים (פוסטר)",
 };
 const FONT_NAMES: Record<(typeof GL_FONTS)[number], string> = { page: "خط الصفحة|The page's font|גופן העמוד", sans: "بسيط|Plain|פשוט", serif: "كلاسيكي|Classic|קלאסי", mono: "آلة كاتبة|Typewriter|מכונת כתיבה", display: "عريض|Bold display|עבה" };
-const BG_NAMES: Array<[string, string]> = [["none", "شفافة (خلفية القسم)|See-through (the section's)|שקוף (של המקטע)"], ["color", "لون|A colour|צבע"], ["gradient", "تدرّج|A gradient|מעבר צבעים"], ["radial", "ضو بالنص|A glow in the middle|זוהר באמצע"], ["shader", "شيدر حيّ من المكتبة|A live shader from the library|שיידר חי מהספרייה"]];
+const BG_NAMES: Array<[string, string]> = [["none", "شفافة (خلفية القسم)|See-through (the section's)|שקוף (של המקטע)"], ["color", "لون|A colour|צבע"], ["gradient", "تدرّج|A gradient|מעבר צבעים"], ["radial", "ضو بالنص|A glow in the middle|זוהר באמצע"], ["shader", "شيدر حيّ من المكتبة|A live shader from the library|שיידר חי מהספרייה"], ["recipe", "خلفية معمولة (من مولّد الخلفيات)|A made background (by the background maker)|רקע שנוצר (במחולל הרקעים)"]];
 const DEFAULT_COLOURS = ["#8b5cf6", "#22d3ee", "#f472b6"];
 
 /* ---------------------------------------------------------------- pictures */
 
-const hex = (h: string): Rgb => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
-const asRgb = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? hex(v) : null);
 const pictures = new Map<string, string | null>();
 const queue: Array<() => void> = [];
 let drawing = false;
-/** A scene's picture: a few seconds of it, drawn on a small canvas by the shop's engine (one at a time). */
+/** A scene's picture: a few seconds of it, drawn on a small canvas by the shop's engine (glPictures.ts), one at a time. */
 function scenePicture(key: string, gl: Obj, lang: Lang, done: (url: string | null) => void) {
   if (pictures.has(key)) return done(pictures.get(key) ?? null);
   queue.push(() => {
-    let url: string | null = null;
-    try {
-      const spec = glSceneOf(gl, (t) => (t && typeof t === "object" ? String((t as Record<string, string>)[lang] ?? (t as Record<string, string>).en ?? "") : typeof t === "string" ? t : ""));
-      if (spec) {
-        const canvas = document.createElement("canvas");
-        canvas.width = 288;
-        canvas.height = 180;
-        const colours = { bg: [spec.bg.c1, spec.bg.c2, spec.bg.c3, spec.bg.c4].map(asRgb), layers: spec.layers.map((l) => [l.c1, l.c2, l.c3].map(asRgb)) };
-        const run = startGl(canvas, { ...spec, layers: spec.layers.map((l) => ({ ...l, count: Math.min(l.count, 6000) })) }, { colours, family: "system-ui, sans-serif", rtl: lang !== "en", preserve: true, dpr: 1 });
-        if (run) {
-          // A morphing design is caught on a whole form, not on its way between two.
-          run.warm(spec.morph.by === "auto" && spec.layers.some((l) => l.shapes.length > 1) ? Math.min(3, spec.morph.hold + 0.5) : 3);
-          url = canvas.toDataURL("image/jpeg", 0.8);
-          run.dispose();
-        }
-      }
-    } catch {
-      url = null;
-    }
+    const url = glSnapshot(gl, lang)?.url ?? null;
     pictures.set(key, url);
     done(url);
   });
@@ -218,18 +201,17 @@ export function GlScenePanel({ node, mode, lang, busy, onOps }: { node: PageTree
   const layer = layers[li];
   const shown = spec?.layers[li];
   const setLayer = (label: string, patch: Obj) => set(label, { layers: layers.map((l, i) => (i === li ? clean({ ...l, ...patch }) : l)) });
-  const usePreset = (gl: Obj, name: string) => {
+  /** A whole scene put in (a ready design, or one the maker made): the element gets a height when it has none. */
+  const putScene = (label: string, gl: Obj) => {
     setAt(0);
-    save(say(`تصميم جاهز: ${say(name)}|A ready design: ${say(name)}|עיצוב מוכן: ${say(name)}`), gl, mode === "element" && typeof props.height !== "number" ? { height: 480 } : {});
+    save(label, gl, mode === "element" && typeof props.height !== "number" ? { height: 480 } : {});
   };
+  const usePreset = (gl: Obj, name: string) => putScene(say(`تصميم جاهز: ${say(name)}|A ready design: ${say(name)}|עיצוב מוכן: ${say(name)}`), gl);
   const morphs = layers.some((l) => Array.isArray(l.shapes) && l.shapes.length > 1);
 
   const presets = (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className={head}>{say("ابدأ من تصميم جاهز|Start from a ready design|התחל מעיצוב מוכן")}</span>
-        <button type="button" className={btn} disabled={busy} onClick={() => usePreset(randomScene(), "فاجئني|Surprise me|הפתע אותי")} data-testid="studio-gl-random">🎲 {say("فاجئني|Surprise me|הפתע אותי")}</button>
-      </div>
+      <span className={head}>{say("أو ابدأ من تصميم جاهز|Or start from a ready design|או התחל מעיצוב מוכן")}</span>
       <div className="grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pe-1" data-testid="studio-gl-presets">
         {GL_PRESETS.map((p) => <PresetTile key={p.id} preset={p} lang={lang} busy={busy} onPick={() => usePreset(p.gl, p.name)} />)}
       </div>
@@ -245,18 +227,23 @@ export function GlScenePanel({ node, mode, lang, busy, onOps }: { node: PageTree
       {open ? (
         <>
           <p className="text-[10px] leading-4 text-white/40">{say("جزيئات بكرت الشاشة: أشكال بتتحوّل لبعض، كلامك وصورتك من نقاط، مطر وألعاب نارية… كلشي بتتحكم فيه، وبيتحرك مع الماوس والسكرول.|Particles drawn by the graphics card: forms that morph into each other, your words and picture in dots, rain and fireworks… all yours to set, moving with the pointer and the scroll.|חלקיקים שכרטיס המסך מצייר: צורות שהופכות זו לזו, המילים והתמונה שלך מנקודות, גשם וזיקוקים… הכל בשליטתך, זז עם העכבר והגלילה.")}</p>
+          <GlMaker raw={has ? raw : null} lang={lang} busy={busy} shapeNames={GL_SHAPE_NAMES} save={putScene} />
           {presets}
           {spec ? (
             <>
               {/* The background. */}
               <div className={sub} data-testid="studio-gl-bg">
                 <div className={head}>{say("الخلفية|The background|הרקע")}</div>
-                <Choice label="" value={spec.bg.kind as string} busy={busy} options={BG_NAMES.map(([k, n]) => [k, say(n)])} onPick={(kind) => setIn("bg", say("الخلفية|The background|הרקע"), { kind, ...(kind === "shader" && !obj(raw.bg).shader ? { shader: "aurora" } : {}) })} testId="studio-gl-bg-kind" />
-                {spec.bg.kind === "shader" ? (
+                <Choice label="" value={spec.bg.kind as string} busy={busy} options={BG_NAMES.map(([k, n]) => [k, say(n)])} onPick={(kind) => setIn("bg", say("الخلفية|The background|הרקע"), { kind, ...(kind === "shader" && !obj(raw.bg).shader ? { shader: "aurora" } : {}), recipe: kind === "recipe" ? obj(raw.bg).recipe ?? groundRecipe(Math.random) : undefined })} testId="studio-gl-bg-kind" />
+                {spec.bg.kind === "shader" || spec.bg.kind === "recipe" ? (
                   <>
-                    <div className="grid max-h-48 grid-cols-3 gap-1 overflow-y-auto pe-1">
-                      {GL_BG_SHADERS.map((k) => <ShaderTile key={k} kind={k} on={spec.bg.shader === k} busy={busy} onPick={() => setIn("bg", say("الشيدر|The shader|השיידר"), { shader: k })} />)}
-                    </div>
+                    {spec.bg.kind === "shader" ? (
+                      <div className="grid max-h-48 grid-cols-3 gap-1 overflow-y-auto pe-1">
+                        {GL_BG_SHADERS.map((k) => <ShaderTile key={k} kind={k} on={spec.bg.shader === k} busy={busy} onPick={() => setIn("bg", say("الشيدر|The shader|השיידר"), { shader: k })} />)}
+                      </div>
+                    ) : (
+                      <button type="button" className={btn} disabled={busy} onClick={() => setIn("bg", say("خلفية معمولة تانية|Another made background|רקע אחר שנוצר"), { recipe: groundRecipe(Math.random) })} data-testid="studio-gl-bg-remake">✨ {say("خلفية معمولة تانية|Another made background|רקע אחר שנוצר")}</button>
+                    )}
                     <Range label={say("سرعته|Its speed|המהירות שלו")} value={spec.bg.speed} min={0} max={3} step={0.1} busy={busy} onSave={(speed) => setIn("bg", say("سرعة الشيدر|Shader speed|מהירות השיידר"), { speed })} testId="studio-gl-bg-speed" />
                     {(["c1", "c2", "c3", "c4"] as const).map((k, i) => (
                       <ColourPick key={k} label={say(["أرضيته|Its ground|הרקע שלו", "لونه الأول|Its first colour|הצבע הראשון", "لونه التاني|Its second colour|הצבע השני", "لونه التالت|Its third colour|הצבע השלישי"][i])} value={spec.bg[k]} busy={busy} onPick={(v) => setIn("bg", say("ألوان الشيدر|Shader colours|צבעי השיידר"), { [k]: v ?? undefined })} testId={`studio-gl-bg-${k}`} />

@@ -253,3 +253,136 @@ test("maths and physics: an attractor with bloom, pendulums a hair apart part wa
   expect(lit).toBeGreaterThan(200);
   await still.close();
 });
+
+test("a made background under the particles: the background maker's recipe drawn by the scene, moving, and still for less motion", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const problems: string[] = [];
+  page.on("console", (m) => { if (/INVALID_OPERATION|Feedback loop|ERROR: 0:/i.test(m.text())) problems.push(m.text()); });
+  page.on("pageerror", (e) => problems.push(String(e)));
+  const recipe = { base: "marble", warp: "flow", pattern: "none", palette: "gradient", motion: "drift", pointer: "none", finish: "none", seed: 4821, scale: 1.2 };
+  // Particles too faint to see: what is looked at is the background alone.
+  const faint = [{ shapes: ["cloud"], count: 50, size: 0.5, opacity: 0.05 }];
+  const colours = { c1: "#05050b", c2: "#3b2a6e", c3: "#1f6f8b", c4: "#c084fc" };
+  await show(page, [
+    scene("made", { bg: { kind: "recipe", recipe, ...colours, speed: 1.5 }, layers: faint, pointer: { mode: "none" } }),
+    scene("plain", { bg: { kind: "color", c1: "#05050b" }, layers: faint, pointer: { mode: "none" } }),
+    // A recipe the shop can't read (saved by hand, never by the editor): a plain colour, and the particles still drawn.
+    scene("broken", { bg: { kind: "recipe", recipe: "marble", c1: "#101030" }, layers: [{ shapes: ["sphere"], count: 2000 }] }),
+    { id: "made-bg", type: "section", props: { contained: true, gl: { bg: { kind: "recipe", recipe: { ...recipe, base: "waves", seed: 77 }, ...colours }, layers: [{ shapes: ["fireflies"], count: 120, size: 5 }], veil: 0.3 } }, style: { base: { minHeight: "320px" } }, children: [{ id: "made-b", type: "button", props: { label: { en: "Over the made one" }, href: "/shop" } }] },
+  ]);
+  /** How many colours a scene's picture has, drawn right after a step of its own (a WebGL picture is gone once shown). */
+  const shades = (el: Locator) => el.evaluate((e) => {
+    const g = (e as HTMLElement & { __glRun: { stats(): { t: number }; frame(s: number): void } }).__glRun;
+    g.frame(g.stats().t + 0.05);
+    const small = document.createElement("canvas");
+    small.width = 64;
+    small.height = 36;
+    const ctx = small.getContext("2d")!;
+    ctx.drawImage(e.querySelector("canvas")!, 0, 0, 64, 36);
+    const d = ctx.getImageData(0, 0, 64, 36).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < d.length; i += 4) seen.add(((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3));
+    return seen.size;
+  });
+  const made = box(page, "made");
+  await centre(made);
+  await expect(made).toHaveAttribute("data-gl-state", "running", { timeout: 60_000 });
+  await page.waitForTimeout(800);
+  // A whole pattern in the recipe's colours, where the plain one is one colour.
+  expect(await shades(made)).toBeGreaterThan(20);
+  const one = await made.screenshot();
+  await page.waitForTimeout(700);
+  const two = await made.screenshot();
+  expect(one.equals(two)).toBe(false);
+  const plain = box(page, "plain");
+  await centre(plain);
+  await expect(plain).toHaveAttribute("data-gl-state", "running", { timeout: 60_000 });
+  expect(await shades(plain)).toBeLessThan(6);
+  const broken = box(page, "broken");
+  await centre(broken);
+  await expect(broken).toHaveAttribute("data-gl-state", "running", { timeout: 60_000 });
+  await expect(broken).toHaveAttribute("data-gl-particles", "2000");
+  // Behind a section's words too, which keep every click.
+  const bg = page.locator('[data-tree-node="made-bg"] > [data-pt-gl="bg"]');
+  await centre(bg);
+  await expect(bg).toHaveAttribute("data-gl-state", "running", { timeout: 60_000 });
+  const button = page.getByText("Over the made one");
+  expect(await button.evaluate((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el === at || el.contains(at); })).toBe(true);
+  expect(problems).toEqual([]);
+
+  const still = await browser.newContext({ reducedMotion: "reduce", baseURL: page.url().replace(/\/en\/library-demo.*$/, "") });
+  const p2 = await still.newPage();
+  await p2.goto("/en/library-demo");
+  await expect(box(p2, "made")).toHaveAttribute("data-gl-state", "still", { timeout: 60_000 });
+  await still.close();
+});
+
+test("from the editor: the scene maker makes a whole scene, one like it but different, a layer by hand, and a made background", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const root = () => page.evaluate(() => (window as any).__canvasHarness.getDraft().tree.root);
+  const gl = async () => {
+    const all: any[] = [];
+    const walk = (n: any) => { all.push(n); (n.children ?? []).forEach(walk); };
+    walk(await root());
+    return all.find((n) => n.type === "glScene")?.props.gl;
+  };
+  const ready = () => expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 90_000 });
+  const frame = page.frameLocator('[data-testid="studio-frame"]');
+  const shown = frame.locator('[data-pt-gl="element"]');
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(EDITOR);
+  await ready();
+  await page.getByRole("tab", { name: "+ Add" }).click();
+  await page.locator('[data-testid="studio-add-item"][data-kind="glScene"]').click();
+  await expect.poll(async () => Boolean(await gl())).toBe(true);
+  await ready();
+  await page.locator('[data-testid="studio-tool"][data-tool="gl-build"]').click();
+  const maker = page.getByTestId("studio-gl-maker");
+  await expect(maker).toBeVisible();
+  // The element starts as the owner's words: not a subject of the maker's.
+  await expect(maker.getByTestId("studio-gl-maker-subject")).toHaveValue("");
+
+  // «Surprise me»: a whole new scene, of the maker's pieces, that the preview draws.
+  const before = JSON.stringify(await gl());
+  await maker.getByTestId("studio-gl-maker-surprise").click();
+  await expect.poll(async () => JSON.stringify(await gl()) !== before, { timeout: 60_000 }).toBe(true);
+  const made = await gl();
+  expect(made.layers.length).toBeGreaterThan(0);
+  expect(made.layers[0].shapes[0]).not.toBe("text");
+  expect(["color", "gradient", "radial", "shader", "recipe"]).toContain(made.bg.kind);
+  for (const layer of ["subject", "look", "motion", "company", "camera", "hands", "finish", "ground"]) await expect(maker.getByTestId(`studio-gl-maker-${layer}`)).not.toHaveValue("");
+  await ready();
+  await expect(shown).toHaveAttribute("data-gl-state", "running", { timeout: 90_000 });
+  expect(Number(await shown.getAttribute("data-gl-particles"))).toBeGreaterThan(40);
+
+  // «Like this, but different».
+  await maker.getByTestId("studio-gl-maker-similar").click();
+  await expect.poll(async () => JSON.stringify(await gl()) !== JSON.stringify(made), { timeout: 60_000 }).toBe(true);
+  await ready();
+
+  // By hand: what it shows, how each particle looks, and a made background under it.
+  await maker.getByTestId("studio-gl-maker-subject").selectOption("heart");
+  await expect.poll(async () => (await gl()).layers[0].shapes[0]).toBe("heart");
+  await ready();
+  await maker.getByTestId("studio-gl-maker-look").selectOption("sparkle");
+  await expect.poll(async () => (await gl()).layers[0].sprite).toBe("star");
+  await ready();
+  await maker.getByTestId("studio-gl-maker-ground").selectOption("made");
+  await expect.poll(async () => (await gl()).bg.kind).toBe("recipe");
+  const recipe = (await gl()).bg.recipe;
+  expect(Object.keys(recipe).sort()).toEqual(["base", "finish", "motion", "palette", "pattern", "pointer", "scale", "seed", "warp"]);
+  await ready();
+  await expect(shown).toHaveAttribute("data-gl-state", "running", { timeout: 90_000 });
+  // Another one of the same kind, and other colours for the same scene.
+  await maker.getByTestId("studio-gl-maker-reground").click();
+  await expect.poll(async () => JSON.stringify((await gl()).bg.recipe) !== JSON.stringify(recipe)).toBe(true);
+  await ready();
+  const colour = (await gl()).layers[0].c1;
+  await maker.getByTestId("studio-gl-maker-recolour").click();
+  await expect.poll(async () => (await gl()).layers[0].c1 !== colour).toBe(true);
+  expect((await gl()).layers[0]).toMatchObject({ shapes: ["heart"], sprite: "star" });
+  await ready();
+  await expect(shown).toHaveAttribute("data-gl-state", "running", { timeout: 90_000 });
+});

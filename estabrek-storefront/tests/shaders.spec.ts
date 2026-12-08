@@ -110,6 +110,15 @@ test("from the editor: a section's WebGL background picked from its panel, shown
   await expect(page.frameLocator('[data-testid="studio-frame"]').locator(`[data-tree-node="${sec.id}"] [data-pt-shader="recipe"]`)).toHaveCount(1, { timeout: 60_000 });
   await panel.getByTestId("studio-recipe-similar").click();
   await expect.poll(async () => JSON.stringify((await shaderNow())?.recipe)).not.toBe(JSON.stringify(first.recipe));
+  // Or described in words: the store's AI picks the pieces and the colours (the fixture's one take), and what the
+  // words said that the take left out stays (their stars).
+  const liked = JSON.stringify((await shaderNow()).recipe);
+  await panel.getByTestId("studio-recipe-words").fill("سما بنفسجية ونجوم بتلمع");
+  await panel.getByTestId("studio-recipe-describe").click();
+  await expect.poll(async () => JSON.stringify((await shaderNow())?.recipe)).not.toBe(liked);
+  expect(await shaderNow()).toMatchObject({ recipe: { base: "marble", palette: "metal", finish: "sparkle" }, bg: "#0b0618", c1: "#8b5cf6", c2: "#c084fc", c3: "#f0abfc" });
+  expect(await page.evaluate(() => (window as any).__aiAsked.at(-1))).toEqual({ words: "سما بنفسجية ونجوم بتلمع" });
+  await expect(panel.getByTestId("studio-recipe-words-note")).toHaveCount(0);
   await panel.getByTestId("studio-shader-remove").click();
   await expect.poll(shaderNow).toBeUndefined();
 });

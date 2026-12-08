@@ -1,6 +1,7 @@
 /**
  * The engine that draws a WebGL scene the owner built (glScene.ts) on one canvas, in one WebGL context:
- * its background (a colour, a gradient, a glow or one of the library's shaders, drawn at a lower resolution),
+ * its background (a colour, a gradient, a glow, one of the library's shaders or one the background maker made, drawn
+ * at a lower resolution),
  * then each layer of particles. Each particle is worked out here every frame, a 60th of a second at a time:
  * - a form's particles are sprung to their place (morphing from form to form, wandering, waving, breathing, turned by
  *   the camera), pushed by the pointer and a press, and come back;
@@ -12,6 +13,7 @@
  * thumbnails with it.
  */
 import { SHADERS, SHADER_HEAD } from "./shaderGlsl";
+import { recipeDef } from "./shaderRecipeGlsl";
 import { formPoints, gauss, imagePoints, rng, textPoints, type Rand } from "./glShapes";
 import { GL_LINK_MAX, isFlow, type GlFlow, type GlForm, type GlLayer, type GlSpec } from "./glScene";
 import { PHYSICS, type FlowCtx, type PhysicsFlow } from "./glPhysics";
@@ -242,7 +244,9 @@ export function startGl(canvas: HTMLCanvasElement, spec: GlSpec, o: GlStart): Gl
   const finalProg = post ? program(QUAD_VS, FINAL_FS) : null;
   const brightProg = spec.bloom > 0 ? program(QUAD_VS, BRIGHT_FS) : null;
   const blurProg = spec.bloom > 0 ? program(QUAD_VS, BLUR_FS) : null;
-  const shaderDef = spec.bg.kind === "shader" ? SHADERS[spec.bg.shader] : undefined;
+  // One the background maker made: its program from its layers, with its seed and size as numbers.
+  const madeDef = spec.bg.kind === "recipe" && spec.bg.recipe ? recipeDef(spec.bg.recipe) : undefined;
+  const shaderDef = madeDef ?? (spec.bg.kind === "shader" ? SHADERS[spec.bg.shader] : undefined);
   const shaderProg = shaderDef ? program(SHADER_VS, SHADER_HEAD + shaderDef.frag) : null;
 
   const quad = G.createBuffer()!;
@@ -1039,6 +1043,10 @@ export function startGl(canvas: HTMLCanvasElement, spec: GlSpec, o: GlStart): Gl
       G.uniform3fv(u(shaderProg, "u_c2"), bgc[2]);
       G.uniform3fv(u(shaderProg, "u_c3"), bgc[3]);
       G.uniform1f(u(shaderProg, "u_rainbow"), (spec.bg.rainbow ?? Boolean(shaderDef?.rainbow)) ? 1 : 0);
+      if (madeDef) {
+        G.uniform4fv(u(shaderProg, "u_seed"), madeDef.uniforms.u_seed);
+        G.uniform1f(u(shaderProg, "u_scale"), madeDef.uniforms.u_scale);
+      }
       drawQuad(shaderProg);
       G.bindFramebuffer(G.FRAMEBUFFER, outFb);
       G.viewport(0, 0, w, h);

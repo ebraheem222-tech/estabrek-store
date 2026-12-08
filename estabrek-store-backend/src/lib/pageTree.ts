@@ -798,7 +798,7 @@ export const GL_SPRITES = ["soft", "dot", "ring", "square", "star", "spark", "pl
 export const GL_COLOURING = ["one", "blend", "three", "rainbow", "random", "picture"] as const;
 export const GL_FONTS = ["page", "sans", "serif", "mono", "display"] as const;
 export const GL_PICTURE_MODES = ["pixels", "edges", "stipple", "blobs", "features", "palette"] as const;
-export const GL_BGS = ["none", "color", "gradient", "radial", "shader"] as const;
+export const GL_BGS = ["none", "color", "gradient", "radial", "shader", "recipe"] as const;
 export const GL_POINTER = ["none", "repel", "attract", "swirl", "bulge", "gravity"] as const;
 export const GL_CLICK = ["none", "burst", "shock", "next"] as const;
 export const GL_SCROLL = ["none", "spin", "zoom", "scatter", "rise"] as const;
@@ -821,6 +821,36 @@ export const SCENE_KINDS = [
   "kaleidoscope", "mandala", "moire", "checker", "stripes", "zigzag", "halftone", "grain", "scanlines", "glitch",
   "pixels", "blocks", "planes", "dandelion", "feathers", "linewaves", "blobs", "embers", "gears", "wavefield", "terrain",
 ] as const;
+
+/**
+ * A drawn scene the editor's scene maker made (kind "recipe"): nine layers, each one of the shop's written pieces (its
+ * pageTree/sceneRecipe.ts SCENE_LAYERS, the same lists), a seed and a size. Names only, never code: whatever is saved
+ * is something the shop can draw.
+ */
+export const SCENE_RECIPE_LAYERS = {
+  shape: ["dot", "ring", "star", "spark", "heart", "petal", "leaf", "diamond", "triangle", "square", "hex", "plus", "dash", "crescent", "drop", "flake"],
+  layout: ["scatter", "grid", "brick", "rings", "spiral", "waves", "burst", "frame", "diagonal"],
+  motion: ["float", "fall", "rise", "drift", "circle", "swirl", "pulse", "sway", "twinkle", "zoom", "still"],
+  turn: ["none", "tilt", "spin", "rock", "flip"],
+  look: ["fill", "line", "soft", "glow", "both"],
+  sizes: ["mixed", "even", "depth", "giants"],
+  extra: ["none", "lines", "trail", "echo"],
+  pointer: ["none", "push", "pull", "parallax", "grow", "swirl"],
+  colours: ["two", "one", "accent", "split"],
+} as const;
+const SceneRecipeSpec = z.object({
+  shape: z.enum(SCENE_RECIPE_LAYERS.shape),
+  layout: z.enum(SCENE_RECIPE_LAYERS.layout),
+  motion: z.enum(SCENE_RECIPE_LAYERS.motion),
+  turn: z.enum(SCENE_RECIPE_LAYERS.turn),
+  look: z.enum(SCENE_RECIPE_LAYERS.look),
+  sizes: z.enum(SCENE_RECIPE_LAYERS.sizes),
+  extra: z.enum(SCENE_RECIPE_LAYERS.extra),
+  pointer: z.enum(SCENE_RECIPE_LAYERS.pointer),
+  colours: z.enum(SCENE_RECIPE_LAYERS.colours),
+  seed: z.number().int().min(0).max(99999),
+  size: z.number().finite().min(0.4).max(3),
+}).strict();
 
 const none = z.object({});
 /** A slider's shapes, arrows and dots (the shop draws them: pageTree/sliderLookCss.ts). */
@@ -898,9 +928,11 @@ const GlLayer = z.object({
   pictureModes: z.array(z.enum(GL_PICTURE_MODES)).max(4).optional(),
   strokes: within(0, 1).optional(),
 }).strict();
-/** A WebGL scene: its background, its layers (60,000 particles at most in all), camera, pointer, press, scroll, morph and finish. */
+/** A WebGL scene: its background (kind "recipe", and only it, with a recipe of the background maker's), its layers
+ *  (60,000 particles at most in all), camera, pointer, press, scroll, morph and finish. */
 const GL_SCENE = {
-  bg: z.object({ kind: z.enum(GL_BGS), c1: color.optional(), c2: color.optional(), c3: color.optional(), c4: color.optional(), shader: z.enum(GL_BG_SHADERS).optional(), speed: within(0, 3).optional(), rainbow: z.boolean().optional() }).strict().optional(),
+  bg: z.object({ kind: z.enum(GL_BGS), c1: color.optional(), c2: color.optional(), c3: color.optional(), c4: color.optional(), shader: z.enum(GL_BG_SHADERS).optional(), recipe: ShaderRecipeSpec.optional(), speed: within(0, 3).optional(), rainbow: z.boolean().optional() }).strict()
+    .refine((b) => (b.kind === "recipe") === Boolean(b.recipe), { message: "A made background (kind recipe) and only it has a recipe", path: ["recipe"] }).optional(),
   layers: z.array(GlLayer).max(4).refine((list) => list.reduce((n, l) => n + (l.count ?? 3000), 0) <= 60000, "60,000 particles at most in all").optional(),
   camera: z.object({ spin: within(-2, 2), tilt: within(-80, 80), zoom: within(0.3, 3), depth: within(0, 1), drag: z.boolean(), focus: within(-1, 1), blur: within(0, 1) }).partial().strict().optional(),
   pointer: z.object({ mode: z.enum(GL_POINTER), radius: within(0.05, 0.8), strength: within(0, 3) }).partial().strict().optional(),
@@ -1289,14 +1321,17 @@ export const NODE_PROPS: Record<NodeType, z.ZodType> = {
     bleed: z.boolean().optional(), // its ground spans the whole screen on the store (the page drops its side margins)
     edges: NodeEdges.optional(),
     particles: z.object({ kind: z.enum(PARTICLES), color: color.optional(), amount: z.number().min(0.2).max(3).optional(), speed: z.number().min(0.2).max(3).optional() }).optional(),
+    // One of the hundred drawn scenes, or one the editor's scene maker made: kind "recipe" with its recipe (and only
+    // then a recipe).
     scene: z.object({
-      kind: z.enum(SCENE_KINDS),
+      kind: z.union([z.enum(SCENE_KINDS), z.literal("recipe")]),
+      recipe: SceneRecipeSpec.optional(),
       color: color.optional(), secondary: color.optional(),
       amount: z.number().int().min(8).max(100).default(32),
       speed: z.number().finite().min(0).max(3).default(1),
       intensity: z.number().finite().min(0).max(2).default(1),
       interactive: z.boolean().default(false),
-    }).optional(),
+    }).refine((s) => (s.kind === "recipe") === Boolean(s.recipe), { message: "A made scene (kind recipe) and only it has a recipe", path: ["recipe"] }).optional(),
     // Pictures left along the pointer's way over it (the theme library's cursor trail): up to eight, and their size.
     trail: z.object({ images: z.array(src).min(1).max(8), size: z.number().int().min(80).max(280).optional() }).optional(),
     // A WebGL background from the theme library: its colours (unset: the shader's own), a rainbow one drawn in

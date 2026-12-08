@@ -15,6 +15,7 @@ import { stylePieces } from "../razan/styleQuiz.service.js";
 import { identityOf, storeBrief, storeName, type Audience, type Industry } from "../identity/identity.js";
 import { mainLanguage, type ContentLang } from "../../lib/translations.js";
 import { cleanAlt, cleanOptions, cleanPieceWords, pageWordsProblem, pageWordsPrompt, pictureAltPrompt, pieceWordsIn, pieceWordsPrompt, type PageWordsInput, type PieceWordsInput } from "./pageWords.js";
+import { cleanRecipeIdeas, recipeWordsPrompt, RECIPE_WORDS_MAX, type RecipeIdea } from "./recipeWords.js";
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
@@ -507,4 +508,20 @@ export async function pictureAlt(input: { imageUrl: string; lang: ContentLang })
   const alt = cleanAlt(raw);
   if (!alt) throw new AppError(502, "AI_EMPTY", "The AI gave no description, try again");
   return { alt };
+}
+
+/**
+ * A section's live background from the owner's description (recipeWords.ts): a few takes, each a choice of the
+ * background maker's pieces and its colours. Nothing is saved here: the editor makes it and looks at it first. The
+ * same words asked again within a month cost nothing (the editor gives each take another pattern every time).
+ */
+export async function recipeIdeas(words: string): Promise<{ options: RecipeIdea[] }> {
+  const said = clip(words, RECIPE_WORDS_MAX);
+  if (said.length < 2) throw new AppError(400, "NOTHING_TO_WRITE", "Describe the background");
+  return cached(cacheKey("recipe-words", said.toLowerCase()), 24 * 30, async () => {
+    const options = cleanRecipeIdeas(await aiJson<unknown>("pageWriter", recipeWordsPrompt(said)));
+    // Thrown before it's kept, so the next press asks again.
+    if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no background, try again");
+    return { options };
+  });
 }

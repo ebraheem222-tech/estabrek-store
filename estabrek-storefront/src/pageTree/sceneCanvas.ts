@@ -1,6 +1,7 @@
 // By its path, not "@/…": the admin draws these scenes too (its "@" is its own src).
 import { isPageIdle, onPageIdle } from "../lib/pageIdleCore";
 import type { ExtraSceneKind, MoreSceneKind, SceneSpec } from "./scene";
+import { drawSceneRecipe } from "./sceneRecipeDraw";
 type Pointer = { x: number; y: number } | null;
 const TAU = Math.PI * 2;
 const seed = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -1283,8 +1284,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, spec: SceneSpec, width:
       break;
     }
     default: {
+      const env: SceneEnv = { ctx, width, height, t, n: Math.max(1, Math.min(100, n)), size, p, dx, dy, alpha, intensity: spec.intensity, primary, secondary };
+      // One the scene maker made: drawn from its layers (sceneRecipeDraw.ts).
+      if (spec.kind === "recipe") { if (spec.recipe) drawSceneRecipe(env, spec.recipe); break; }
       const more = MORE_SCENES[spec.kind as MoreSceneKind] ?? EXTRA_SCENES[spec.kind as ExtraSceneKind];
-      if (more) more({ ctx, width, height, t, n: Math.max(1, Math.min(100, n)), size, p, dx, dy, alpha, intensity: spec.intensity, primary, secondary });
+      if (more) more(env);
     }
   }
   ctx.restore();
