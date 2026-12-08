@@ -67,6 +67,7 @@ import { PreviewRefresh, PreviewRefreshCancelled } from "./previewRefresh";
 import { sendDraftBatches, travelDraftHistory, type HistoryDirection } from "./draftBatches";
 import { MotionProfileFields } from "./MotionProfileFields";
 import { pageMotionOps, type MotionProfile } from "./motionProfiles";
+import { MotionMaker } from "./MotionMaker";
 import { Field, MediaSlot, PartInfo, SceneSettings, SectionActions, SectionSettings, ThemePanel, WordsPanel } from "./StudioPanels";
 import { ButtonStylePanel, MediaStylePanel, ShowOnPanel, TextStylePanel } from "./StylePanels";
 import { EdgesPanel, ParticlesPanel, PatternPanel } from "./ShapePanels";
@@ -3760,6 +3761,14 @@ function StudioDocument() {
         {selected === index.root ? <div className="space-y-3 rounded-xl border border-white/8 p-3" data-testid="studio-page-motion">
           <div className="text-xs font-medium text-white/70">{tr("حركة عناصر الصفحة", "Page element motion")}</div>
           <p className="text-[11px] leading-5 text-white/45">{tr("بتتطبق على عناصر هالصفحة وبتقدر تتراجع عنها. تشغيل الفيديو وحركة الموديل ثلاثي الأبعاد إلهم إعداداتهم الخاصة.", "Applies to this page's elements and can be undone. Video playback and 3D model movement have their own settings.")}</p>
+          {draft?.tree.root ? (
+            <MotionMaker
+              root={draft.tree.root} busy={busy} onOps={(label, ops) => void change(label, ops)}
+              // What was made is shown: the page plays its motion (the ▶ in the bar stops it again).
+              onPlay={() => { if (!liveRef.current) { setMotionLive(true); send({ type: "motionLive", on: true }); } }}
+            />
+          ) : null}
+          <div className="text-[11px] font-medium text-white/60">{say("أو أسلوب جاهز، ومحرّك الحركة|Or a ready style, and the animation engine|או סגנון מוכן, ומנוע האנימציה")}</div>
           <MotionProfileFields value={pageMotion} onChange={setPageMotion} busy={busy} />
           <button type="button" className="w-full rounded-lg bg-accent-500/20 px-2 py-2 text-xs text-accent-100 disabled:opacity-40" disabled={busy || (!pageMotion.engine && (!pageMotion.preset || pageMotion.preset === "original"))} onClick={() => {
             const root = latest.current?.tree.root;

@@ -13,7 +13,12 @@ export function motionProfileQuery(options?: MotionProfile): string {
 
 /** Only motion differences become ordinary draft changes, so one undo restores the page. */
 export function pageMotionOps(root: PageTreeNode, options: MotionProfile): PageDraftOp[] {
-  const changed = withMotionProfile([root], options)[0];
+  return motionOpsBetween(root, withMotionProfile([root], options)[0]);
+}
+
+/** The draft changes that take a page from the motion it has to the motion of `changed` (the same tree, moved another
+ *  way): one for each element, and each part of an old section, whose motion differs. */
+export function motionOpsBetween(root: PageTreeNode, changed: PageTreeNode): PageDraftOp[] {
   const ops: PageDraftOp[] = [];
   const walk = (before: PageTreeNode, after: PageTreeNode) => {
     if (JSON.stringify(before.motion) !== JSON.stringify(after.motion)) {
