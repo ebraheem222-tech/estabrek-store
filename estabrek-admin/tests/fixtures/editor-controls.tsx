@@ -487,6 +487,11 @@ api.defaults.adapter = async (config) => {
     ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
     return response(config, { options: [{ pieces: { subject: "rose", look: "sparkle" }, colours: { c1: "#ff5fa2", c2: "#ffd1e6", c3: "#ffffff" }, colouring: "three" }] });
   }
+  // The motion maker's words: one take, as the server sends it cleaned (how things come in, how fast, in what order).
+  if (path === "/admin/ai-pages/motion" && method === "POST") {
+    ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
+    return response(config, { options: [{ pieces: { entrance: "fade", pace: "slow", order: "wave" } }] });
+  }
   // The design variables: the draft lives here, and the preview gets it like the API sends it.
   if (path === "/admin/collections" && method === "GET") return response(config, fixtureCollections);
   // The store's pages (the editor's one search lists them): this one, and two others.

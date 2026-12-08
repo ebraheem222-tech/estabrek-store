@@ -1,13 +1,23 @@
 import { useEffect, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PageDraft, PageDraftOp, PageTreeNode } from "../api/pages.api";
 import { setLangForTests } from "../lib/lang";
 import { simulate, undoOf } from "./draft";
 import { MotionMaker } from "./MotionMaker";
-import { MOTION_MAKER_LAYERS, MOTION_MAKER_LAYER_LIST, readPageMotion, type MotionMakerLayer } from "./motionMakerParts";
+import { MOTION_MAKER_LAYERS, MOTION_MAKER_LAYER_LIST, readPageMotion, type MotionMakerLayer, type MotionMakerPieces } from "./motionMakerParts";
+import type { MotionIdea } from "./motionMakerWords";
+import { motionIdeas, pagesAiStatus } from "../api/ai.api";
+
+// The store's AI: off unless a test switches it on.
+vi.mock("../api/ai.api", async (real) => ({ ...(await real<typeof import("../api/ai.api")>()), pagesAiStatus: vi.fn(), motionIdeas: vi.fn() }));
 
 // The motion maker in the page's panel: the page's motion made, changed and set layer by layer, as draft changes.
+beforeEach(() => {
+  vi.mocked(pagesAiStatus).mockReset();
+  vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+  vi.mocked(motionIdeas).mockReset();
+});
 afterEach(cleanup);
 const el = (id: string, type: string, more: Partial<PageTreeNode> = {}): PageTreeNode => ({ id, type, props: {}, ...more });
 const draftOf = (children: PageTreeNode[]): PageDraft => ({ version: 1, rev: 1, baseHash: "x", sections: [], trash: [], startedAt: "", updatedAt: "", tree: { version: 1, root: el("page", "page", { children }) } });
@@ -17,11 +27,12 @@ const SHOP = [
   el("keyed", "heading", { motion: { keys: { on: "view", parts: { self: [{ at: 0 }, { at: 100 }] } } } }),
 ];
 /** The draft as the editor last showed it, and what it was asked to change. */
-const last = { draft: draftOf([]), sent: [] as Array<{ label: string; ops: PageDraftOp[]; from: PageDraft }> };
+const last = { draft: draftOf([]), sent: [] as Array<{ label: string; ops: PageDraftOp[]; from: PageDraft }>, change: (ops: PageDraftOp[]) => void ops };
 function Editor({ start, busy, onPlay }: { start: PageDraft; busy: boolean; onPlay: () => void }) {
   const [draft, setDraft] = useState(start);
   const [sent, setSent] = useState<Array<{ label: string; ops: PageDraftOp[]; from: PageDraft }>>([]);
-  useEffect(() => { last.draft = draft; last.sent = sent; });
+  // Something else in the editor changing the page (another panel).
+  useEffect(() => { last.draft = draft; last.sent = sent; last.change = (ops) => setDraft((d) => ops.reduce(simulate, d)); });
   return <MotionMaker root={draft.tree.root} busy={busy} onPlay={onPlay} onOps={(label, ops) => { setSent((s) => [...s, { label, ops, from: draft }]); setDraft(ops.reduce(simulate, draft)); }} />;
 }
 function editor(children: PageTreeNode[] = SHOP, busy = false) {
@@ -130,11 +141,115 @@ describe("the motion maker in the page's panel", () => {
     editor([el("s", "section", { children: [el("sp", "spacer"), el("keyed", "heading", { motion: { cue: { from: 0, to: 40 } } })] })]);
     expect(screen.getByTestId("studio-motion-maker-count")).toHaveTextContent("no headings, text, pictures or buttons to move yet");
     expect(screen.getByTestId("studio-motion-maker-surprise")).toBeDisabled();
+    expect(screen.getByTestId("studio-motion-maker-words")).toBeDisabled();
     expect(screen.queryByTestId("studio-motion-maker-layers")).toBeNull();
     cleanup();
     const { view } = editor(SHOP, true);
-    const fields = view.container.querySelectorAll("button,select");
-    expect(fields.length).toBe(1 + 8);
+    const fields = view.container.querySelectorAll("input,button,select");
+    expect(fields.length).toBe(2 + 1 + 8);
     for (const field of fields) expect(field).toBeDisabled();
+  });
+});
+
+describe("the motion maker, described in words", () => {
+  const note = () => screen.queryByTestId("studio-motion-maker-words-note");
+  const write = (text: string) => {
+    fireEvent.change(screen.getByTestId("studio-motion-maker-words"), { target: { value: text } });
+    fireEvent.submit(screen.getByTestId("studio-motion-maker-words-form"));
+  };
+  /** The words written and sent; the page's pieces once the change they made has come. */
+  const say = async (text: string) => {
+    const sent = last.sent.length;
+    write(text);
+    await waitFor(() => expect(last.sent.length).toBe(sent + 1));
+    return pieces();
+  };
+  const A: MotionMakerPieces = { entrance: "fade", headings: "lines", pictures: "shrink", pace: "slow", order: "wave", scroll: "drift", hover: "tilt", accent: "none" };
+
+  it("with the store's AI off, the words are read here: a whole motion of the pieces named, one step back undoes it", async () => {
+    const { onPlay } = editor();
+    expect(screen.getByTestId("studio-motion-maker-describe")).toBeDisabled();
+    const made = await say("هادية، العناوين كلمة كلمة والأزرار بتنبض");
+    expect(made).toMatchObject({ pace: "calm", headings: "words", accent: "pulse" });
+    for (const layer of MOTION_MAKER_LAYER_LIST) {
+      expect(made[layer], layer).not.toBeNull();
+      expect(select(layer).value).toBe(made[layer]);
+    }
+    const first = last.sent[0];
+    expect(first.label).toBe("Motion maker: from your words");
+    expect(first.ops.every((op) => op.op === "setMotion")).toBe(true);
+    expect(undoOf(first.ops, first.from, "en").reduce(simulate, first.ops.reduce(simulate, first.from))).toEqual(first.from);
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(motionIdeas).not.toHaveBeenCalled();
+    expect(note()).toBeNull();
+    // The same words again: another motion of the same pieces. The switch is asked about once.
+    const before = JSON.stringify(last.draft.tree.root);
+    expect(await say("هادية، العناوين كلمة كلمة والأزرار بتنبض")).toMatchObject({ pace: "calm", headings: "words", accent: "pulse" });
+    expect(JSON.stringify(last.draft.tree.root)).not.toBe(before);
+    expect(pagesAiStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("with it on, its takes come first and the words fill in; the same take again is passed over for another motion", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(motionIdeas).mockResolvedValue({ options: [{ pieces: { entrance: "fade", pace: "slow", order: "wave", hover: "tilt" } }] });
+    editor();
+    const made = await say("العناوين كلمة كلمة والأزرار بتنبض");
+    expect(motionIdeas).toHaveBeenCalledWith("العناوين كلمة كلمة والأزرار بتنبض");
+    expect(made).toMatchObject({ entrance: "fade", pace: "slow", order: "wave", hover: "tilt", headings: "words", accent: "pulse" });
+    expect(note()).toBeNull();
+    cleanup();
+    // A take of every layer is the page's motion as it is; asked again, the words alone make another.
+    vi.mocked(motionIdeas).mockResolvedValue({ options: [{ pieces: A }] });
+    editor();
+    expect(await say("العناوين سطر سطر")).toEqual(A);
+    const before = JSON.stringify(last.draft.tree.root);
+    expect((await say("العناوين سطر سطر")).headings).toBe("lines");
+    expect(JSON.stringify(last.draft.tree.root)).not.toBe(before);
+    expect(note()).toBeNull();
+  });
+
+  it("when the AI doesn't answer, or nothing in the words is known, a motion is still made and a calm word says so", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(motionIdeas).mockRejectedValue(new Error("502"));
+    editor();
+    expect(await say("bouncy, buttons pulse")).toMatchObject({ pace: "bouncy", accent: "pulse" });
+    expect(note()!.textContent).toMatch(/AI/);
+    cleanup();
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    editor();
+    const made = await say("مرحبا كيفك");
+    for (const layer of MOTION_MAKER_LAYER_LIST) expect(made[layer], layer).not.toBeNull();
+    expect(note()!.textContent).toMatch(/calm, quick, elegant/);
+  });
+
+  it("words that say all there is to move, on a page that moves so already: said, and nothing is changed", async () => {
+    // One heading: its way, its pace and the scroll are all of its motion.
+    editor([el("s", "section", { children: [el("h", "heading")] })]);
+    await say("typewriter headings, quick, no parallax");
+    expect(motionOf("h")).toEqual({ enter: { kind: "typewriter", duration: 1, ease: "strong" }, phone: "lite" });
+    expect(note()).toBeNull();
+    write("typewriter headings, quick, no parallax");
+    await waitFor(() => expect(note()).toHaveTextContent("The page already moves this way."));
+    expect(last.sent).toHaveLength(1);
+  });
+
+  it("an answer that comes after the page changed is put on the page as it is then", async () => {
+    const keys = { keys: { on: "view", parts: { self: [{ at: 0 }, { at: 100 }] } } };
+    let answer!: (v: { options: MotionIdea[] }) => void;
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(motionIdeas).mockReturnValue(new Promise((ok) => { answer = ok; }));
+    editor();
+    write("elegant");
+    await waitFor(() => expect(motionIdeas).toHaveBeenCalled());
+    // While it waits, the other buttons wait too; and the text gets keyframes of its own in its own panel.
+    expect(screen.getByTestId("studio-motion-maker-surprise")).toBeDisabled();
+    expect(screen.getByTestId("studio-motion-maker-describe")).toHaveTextContent("…");
+    act(() => last.change([{ op: "setMotion", nodeId: "t", motion: keys } as PageDraftOp]));
+    await act(async () => answer({ options: [{ pieces: A }] }));
+    await waitFor(() => expect(last.sent).toHaveLength(1));
+    expect(motionOf("t")).toEqual(keys);
+    expect(last.sent[0].ops.map((op) => (op as { nodeId: string }).nodeId)).not.toContain("t");
+    expect((motionOf("h") as { enter: { kind: string } }).enter.kind).toBe("lines");
+    expect(screen.getByTestId("studio-motion-maker-surprise")).toBeEnabled();
   });
 });

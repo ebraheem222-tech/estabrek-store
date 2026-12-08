@@ -3,6 +3,7 @@ import { api } from "./http";
 import type { RecipeIdea } from "../studio/recipeWords";
 import type { SceneIdea } from "../studio/sceneRecipeWords";
 import type { GlIdea } from "../studio/glMakerWords";
+import type { MotionIdea } from "../studio/motionMakerWords";
 
 export const AI_FEATURE_KEYS = ["productWriter", "smartSearch", "shopTheLook", "sizeAdvice", "reviewSummary", "adminAsk", "replySuggest", "photoStudio", "orderFlags", "translate", "pageWriter", "shopAgent", "socialPosts", "seoDoctor"] as const;
 export type AiFeature = (typeof AI_FEATURE_KEYS)[number];
@@ -114,6 +115,10 @@ export async function sceneIdeas(words: string) {
 /** A WebGL particle scene from the owner's description: a few takes, each the particle-scene maker's pieces and the particles' three colours. */
 export async function glIdeas(words: string) {
   return (await api.post("/admin/ai-pages/particles", { words }, { timeout: 60_000 })).data as { options: GlIdea[] };
+}
+/** A whole page's motion from the owner's description: a few takes, each the motion maker's pieces, one for a layer. */
+export async function motionIdeas(words: string) {
+  return (await api.post("/admin/ai-pages/motion", { words }, { timeout: 60_000 })).data as { options: MotionIdea[] };
 }
 /** A picture's description, from the picture (an https address). */
 export async function pictureAlt(body: { imageUrl: string; lang: ShopLang }) {

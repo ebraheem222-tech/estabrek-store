@@ -18,6 +18,7 @@ import { cleanAlt, cleanOptions, cleanPieceWords, pageWordsProblem, pageWordsPro
 import { cleanRecipeIdeas, recipeWordsPrompt, RECIPE_WORDS_MAX, type RecipeIdea } from "./recipeWords.js";
 import { cleanSceneIdeas, sceneWordsPrompt, SCENE_WORDS_MAX, type SceneIdea } from "./sceneWords.js";
 import { cleanGlIdeas, glWordsPrompt, GL_WORDS_MAX, type GlIdea } from "./glWords.js";
+import { cleanMotionIdeas, motionWordsPrompt, MOTION_WORDS_MAX, type MotionIdea } from "./motionWords.js";
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
@@ -556,6 +557,22 @@ export async function glIdeas(words: string): Promise<{ options: GlIdea[] }> {
     const options = cleanGlIdeas(await aiJson<unknown>("pageWriter", glWordsPrompt(said)));
     // Thrown before it's kept, so the next press asks again.
     if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no scene, try again");
+    return { options };
+  });
+}
+
+/**
+ * A whole page's motion from the owner's description (motionWords.ts): a few takes, each a choice of the motion
+ * maker's pieces, one for a layer. Nothing is saved here: the editor puts the pieces on the page's elements as
+ * ordinary motion. The same words asked again within a month cost nothing.
+ */
+export async function motionIdeas(words: string): Promise<{ options: MotionIdea[] }> {
+  const said = clip(words, MOTION_WORDS_MAX);
+  if (said.length < 2) throw new AppError(400, "NOTHING_TO_WRITE", "Describe the motion");
+  return cached(cacheKey("motion-words", said.toLowerCase()), 24 * 30, async () => {
+    const options = cleanMotionIdeas(await aiJson<unknown>("pageWriter", motionWordsPrompt(said)));
+    // Thrown before it's kept, so the next press asks again.
+    if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no motion, try again");
     return { options };
   });
 }
