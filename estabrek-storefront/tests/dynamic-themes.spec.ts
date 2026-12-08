@@ -20,6 +20,20 @@ const show = async (page: Page, data: Record<string, unknown>) => {
   await page.goto("/library-demo");
 };
 const HEAD = "~div.1.div.1.main.1.header.1.div.1.div.1.h1.1";
+// The theme site without its 3D island: a page that has no WebGL, where the site shows its own still sky in the
+// island's place. The island is one shader over the whole screen, drawn again every frame; GitHub's machines have
+// no graphics card and draw it on the processor, and the page answers nothing while a frame is drawn: reading one
+// style took 13 to 18 seconds there, a drag's mouse move 25 to 30. The two tests of the site below took 175 to 180
+// of their 180 seconds and 386 of their 480 when they passed; on a slower machine the first ran out of its time
+// (at whatever step second 180 fell in) and in the second one read outlasted the 15 seconds its check waits, on all
+// three tries. They are about the site's headline (where the owner puts it, how wide, its own motion kept), which
+// is the same with the island or without; the island's own look switch is tested live in look-switcher.spec.ts.
+const noIsland = (page: Page) => page.addInitScript(() => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: any[]) {
+    return type.includes("webgl") ? null : real.apply(this, [type, ...rest] as any);
+  } as typeof HTMLCanvasElement.prototype.getContext;
+});
 
 test.afterAll(async ({ request }) => {
   await request.post(`${API}/__test/library-page`, { data: {} });
@@ -79,6 +93,7 @@ test("a part of a theme library piece moved and sized by the owner is drawn ther
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1280, height: 800 });
+  await noIsland(page);
   // As the piece made it: where its headline and its first word are.
   await show(page, { nodes: [{ id: "isle", type: "lib", props: { item: "site-solsticeisle" } }] });
   const piece = page.locator('[data-lib="site-solsticeisle"]');
@@ -116,13 +131,16 @@ test("a part of a theme library piece moved and sized by the owner is drawn ther
 });
 
 test("in the editor: one click picks a headline inside a theme site, a drag moves it, its handle sizes it, and a click again picks its word", async ({ page }) => {
-  // A whole theme site in the frame, picked, dragged and sized four times: on the CI's machines each step takes 6 to
-  // 15 seconds (a drag's mouse moves 15), and the test reached its last line at 298 of 300 seconds.
-  test.setTimeout(480_000);
+  // A whole theme site in the frame, picked, dragged and sized four times. (With the island live each step took 6 to
+  // 15 seconds on the CI's machines and this test had been given 480 seconds; without it, it is back at the 300 it
+  // began with.)
+  test.setTimeout(300_000);
   const pieceProps = () => page.evaluate(() => (window as any).__canvasHarness.getDraft().tree.root.children[0].props as { partLooks?: Record<string, { kind: string; style: { base: Record<string, unknown> } }> });
   const ready = () => expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 90_000 });
   const frame = page.frameLocator('[data-testid="studio-frame"]');
   await page.setViewportSize({ width: 1600, height: 1000 });
+  // (The editor's page and the shop's page in its frame both: a script of the page's is run in its frames too.)
+  await noIsland(page);
   await page.goto(`${EDITOR}&lib=site-solsticeisle`);
   await ready();
   const head = frame.locator('[data-lib="site-solsticeisle"] h1').first();
