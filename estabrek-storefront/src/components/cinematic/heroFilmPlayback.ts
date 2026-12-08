@@ -308,7 +308,11 @@ export function createFilmScrubber(
       if (playing) {
         playing = false;
         video.pause();
-        if (ahead > -PLAY_SLACK) {
+        // Arrived (or a frame or two past it): left there. Stopped for any other reason, it is sought below like
+        // any jump: the scroll ran out of reach while it played (a flick to the end). Called arrived there, the
+        // film stayed where it stopped, two seconds or more short, for as long as the scroll rested; and at the
+        // opening's end it rests (the last eighth of its scroll is all the film's last frame).
+        if (ahead <= frame * 1.5 && ahead > -PLAY_SLACK) {
           settled = progress;
           present();
           return;
