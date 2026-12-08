@@ -261,13 +261,14 @@ export function glPalette(rnd: () => number): GlPalette {
 const COLOURINGS: Array<[string, number]> = [["blend", 3], ["three", 2.5], ["random", 1.5], ["one", 1.2], ["rainbow", 0.6]];
 const HEX = /^#[0-9a-f]{6}$/i;
 const shade = (hex: string, k: number) => `#${[1, 3, 5].map((i) => Math.round(clamp(parseInt(hex.slice(i, i + 2), 16) * k, 0, 255)).toString(16).padStart(2, "0")).join("")}`;
+/** A scene's colours from its particles' three: the ground and what stands behind are those, much darker. */
+export const glPaletteOf = (p: [string, string, string]): GlPalette => ({ p, ground: shade(p[1], 0.07), ground2: shade(p[0], 0.2), dim: [shade(p[0], 0.24), shade(p[1], 0.2), shade(p[2], 0.28)] });
 /** A ground to go under particles in colours they already have: those colours, much darker (null: theme colours or
  *  none, which give nothing to darken). */
 function paletteFrom(main: Obj): GlPalette | null {
   const c = [main.c1, main.c2, main.c3].filter((x): x is string => typeof x === "string" && HEX.test(x));
   if (!c.length) return null;
-  const p: [string, string, string] = [c[0], c[1] ?? c[0], c[2] ?? c[1] ?? c[0]];
-  return { p, ground: shade(p[1], 0.07), ground2: shade(p[0], 0.2), dim: [shade(p[0], 0.24), shade(p[1], 0.2), shade(p[2], 0.28)] };
+  return glPaletteOf([c[0], c[1] ?? c[0], c[2] ?? c[1] ?? c[0]]);
 }
 
 /** The ground's colours for its kind: a library shader keeps its own. */
@@ -455,13 +456,24 @@ function morphed(gl: Obj, rnd: () => number): Obj {
 }
 
 /** A new scene: every layer picked, in colours that go together. */
-export function makeGlScene(rnd: () => number): Obj {
-  const subject = weighted(SUBJECT_LIST, SUBJECT_W, rnd);
+export const makeGlScene = (rnd: () => number): Obj => makeGlSceneWith(rnd, {});
+
+/** The colours a scene is asked to be in: its particles' three, and how they are shared out (left out: by chance). */
+export type GlAskedColours = { p: [string, string, string]; colouring?: string };
+const TRAVELLING_SUBJECTS = SUBJECT_LIST.filter((s) => GL_TRAVELLING.includes(s));
+/**
+ * A new scene with some of its pieces asked for (the maker's words: glMakerWords.ts): those are put in as they are, and
+ * the rest picked to suit the subject. A streak or a long tail asked for without a subject gets a flow that travels;
+ * a subject asked for is shown as it is, not morphing into another.
+ */
+export function makeGlSceneWith(rnd: () => number, asked: Partial<GlMakerPieces>, colours?: GlAskedColours | null): Obj {
+  const subject = asked.subject ?? weighted(asked.look === "streaks" || asked.finish === "comet" ? TRAVELLING_SUBJECTS : SUBJECT_LIST, SUBJECT_W, rnd);
   let gl: Obj = { layers: [{ shapes: [subject] }], camera: { drag: true } };
   gl = withGlPiece(gl, "subject", subject, rnd);
-  for (const layer of ["look", "motion", "company", "camera", "hands", "finish", "ground"] as const) gl = withGlPiece(gl, layer, pickPiece(layer, subject, rnd), rnd);
-  if (!isFlow(subject) && rnd() < 0.3) gl = { ...morphed(gl, rnd), morph: { by: "auto", hold: 2.2, time: 1.6 }, ...(rnd() < 0.5 ? { click: "next" } : {}) };
-  return settleGl(glRecoloured(gl, glPalette(rnd), weighted(COLOURINGS.map(([c]) => c), Object.fromEntries(COLOURINGS), rnd)));
+  for (const layer of ["look", "motion", "company", "camera", "hands", "finish", "ground"] as const) gl = withGlPiece(gl, layer, (asked[layer] ?? pickPiece(layer, subject, rnd)) as never, rnd);
+  if (!asked.subject && !isFlow(subject) && rnd() < 0.3) gl = { ...morphed(gl, rnd), morph: { by: "auto", hold: 2.2, time: 1.6 }, ...(!asked.hands && rnd() < 0.5 ? { click: "next" } : {}) };
+  const palette = colours ? glPaletteOf(colours.p) : glPalette(rnd);
+  return settleGl(glRecoloured(gl, palette, colours?.colouring ?? weighted(COLOURINGS.map(([c]) => c), Object.fromEntries(COLOURINGS), rnd)));
 }
 
 /** What «متل هاد بس مختلف» may change: a layer's piece, the colours, or how a form morphs. */

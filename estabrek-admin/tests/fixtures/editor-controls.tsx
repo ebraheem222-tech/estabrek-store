@@ -482,6 +482,11 @@ api.defaults.adapter = async (config) => {
     ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
     return response(config, { options: [{ layers: { shape: "spark", layout: "frame" }, colours: { color: "#e8c35a", secondary: "#fff3d0" } }] });
   }
+  // The particle-scene maker's words: one take, as the server sends it cleaned (what they make, how each looks, three colours).
+  if (path === "/admin/ai-pages/particles" && method === "POST") {
+    ((window as unknown as { __aiAsked?: unknown[] }).__aiAsked ??= []).push(clone(body));
+    return response(config, { options: [{ pieces: { subject: "rose", look: "sparkle" }, colours: { c1: "#ff5fa2", c2: "#ffd1e6", c3: "#ffffff" }, colouring: "three" }] });
+  }
   // The design variables: the draft lives here, and the preview gets it like the API sends it.
   if (path === "/admin/collections" && method === "GET") return response(config, fixtureCollections);
   // The store's pages (the editor's one search lists them): this one, and two others.

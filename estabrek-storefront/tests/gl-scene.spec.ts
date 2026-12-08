@@ -379,10 +379,27 @@ test("from the editor: the scene maker makes a whole scene, one like it but diff
   await maker.getByTestId("studio-gl-maker-reground").click();
   await expect.poll(async () => JSON.stringify((await gl()).bg.recipe) !== JSON.stringify(recipe)).toBe(true);
   await ready();
-  const colour = (await gl()).layers[0].c1;
+  // All three colours: now and then a palette's first is white, and two of those are still two palettes.
+  const colours = async () => { const l = (await gl()).layers[0]; return `${l.c1} ${l.c2} ${l.c3}`; };
+  const colour = await colours();
   await maker.getByTestId("studio-gl-maker-recolour").click();
-  await expect.poll(async () => (await gl()).layers[0].c1 !== colour).toBe(true);
+  await expect.poll(async () => (await colours()) !== colour).toBe(true);
   expect((await gl()).layers[0]).toMatchObject({ shapes: ["heart"], sprite: "star" });
+  await ready();
+  await expect(shown).toHaveAttribute("data-gl-state", "running", { timeout: 90_000 });
+
+  // Or described in words: the store's AI picks pieces and colours (the fixture's one take), and what the words said
+  // that the take left out stays (it breathes, with snow round it).
+  const liked = JSON.stringify(await gl());
+  await maker.getByTestId("studio-gl-maker-words").fill("وردة بتتنفس مع تلج");
+  await maker.getByTestId("studio-gl-maker-describe").click();
+  await expect.poll(async () => JSON.stringify(await gl()) !== liked, { timeout: 60_000 }).toBe(true);
+  const said = await gl();
+  expect(said.layers[0]).toMatchObject({ shapes: ["rose"], sprite: "star", pulse: 0.7, colouring: "three", c1: "#ff5fa2", c2: "#ffd1e6", c3: "#ffffff" });
+  expect(said.layers[1].shapes).toEqual(["snow"]);
+  expect(await page.evaluate(() => (window as any).__aiAsked.at(-1))).toEqual({ words: "وردة بتتنفس مع تلج" });
+  await expect(maker.getByTestId("studio-gl-maker-words-note")).toHaveCount(0);
+  for (const [layer, piece] of [["subject", "rose"], ["look", "sparkle"], ["motion", "breathing"], ["company", "snow"]]) await expect(maker.getByTestId(`studio-gl-maker-${layer}`)).toHaveValue(piece);
   await ready();
   await expect(shown).toHaveAttribute("data-gl-state", "running", { timeout: 90_000 });
 });
