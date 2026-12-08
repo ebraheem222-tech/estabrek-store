@@ -8,6 +8,18 @@ const SITE = `http://127.0.0.1:${process.env.SHOP_PORT || 3000}`;
 const EDITOR = `http://127.0.0.1:${process.env.ADMIN_PORT || 5178}/tests/fixtures/editor-controls.html?lang=en`;
 
 const fresh = (request: APIRequestContext) => request.post(`${SITE}/api/revalidate`, { headers: { "x-revalidate-secret": "fixture-publishing-only" }, data: { tags: ["cms", "cms:pages"] } });
+// The site without its 3D island: a page that has no WebGL, where the site shows its own still sky in the island's
+// place. The island is one shader over the whole screen, drawn again every frame; GitHub's machines draw it on the
+// processor, about one frame a second, and the page answers nothing while it does: reading one attribute took three
+// seconds, a press fifteen to twenty-five. These tests used 164 and 195 of their 240 and 300 seconds on a usual
+// machine there, and ran out of them on a slower one, on all three tries (the errors named whatever step the time
+// ran out in). They are about the site's buttons, which are the same with the island or without.
+const noIsland = (page: Page) => page.addInitScript(() => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: any[]) {
+    return type.includes("webgl") ? null : real.apply(this, [type, ...rest] as any);
+  } as typeof HTMLCanvasElement.prototype.getContext;
+});
 const show = async (page: Page, links?: Record<string, { href: string; newTab?: boolean }>) => {
   await page.request.post(`${API}/__test/library-page`, { data: { nodes: [{ id: "isle", type: "lib", props: { item: "site-solsticeisle", ...(links ? { links } : {}) } }] } });
   await fresh(page.request);
@@ -32,6 +44,7 @@ test("a theme site's buttons lead where the owner said: a link takes the address
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1280, height: 800 });
+  await noIsland(page);
   // The pages led to are built before they're gone to: the dev server builds a page when it's first asked for and
   // refreshes the page that is open as it does ("[Fast Refresh] rebuilding"): a press's way there took 18 seconds,
   // and once never arrived.
@@ -90,6 +103,8 @@ test("in the editor: a theme site's button picked takes a link written or picked
   const ready = () => expect(page.getByTestId("studio-refresh-view")).toBeEnabled({ timeout: 90_000 });
   const frame = page.frameLocator('[data-testid="studio-frame"]');
   await page.setViewportSize({ width: 1600, height: 1000 });
+  // (The editor's page and the shop's page in its frame both: a script of the page's is run in its frames too.)
+  await noIsland(page);
   await page.goto(`${EDITOR}&lib=site-solsticeisle`);
   await ready();
   const piece = frame.locator('[data-lib="site-solsticeisle"]');
