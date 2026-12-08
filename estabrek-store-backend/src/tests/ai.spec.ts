@@ -126,6 +126,43 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(3);
   });
 
+  test("the scene maker's words: takes of known pieces, two colours, a size and an amount, behind the page writer's switch; the same words asked once", async () => {
+    const scene = (words: unknown) => request(app).post("/v1/admin/ai-pages/scene").send({ words });
+    expect((await scene("قلوب وردية").expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+    await scene("x").expect(400);
+    await scene("ب".repeat(301)).expect(400);
+    await scene(7).expect(400);
+    expect(seen.length).toBe(0);
+
+    const hearts = { shape: "heart", layout: "scatter", motion: "fall", turn: "rock", look: "fill", sizes: "mixed", extra: "none", pointer: "push", colours: "accent", size: 1.2, amount: 40, color: "#f472b6", secondary: "#fb7185" };
+    answer = () => ({ options: [hearts, { shape: "<script>", motion: "fall" }, { ...hearts, shape: "petal", motion: "requestAnimationFrame(x)", color: "pink", amount: 400 }] });
+    const made = await scene("  قلوب وردية بتنزل على مهل ").expect(200);
+    expect(made.body).toEqual({
+      options: [
+        { layers: { shape: "heart", layout: "scatter", motion: "fall", turn: "rock", look: "fill", sizes: "mixed", extra: "none", pointer: "push", colours: "accent" }, colours: { color: "#f472b6", secondary: "#fb7185" }, size: 1.2, amount: 40 },
+        { layers: { shape: "petal", layout: "scatter", turn: "rock", look: "fill", sizes: "mixed", extra: "none", pointer: "push", colours: "accent" }, size: 1.2, amount: 100 },
+      ],
+    });
+    expect(seen.at(-1)!.system).toContain("\n    flake: ");
+    expect(seen.at(-1)!.user).toContain("Description: قلوب وردية بتنزل على مهل\n");
+    // The same words again (another press) cost nothing: the editor places each take anew.
+    expect((await scene("قلوب وردية بتنزل على مهل").expect(200)).body).toEqual(made.body);
+    expect(seen.length).toBe(1);
+    // A background asked for in the same words is another question.
+    answer = () => ({ options: [{ base: "fog" }] });
+    expect((await request(app).post("/v1/admin/ai-pages/background").send({ words: "قلوب وردية بتنزل على مهل" }).expect(200)).body.options).toEqual([{ layers: { base: "fog" } }]);
+    expect(seen.length).toBe(2);
+
+    // Nothing usable back: said, and not kept, so the next press asks again.
+    answer = () => ({ options: [{ shape: "unicorn" }] });
+    expect((await scene("نجوم").expect(502)).body.error).toBe("AI_EMPTY");
+    await scene("نجوم").expect(502);
+    expect(seen.length).toBe(4);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
+  });
+
   test("a theme library piece's words in another of the store's languages: a batch in, the same keys out; off until switched on", async () => {
     const piece = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/piece").send(body);
     const texts = { "0": "Get notified", "1": "Bag [", "2": "Close ×", "3": "XL", "4": "014" };

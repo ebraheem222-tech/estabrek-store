@@ -1,6 +1,7 @@
 // AI features (off until OPENAI_API_KEY is on the server; each has its own switch).
 import { api } from "./http";
 import type { RecipeIdea } from "../studio/recipeWords";
+import type { SceneIdea } from "../studio/sceneRecipeWords";
 
 export const AI_FEATURE_KEYS = ["productWriter", "smartSearch", "shopTheLook", "sizeAdvice", "reviewSummary", "adminAsk", "replySuggest", "photoStudio", "orderFlags", "translate", "pageWriter", "shopAgent", "socialPosts", "seoDoctor"] as const;
 export type AiFeature = (typeof AI_FEATURE_KEYS)[number];
@@ -104,6 +105,10 @@ export async function pieceWords(body: { from: ShopLang; to: ShopLang; keep?: st
 /** A section's live background from the owner's description: a few takes, each the background maker's pieces and its colours. */
 export async function recipeIdeas(words: string) {
   return (await api.post("/admin/ai-pages/background", { words }, { timeout: 60_000 })).data as { options: RecipeIdea[] };
+}
+/** A section's drawn scene from the owner's description: a few takes, each the scene maker's pieces, its two colours, its size and how many. */
+export async function sceneIdeas(words: string) {
+  return (await api.post("/admin/ai-pages/scene", { words }, { timeout: 60_000 })).data as { options: SceneIdea[] };
 }
 /** A picture's description, from the picture (an https address). */
 export async function pictureAlt(body: { imageUrl: string; lang: ShopLang }) {

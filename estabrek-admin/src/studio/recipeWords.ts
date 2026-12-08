@@ -10,7 +10,7 @@ import type { Made } from "./recipeChoice";
 export type RecipeLayers = { [K in RecipeLayer]?: ShaderRecipe[K] };
 /** One take of the store's AI on the words: its pieces, its colours (all four) and its size. */
 export type RecipeIdea = { layers: RecipeLayers; colours?: RecipeColours; scale?: number };
-type Hue = { h: number; s: number; l: number };
+export type Hue = { h: number; s: number; l: number };
 
 /** Written one way: lower case; Arabic without its marks, one alef, ه for ة, ي for ى; Hebrew without its final forms. */
 export function plain(s: string): string {
@@ -36,14 +36,15 @@ export function plain(s: string): string {
  * A word as it is looked for: from the start of a word ("wave" finds "waves", "نجوم" finds "نجومها"), after the little
  * words Arabic and Hebrew join on (والنجوم, بالبحر, للنص; וכוכבים, בים), so that «سما» isn't found inside «رسمات» nor
  * «ים» at the end of every Hebrew plural. A Hebrew word of two letters is a whole word («ים», «לב», «אש»).
+ * A word a list ends with $ is a whole word too ("star$" is not found in "start").
  */
-function seek(word: string): RegExp {
+function seek(word: string, whole = false): RegExp {
   const w = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (/^[֐-׿]/.test(word)) return new RegExp(`(?:^| )[ובהלמשכ]{0,3}${w}${[...word].length <= 2 ? "(?= |$)" : ""}`);
-  if (/^[؀-ۿ]/.test(word)) return new RegExp(`(?:^| )[وف]?[بكل]?(?:ال|ل)?${w}`);
-  return new RegExp(`(?:^| )${w}`);
+  if (/^[֐-׿]/.test(word)) return new RegExp(`(?:^| )[ובהלמשכ]{0,3}${w}${whole || [...word].length <= 2 ? "(?= |$)" : ""}`);
+  if (/^[؀-ۿ]/.test(word)) return new RegExp(`(?:^| )[وف]?[بكل]?(?:ال|ل)?${w}${whole ? "(?= |$)" : ""}`);
+  return new RegExp(`(?:^| )${w}${whole ? "(?= |$)" : ""}`);
 }
-const words = (list: string) => list.split("|").map(plain).filter(Boolean).map(seek);
+const words = (list: string) => list.split("|").map((w) => [plain(w), w.trim().endsWith("$")] as const).filter(([w]) => w).map(([w, whole]) => seek(w, whole));
 /** Where the first of the words is in the text, or -1. */
 const first = (text: string, list: RegExp[]) => list.reduce((best, w) => {
   const i = w.exec(text)?.index ?? -1;
@@ -176,6 +177,9 @@ const pointerTable = Object.entries(POINTER_WORDS).map(([piece, list]) => [piece
 const colourTable = COLOUR_WORDS.map(([list, hue]) => [words(list), hue] as const);
 const hintTable = HINT_WORDS.map(([list, hue]) => [hue, words(list)] as const);
 
+/** The colours named in a text made plain, each with where it is said, in the order said. */
+export const namedHuesAt = (text: string): Array<readonly [number, Hue]> => colourTable.map(([ws, hue]) => [first(text, ws), hue] as const).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]);
+
 /** What the words said: pieces, colours in the order named (else the colour of a thing named), dark or light, size, speed. */
 export type Reading = { layers: RecipeLayers; hues: Hue[]; hint: Hue | null; tone: "dark" | "light" | null; scale?: number; speed?: number; understood: number };
 
@@ -201,7 +205,7 @@ export function readWords(said: string): Reading {
     layers.pointer = earliest(text, pointerTable) ?? "lens";
     understood++;
   }
-  const hues = colourTable.map(([ws, hue]) => [first(text, ws), hue] as const).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]).map(([, hue]) => hue);
+  const hues = namedHuesAt(text).map(([, hue]) => hue);
   const hint = hues.length ? null : earliest(text, hintTable);
   const dark = first(text, DARK), light = first(text, LIGHT);
   const tone = dark < 0 && light < 0 ? null : light >= 0 && (dark < 0 || light < dark) ? "light" : "dark";
@@ -263,3 +267,6 @@ export const PIECES_WITH_WORDS = {
   ...Object.fromEntries(Object.entries(tables).map(([layer, list]) => [layer, list.map(([piece]) => piece)])),
   pointer: pointerTable.map(([piece]) => piece),
 } as Record<RecipeLayer, string[]>;
+
+/** The reading's own tools, for the other makers' words (sceneRecipeWords.ts). */
+export { words as wordList, first as firstAt, earliest as earliestOf, FAST as FAST_WORDS, SLOW as SLOW_WORDS };

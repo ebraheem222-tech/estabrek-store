@@ -1,11 +1,13 @@
 /**
  * The scene maker (the shop's pageTree/sceneRecipe.ts): a section's drawn scene made rather than picked from the
  * hundred. «فاجئني» makes a new one, «متل هاد بس مختلف» changes one or two of its layers, and each layer, its size, its
- * arrangement and its colours can be set by hand. Each one made is looked at before it's given (sceneRecipeChoice.ts):
- * one with too little in sight, or too full to read words over, is passed over for another.
+ * arrangement and its colours can be set by hand. Or the owner describes it: the words are read here
+ * (sceneRecipeWords.ts), and when the store's AI ("page writer") is on its takes come first. Each one made is looked
+ * at before it's given (sceneRecipeChoice.ts): one with too little in sight, or too full to read words over, is passed
+ * over for another.
  * Drawn on a plain canvas, so it runs on any phone (the background maker's need WebGL: RecipeMaker.tsx).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { SCENE_LAYERS, SCENE_LAYER_LIST, SCENE_SEED_MAX, SCENE_SIZE, makeSceneRecipe, sceneColours, sceneRecipeAmount, sceneRecipeKey, similarSceneRecipe, type SceneLayer, type SceneRecipe } from "../../../estabrek-storefront/src/pageTree/sceneRecipe";
 import { seeded } from "../../../estabrek-storefront/src/pageTree/shaderRecipe";
 import { drawScene } from "../../../estabrek-storefront/src/pageTree/sceneCanvas";
@@ -14,6 +16,8 @@ import { Range } from "./LookPanels";
 import { say } from "./say";
 import { SCENE_LAYER_TITLES, SCENE_PIECE_NAMES } from "./sceneRecipeNames";
 import { chooseSceneMade, type SceneMade } from "./sceneRecipeChoice";
+import { readSceneWords, sceneWordsMaker, type SceneIdea } from "./sceneRecipeWords";
+import { pagesAiStatus, sceneIdeas } from "../api/ai.api";
 
 type Obj = Record<string, unknown>;
 const control = "w-full rounded-lg border border-white/10 bg-surface-925 px-2 py-1 text-xs text-white";
@@ -64,6 +68,11 @@ function ScenePicture({ now }: { now: Obj }) {
 
 export function SceneMaker({ now, recipe, busy, save }: { now: Obj | null; recipe: SceneRecipe | null; busy: boolean; save: (next: Obj) => void }) {
   const [keep, setKeep] = useState(false);
+  const [words, setWords] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  /** Whether the store's AI may be asked (found out at the first description). */
+  const aiOn = useRef<boolean | null>(null);
   const amountNow = typeof now?.amount === "number" ? now.amount : 32;
   const ownColours = () => only(now, COLOURS);
   /** The pointer is let in when a made one's pointer layer does something; a change that leaves that layer as it was
@@ -82,6 +91,35 @@ export function SceneMaker({ now, recipe, busy, save }: { now: Obj | null; recip
     const rnd = chance();
     put(chooseSceneMade(() => ({ recipe: similarSceneRecipe(recipe, rnd), colours: ownColours(), amount: amountNow })));
   };
+  const describe = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const said = words.trim();
+    if (said.length < 2 || busy || thinking) return;
+    const reading = readSceneWords(said);
+    let ideas: SceneIdea[] = [];
+    let missed = false;
+    setNote(null);
+    setThinking(true);
+    try {
+      if (aiOn.current === null) aiOn.current = await pagesAiStatus().then((s) => s.pageWriter === true, () => false);
+      if (aiOn.current) {
+        try {
+          ideas = (await sceneIdeas(said)).options ?? [];
+        } catch {
+          missed = true;
+        }
+      }
+    } finally {
+      setThinking(false);
+    }
+    if (missed) setNote(say("ما وصلني جواب من الذكاء الاصطناعي، فعملته من كلماتك.|The AI didn't answer, so it was made from your words.|ה-AI לא ענה, אז הסצנה נוצרה מהמילים שלך."));
+    else if (!ideas.length && !reading.understood) setNote(say("ما لقيت بكلامك أشياء بعرفها، فعملت واحد على ذوقي. جرّب كلمات متل: قلوب، نجوم، ثلج، بتنزل، بتلمع، وردي، كتير.|Nothing in your words was something I know, so here's one of my own. Try words like: hearts, stars, snow, falling, twinkling, pink, many.|לא מצאתי במילים שלך דברים שאני מכיר, אז הנה אחת משלי. נסו מילים כמו: לבבות, כוכבים, שלג, יורדים, מנצנצים, ורוד, הרבה."));
+    const rnd = chance();
+    // «In the colours I have»: only colours the words name outright come before the scene's own.
+    const mine = keep && !reading.hues.length && !reading.shop;
+    const takes = mine ? ideas.map((idea) => ({ ...idea, colours: undefined })) : ideas;
+    put(chooseSceneMade(sceneWordsMaker(mine ? { ...reading, hint: null } : reading, rnd, takes, () => (keep ? ownColours() : sceneColours(rnd)))));
+  };
   const change = (patch: Partial<SceneRecipe>) => recipe && put({ recipe: { ...recipe, ...patch }, colours: ownColours(), amount: amountNow });
   const millions = Math.floor(SCENE_WAYS / 1_000_000);
   return (
@@ -92,12 +130,28 @@ export function SceneMaker({ now, recipe, busy, save }: { now: Obj | null; recip
           {say(`كل كبسة مشهد جديد من أكتر من ${millions} مليون تركيبة، وبيشتغل على أي موبايل.|Each press makes a new scene out of more than ${millions} million combinations, and it runs on any phone.|כל לחיצה יוצרת סצנה חדשה מתוך יותר מ-${millions} מיליון צירופים, והיא רצה על כל טלפון.`)}
         </p>
       </div>
+      <form className="flex gap-1.5" onSubmit={(e) => void describe(e)} data-testid="studio-scene-recipe-words-form">
+        <input
+          className={`${control} min-w-0 flex-1`}
+          value={words}
+          maxLength={300}
+          disabled={busy}
+          onChange={(e) => setWords(e.target.value)}
+          placeholder={say("اوصفه… مثلاً: قلوب وردية بتنزل على مهل|Describe it… e.g. pink hearts falling slowly|תארו אותה… למשל: לבבות ורודים יורדים לאט")}
+          aria-label={say("اوصف المشهد|Describe the scene|תארו את הסצנה")}
+          data-testid="studio-scene-recipe-words"
+        />
+        <button type="submit" disabled={busy || thinking || words.trim().length < 2} className={`${button} shrink-0`} data-testid="studio-scene-recipe-describe">
+          {thinking ? "…" : say("اعمله|Make it|צרו אותה")}
+        </button>
+      </form>
+      {note ? <p className="text-[10px] leading-4 text-amber-200/80" data-testid="studio-scene-recipe-words-note">{note}</p> : null}
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={busy} onClick={surprise} className="rounded-lg bg-accent-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-400 disabled:opacity-40" data-testid="studio-scene-recipe-surprise">
+        <button type="button" disabled={busy || thinking} onClick={surprise} className="rounded-lg bg-accent-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-400 disabled:opacity-40" data-testid="studio-scene-recipe-surprise">
           ✨ {say("فاجئني|Surprise me|הפתיעו אותי")}
         </button>
         {recipe ? (
-          <button type="button" disabled={busy} onClick={similar} className={button} data-testid="studio-scene-recipe-similar">
+          <button type="button" disabled={busy || thinking} onClick={similar} className={button} data-testid="studio-scene-recipe-similar">
             {say("متل هاد بس مختلف|Like this, but different|כמו זה, אבל אחר")}
           </button>
         ) : null}
