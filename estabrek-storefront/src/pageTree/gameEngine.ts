@@ -54,6 +54,12 @@
  *    two tapped) swaps them, back again unless a line is made; lines go, those above fall, new ones come in from
  *    above, again while lines are made (each round worth more); no move left: mixed again; a picture's pieces swapped
  *    or slid into the empty cell till every one is in place; the board's moves, and out of them.
+ *  - M5c: turns (each side's rules as its turn begins and ends; the next side after "end turn", or when its time is up,
+ *    or from the stage's button; no keys or taps on the computer's turn; the turn and the round as values); dice rolled
+ *    into a variable (shown in the bar); a deck mixed and dealt into a hand along the view's bottom, a card played by a
+ *    tap or its number (when a rule for it does its list; else it stays), drawn again, the played ones mixed back in;
+ *    a thing hopping along its path (a little arc each step) and its landing; face-down pairs turned over two at a time
+ *    (kept when they match, else turned back after a look); damage as much as a variable says.
  * Things are placed by their centre. Pure (no DOM, no React): GameView.tsx feeds it presses and draws its state.
  */
 import { GAME_LIMITS, clampVar, hasState, isWho, levelOf, plainThing, type GameAct, type GameBoard, type GameAction, type GameCond, type GameOp, type GameRule, type GameSpec, type GameThing, type GameTileKind, type GameValue, type GameVar, type GameVarOf } from "./gameSpec";
@@ -63,6 +69,7 @@ import { needs3d, physAdd3d, physExplode3d, physFree3d, physHome3d, physSpeed3d,
 import { heightOf3d, shapeOf3d } from "./gameSpec";
 import { hasOutline, placed, pushOut, shapesMeet } from "./gameShape";
 import { besideOf, cellsOf, deal, fallOf, moveOf, runsOf, slideMix, solvedOf, swapMix } from "./gameGrid";
+import type { GameTurns } from "./gameSpec";
 import { aimPath, isRigid, needsPhysics, physAdd, physCut, physExplode, physFree, physHome, physPush, physSpeed, physStep, physWorld, type Broken, type Phys, type Rapier } from "./gamePhysics";
 
 export const STEP = 1 / 60;
@@ -138,6 +145,12 @@ export type Body = {
   qx: number; qy: number;
   pushed: number;
   stepping: boolean;
+  /** M5c: a face-down piece's own thing (it shows the back till turned over); how far along its path it has hopped
+   *  (0: where it starts), the steps still to hop, and whether it's hopping (it lands at the end). */
+  hidden: GameThing | null;
+  step: number;
+  hops: Array<[number, number]>;
+  hopping: boolean;
 };
 export type GameInput = {
   left: boolean; right: boolean; up: boolean; down: boolean;
@@ -156,6 +169,8 @@ export type GameInput = {
   uses?: string[];
   /** M5a: the keys held now (an action that's done again while its key is held), "Click" while the pointer is down. */
   held?: string[];
+  /** M5c: the stage's "end my turn" button pressed. */
+  endTurn?: boolean;
 };
 export const NO_INPUT: GameInput = { left: false, right: false, up: false, down: false, pressed: [], pointer: null, pointerDown: false, taps: [] };
 /** A key held or let go (its name, gameSpec.ts keyName): the arrows and Space for the first player, W A S D for a second (M1). */
@@ -255,6 +270,19 @@ export type GameState = {
   moves: number;
   undo: Array<{ moves: number; at: Array<[number, number, number]> }>;
   board: BoardState | null;
+  /** M5c: whose turn it is (the sides' place), the round, when the turn began, the next asked for, a turn to begin at the
+   *  next step (a level begun); the dice last rolled (shown a while); the deck (template names, the top last), those
+   *  played, and the hand (bodies' numbers, left to right). */
+  turn: number;
+  round: number;
+  turnAt: number;
+  turnNext: boolean;
+  turnBegin: boolean;
+  dice: { serial: number; sides: number; values: number[]; at: number } | null;
+  diceSerial: number;
+  deck: string[];
+  discard: string[];
+  hand: number[];
 };
 /**
  * M5b: the board as it is: each cell's piece (a body's number, 0: empty), each picture piece's own cell (by body), the
@@ -266,11 +294,14 @@ export type BoardState = {
   cells: number[];
   home: Record<number, number>;
   pick: number; hold: number; press: number;
-  doing: "" | "swap" | "back" | "fall" | "slide" | "mix";
+  doing: "" | "swap" | "back" | "fall" | "slide" | "mix" | "peek";
   a: number; b: number;
   combo: number;
   moves: number;
   over: boolean;
+  /** M5c: the pairs turned over (at most two) and when the second was (a look before they're kept or turned back). */
+  open: number[];
+  peekAt: number;
 };
 
 /** Mulberry32: small, quick, and the same everywhere. */
@@ -289,6 +320,7 @@ function bodyOf(n: number, thing: GameThing, x: number, y: number, vx: number, v
     pose: "", poseUntil: -9, shown: "idle", shownAt: born, dx: 1, dy: 0, dashUntil: -9, cool: {},
     hp: thing.hp ?? 0, safeUntil: -9, knockUntil: -9, slope: 0, wave: 0, fireAt: born + 0.2, vars: varStarts(thing.vars),
     gx: -1, gy: -1, mx0: x, my0: y, mx1: x, my1: y, mAt: 0, mFor: 0, stillAt: -9, qx: 0, qy: 0, pushed: 0, stepping: false,
+    hidden: null, step: 0, hops: [], hopping: false,
   };
 }
 /** Variables as they begin. */
@@ -394,6 +426,10 @@ function setLevel(s: GameState, i: number) {
   s.moves = 0;
   s.undo = [];
   makeBoard(s);
+  // M5c: the first side's turn (begun at the next step), the deck mixed and a hand dealt.
+  s.turn = 0; s.round = 1; s.turnAt = s.t; s.turnNext = false; s.turnBegin = Boolean(spec.turns);
+  s.dice = null;
+  dealDeck(s);
   if (s.rapier3) s.phys3 = physWorld3d(s.rapier3, s);
   else if (s.rapier && needsPhysics(spec)) s.phys = physWorld(s.rapier, s);
   camera(s, 1);
@@ -533,6 +569,7 @@ export function newGame(spec: GameSpec, rapier: Rapier | null = null, rapier3: R
     vars: varStarts(spec.vars), bag: {}, later: [], varOn: spec.rules.map(() => false),
     pointer: null, wave: -1, waveRound: 0, waveAt: 0, waveMade: [], waveOn: false, waveNext: Infinity, wavesDone: false, waveSerial: 0,
     moves: 0, undo: [], board: null,
+    turn: 0, round: 1, turnAt: 0, turnNext: false, turnBegin: false, dice: null, diceSerial: 0, deck: [], discard: [], hand: [],
   };
   setLevel(s, 0);
   // A "var" rule fires when its condition comes to hold, not for how things begin.
@@ -642,6 +679,9 @@ export function valueAt(s: GameState, of: GameVarOf, name: string, ctx: Ctx): Ga
     if (name === "lives") return s.lives;
     if (name === "level") return s.level + 1;
     if (name === "time") return s.t - s.levelT;
+    // M5c: whose turn it is (its side's tag), and the round.
+    if (name === "turn") return s.spec.turns?.sides[s.turn]?.tag ?? "";
+    if (name === "round") return s.round;
     return s.vars[name];
   }
   const b = of === "self" ? ctx.self : ctx.other;
@@ -659,7 +699,7 @@ function setValue(s: GameState, of: "game" | "self" | "other", name: string, v: 
   if (of === "game") {
     if (name === "score") { s.score = Math.round(toNum(v)); return; }
     if (name === "lives") { s.lives = Math.max(0, Math.min(99, Math.round(toNum(v)))); return; }
-    if (name === "level" || name === "time") return;
+    if (name === "level" || name === "time" || name === "turn" || name === "round") return;
     s.vars[name] = fit(v, s.spec.vars.find((x) => x.name === name));
     return;
   }
@@ -742,7 +782,11 @@ function useItem(s: GameState, name: string) {
 }
 /** What the stage shows over the game (M4): the game's variables shown (icon and value), what's in the bag, the
  *  player's health. */
-export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null; wave: [number, number] | null; moves: [number, number] | null } {
+export function hudOf(s: GameState): {
+  vars: Array<{ name: string; icon: string; text: string }>; bag: Array<{ name: string; icon: string; n: number; use: boolean }>; hp: [number, number] | null; wave: [number, number] | null; moves: [number, number] | null;
+  /** M5c: whose turn (its side's tag) and the round; the dice (a number for each roll, their faces, what they show); the deck and those played. */
+  turn: [string, number] | null; dice: number[] | null; cards: [number, number] | null;
+} {
   const vars = s.spec.vars.filter((v) => v.show).map((v) => {
     const x = s.vars[v.name];
     const text = typeof x === "boolean" ? (x ? "✓" : "✗") : typeof x === "number" ? `${Math.round(x * 100) / 100}${v.max ? `/${v.max}` : ""}` : String(x ?? "");
@@ -750,7 +794,13 @@ export function hudOf(s: GameState): { vars: Array<{ name: string; icon: string;
   });
   const bag = s.spec.items.filter((it) => (s.bag[it.name] ?? 0) > 0).map((it) => ({ name: it.name, icon: it.icon, n: s.bag[it.name], use: usable(s.spec, it.name) }));
   const p = player(s);
-  return { vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null, wave: waveOf(s), moves: movesOf(s) };
+  const tn = s.spec.turns;
+  return {
+    vars, bag, hp: p && p.thing.hp > 0 ? [p.hp, p.thing.hp] : null, wave: waveOf(s), moves: movesOf(s),
+    turn: tn ? [tn.sides[s.turn].tag, s.round] : null,
+    dice: s.dice ? [s.dice.serial, s.dice.sides, ...s.dice.values] : null,
+    cards: s.spec.deck ? [s.deck.length, s.discard.length] : null,
+  };
 }
 /** M5b: the moves made and how many there may be (0: no end), for the bar: the board's, else the steps taken. */
 export function movesOf(s: GameState): [number, number] | null {
@@ -843,11 +893,15 @@ function glideStep(s: GameState) {
     if (b.dead || !b.mFor) continue;
     const k = Math.min(1, (s.t - b.mAt) / b.mFor), e = k * k * (3 - 2 * k);
     b.x = b.mx0 + (b.mx1 - b.mx0) * e;
-    b.y = b.my0 + (b.my1 - b.my0) * e;
+    // M5c: a hop goes up a little and comes down on its spot.
+    b.y = b.my0 + (b.my1 - b.my0) * e - (b.hopping ? Math.sin(k * Math.PI) * Math.min(26, b.h * 0.5) : 0);
     b.vx = (b.mx1 - b.mx0) / b.mFor;
     b.vy = (b.my1 - b.my0) / b.mFor;
     if (k < 1) continue;
     b.x = b.mx1; b.y = b.my1; b.mFor = 0; b.vx = 0; b.vy = 0;
+    // M5c: the next step of a hop, or its landing.
+    if (b.hops.length) { nextHop(s, b); continue; }
+    if (b.hopping) { b.hopping = false; landed(s, b); }
     if (!b.stepping) continue;
     b.stepping = false;
     b.stillAt = s.t;
@@ -934,14 +988,16 @@ function placedNow(s: GameState, what: string, at: string): boolean {
 }
 
 /** The things a board is made of itself: its panel, and a picture's pieces (or numbered ones), made once for each. */
-const kits = new WeakMap<GameBoard, { panel: GameThing; pieces: GameThing[] }>();
+const kits = new WeakMap<GameBoard, { panel: GameThing; pieces: GameThing[]; back: GameThing }>();
 const KEYCAPS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
-function kitOf(bd: GameBoard): { panel: GameThing; pieces: GameThing[] } {
+function kitOf(bd: GameBoard): { panel: GameThing; pieces: GameThing[]; back: GameThing } {
   let kit = kits.get(bd);
   if (kit) return kit;
   const n = bd.cols * bd.rows - (bd.mode === "slide" ? 1 : 0), z = bd.cell;
   const panel = plainThing({ id: "board", look: { kind: "box", color: bd.color }, w: bd.cols * z + 12, h: bd.rows * z + 12, body: "static", tags: ["board"] });
-  const pieces = bd.mode === "match" ? [] : Array.from({ length: n }, (_, i) => {
+  // M5c: the back a face-down pair shows.
+  const back = plainThing({ id: "card-back", look: { kind: "text", text: "?", color: "surface", bg: "accent" }, w: z * 0.86, h: z * 0.86, body: "static", tags: ["card"] });
+  const pieces = bd.mode === "match" || bd.mode === "pairs" ? [] : Array.from({ length: n }, (_, i) => {
     const c = i % bd.cols, r = Math.floor(i / bd.cols);
     const look = bd.picture
       ? { kind: "image", src: bd.picture, crop: [c / bd.cols, r / bd.rows, 1 / bd.cols, 1 / bd.rows] }
@@ -951,7 +1007,7 @@ function kitOf(bd: GameBoard): { panel: GameThing; pieces: GameThing[] } {
     if (bd.picture) t.look.fit = "fill";
     return t;
   });
-  kit = { panel, pieces };
+  kit = { panel, pieces, back };
   kits.set(bd, kit);
   return kit;
 }
@@ -966,7 +1022,7 @@ function putPiece(s: GameState, thing: GameThing, i: number, above = 0): Body | 
   const bd = s.spec.board!, [x, y] = middleOf(bd, i);
   const b = make(s, thing, x, y - above * bd.cell, 0, 0);
   if (!b) return null;
-  if (bd.mode === "match") { b.w = bd.cell * 0.86; b.h = bd.cell * 0.86; }
+  if (bd.mode === "match" || bd.mode === "pairs") { b.w = bd.cell * 0.86; b.h = bd.cell * 0.86; }
   if (above) glide(s, b, x, y, 0.1 + 0.07 * above);
   s.board!.cells[i] = b.n;
   return b;
@@ -976,13 +1032,21 @@ function makeBoard(s: GameState) {
   const bd = s.spec.board;
   s.board = null;
   if (!bd) return;
-  const st: BoardState = { cells: new Array(bd.cols * bd.rows).fill(0), home: {}, pick: -1, hold: -1, press: -1, doing: "", a: -1, b: -1, combo: 0, moves: 0, over: false };
+  const st: BoardState = { cells: new Array(bd.cols * bd.rows).fill(0), home: {}, pick: -1, hold: -1, press: -1, doing: "", a: -1, b: -1, combo: 0, moves: 0, over: false, open: [], peekAt: 0 };
   s.board = st;
   const kit = kitOf(bd);
   make(s, kit.panel, bd.x + (bd.cols * bd.cell) / 2, bd.y + (bd.rows * bd.cell) / 2, 0, 0);
   if (bd.mode === "match") {
     const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
     deal(bd.cols, bd.rows, things.length, bd.min, () => random(s)).forEach((k, i) => putPiece(s, things[k], i));
+    return;
+  }
+  if (bd.mode === "pairs") {
+    // M5c: each kind twice (round again when there are fewer kinds than pairs), mixed, face down.
+    const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
+    const kinds = Array.from({ length: Math.floor((bd.cols * bd.rows) / 2) }, (_, i) => i % things.length).flatMap((k) => [k, k]);
+    for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+    kinds.forEach((k, i) => { const b = putPiece(s, things[k], i); if (b) faceDown(b, kit.back); });
     return;
   }
   const order = bd.mode === "slide" ? slideMix(bd.cols, bd.rows, () => random(s)) : swapMix(bd.cols * bd.rows, () => random(s));
@@ -1060,10 +1124,35 @@ function clearLines(s: GameState): boolean {
   st.doing = "fall";
   return true;
 }
+/** M5c: a pair face down (showing the back), and turned over (its own look again, lit). */
+function faceDown(b: Body, back: GameThing) {
+  if (b.hidden) return;
+  b.hidden = b.thing; b.thing = back; b.of = back.id;
+}
+function faceUp(s: GameState, b: Body) {
+  if (!b.hidden) return;
+  b.thing = b.hidden; b.of = b.thing.id; b.hidden = null; b.flash = s.t;
+}
+/** M5c: a face-down pair turned over (two at most); the second: a look before they're kept or turned back. */
+function turnOver(s: GameState, i: number) {
+  const st = s.board!, p = i >= 0 ? s.bodies.find((b) => b.n === st.cells[i] && !b.dead) : undefined;
+  if (!p?.hidden || st.open.length >= 2) return;
+  faceUp(s, p);
+  st.open.push(i);
+  s.effects.push({ kind: "sound", sound: "click" });
+  if (st.open.length === 2) { st.doing = "peek"; st.peekAt = s.t; }
+}
 /** The board mixed again: a match's pieces dealt anew (falling in), a picture's pieces to new cells. */
 function mixBoard(s: GameState) {
   const st = s.board!, bd = s.spec.board!, byN = piecesBy(s);
-  if (bd.mode === "match") {
+  if (bd.mode === "pairs") {
+    // M5c: all face down again, to new cells.
+    const back = kitOf(bd).back;
+    for (const n of st.cells) { const p = byN.get(n); if (p) faceDown(p, back); }
+    for (let i = st.cells.length - 1; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [st.cells[i], st.cells[j]] = [st.cells[j], st.cells[i]]; }
+    st.cells.forEach((n, i) => { const p = byN.get(n); if (p) { const [x, y] = middleOf(bd, i); glide(s, p, x, y, 0.35); } });
+    st.open = [];
+  } else if (bd.mode === "match") {
     for (const n of st.cells) { const p = byN.get(n); if (p) p.dead = true; }
     st.cells.fill(0);
     const things = bd.pieces.map((id) => s.spec.things.find((t) => t.id === id)!);
@@ -1083,7 +1172,9 @@ function afterMove(s: GameState) {
   const st = s.board!, bd = s.spec.board!;
   if (s.phase !== "playing" || st.over) return;
   const has = (ev: string) => s.spec.rules.some((r) => r.when.on === "board" && r.when.ev === ev);
-  if (bd.mode !== "match" && solvedOf(st.cells.map((n) => (n ? st.home[n] ?? -1 : -1)))) {
+  // Pairs (M5c): every one turned over; a picture's: every piece in its place.
+  const solved = bd.mode === "pairs" ? st.cells.every((n) => !n || !s.bodies.find((b) => b.n === n)?.hidden) : bd.mode !== "match" && solvedOf(st.cells.map((n) => (n ? st.home[n] ?? -1 : -1)));
+  if (solved) {
     st.over = true;
     s.effects.push({ kind: "confetti" });
     if (has("solved")) run(s, (w) => w.on === "board" && w.ev === "solved", {});
@@ -1132,6 +1223,23 @@ function boardStep(s: GameState, input: GameInput) {
       afterMove(s);
       return;
     case "back": st.doing = ""; break;
+    case "peek": {
+      // M5c: a look at the two, then kept (a match: its rules, its points) or turned back.
+      if (s.t - st.peekAt < 0.75) return;
+      const [p, q] = st.open.map((i) => byN.get(st.cells[i]));
+      st.open = []; st.doing = ""; st.moves++;
+      if (p && q && p.of === q.of) {
+        s.score += bd.points * 2;
+        s.effects.push({ kind: "sound", sound: "chime" }, { kind: "burst", x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, color: p.thing.look.color });
+        run(s, (w) => w.on === "board" && w.ev === "match" && 2 >= w.count && (!w.what || isWho(w.what, { id: p.of, tags: p.thing.tags })), { self: p, other: q });
+      } else {
+        const back = kitOf(bd).back;
+        for (const x of [p, q]) if (x) faceDown(x, back);
+        s.effects.push({ kind: "sound", sound: "blip" });
+      }
+      afterMove(s);
+      return;
+    }
   }
   if (st.over) return;
   // Taps: a slide's piece in line with the empty cell slides; else the first picked, the second swapped with it (a
@@ -1139,6 +1247,7 @@ function boardStep(s: GameState, input: GameInput) {
   for (const tp of input.taps) {
     const c = cellUnder(bd, tp.x, tp.y);
     if (bd.mode === "slide") { if (c >= 0) slideFrom(s, c); return; }
+    if (bd.mode === "pairs") { if (c >= 0) turnOver(s, c); if (st.doing) return; continue; }
     if (c < 0) { st.pick = -1; continue; }
     if (st.pick < 0 || st.pick === c) { st.pick = st.pick === c ? -1 : c; continue; }
     const near = Math.abs((st.pick % bd.cols) - (c % bd.cols)) + Math.abs(Math.floor(st.pick / bd.cols) - Math.floor(c / bd.cols)) === 1;
@@ -1175,9 +1284,137 @@ function boardStep(s: GameState, input: GameInput) {
       const to = st.pick < 0 ? 0 : besideOf(bd.cols, bd.rows, st.pick, way[0], way[1]);
       if (to >= 0) st.pick = to;
     } else if (key === "Space" && st.pick >= 0) {
+      if (bd.mode === "pairs") { turnOver(s, st.pick); if (st.doing) return; continue; }
       if (bd.mode === "match") st.hold = st.hold === st.pick ? -1 : st.pick;
       else if (st.hold < 0) st.hold = st.pick;
       else { trySwap(s, st.hold, st.pick); return; }
+    }
+  }
+}
+
+/* ---- M5c: turns, dice, cards, hops */
+
+/** The sides' things for a turn: the side's first (the first), the next side's first (the second). */
+function sideCtx(s: GameState, tn: GameTurns, i: number): Ctx {
+  const of = (tag: string) => s.bodies.find((b) => !b.dead && b.thing.tags.includes(tag));
+  return { self: of(tn.sides[i].tag), other: of(tn.sides[(i + 1) % tn.sides.length].tag) };
+}
+/** Is it the computer's turn now (no keys, taps or pointer then). */
+export const computerTurn = (s: GameState) => Boolean(s.spec.turns?.sides[s.turn]?.computer);
+/** A side's turn begun: its rules (and any side's). */
+function beginTurn(s: GameState, tn: GameTurns) {
+  s.turnAt = s.t;
+  const side = tn.sides[s.turn].tag;
+  run(s, (w) => w.on === "turn" && w.ev === "start" && (!w.side || w.side === side), sideCtx(s, tn, s.turn));
+}
+/** The turns' step: a turn begun (a level's first), one ended when asked (a rule, the button) or when its time is up. */
+function turnStep(s: GameState, input: GameInput) {
+  const tn = s.spec.turns;
+  if (!tn) return;
+  if (input.endTurn && !tn.sides[s.turn].computer) s.turnNext = true;
+  if (s.turnBegin) { s.turnBegin = false; beginTurn(s, tn); return; }
+  if (tn.time && s.t - s.turnAt >= tn.time) s.turnNext = true;
+  if (!s.turnNext) return;
+  s.turnNext = false;
+  const side = tn.sides[s.turn].tag;
+  run(s, (w) => w.on === "turn" && w.ev === "end" && (!w.side || w.side === side), sideCtx(s, tn, s.turn));
+  if (s.phase !== "playing") return;
+  s.turn = (s.turn + 1) % tn.sides.length;
+  if (s.turn === 0) s.round++;
+  beginTurn(s, tn);
+}
+/** A list mixed (the game's own random numbers). */
+function mixed<T>(s: GameState, list: T[]): T[] {
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(random(s) * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
+/** The deck made and mixed, and a hand dealt. */
+function dealDeck(s: GameState) {
+  s.hand = []; s.discard = []; s.deck = [];
+  const dk = s.spec.deck;
+  if (!dk) return;
+  s.deck = mixed(s, dk.cards.flatMap((c) => Array.from({ length: c.count }, () => c.what)));
+  drawCards(s, dk.hand);
+}
+/** Cards from the deck into the hand (as many as it holds); a deck run out: those played, mixed. */
+function drawCards(s: GameState, n: number) {
+  const dk = s.spec.deck;
+  if (!dk) return;
+  for (let k = 0; k < n && s.hand.length < dk.hand; k++) {
+    if (!s.deck.length) { s.deck = mixed(s, s.discard); s.discard = []; }
+    const id = s.deck.pop();
+    const thing = id ? s.spec.things.find((t) => t.id === id) : undefined;
+    if (!thing) break;
+    // In from the view's bottom corner.
+    const b = make(s, thing, s.cx + s.spec.w - thing.w, s.cy + s.spec.h + thing.h * 0.3, 0, 0);
+    if (!b) break;
+    s.hand.push(b.n);
+  }
+  layoutHand(s);
+}
+/** The hand laid along the view's bottom, in the middle, each card gliding to its place. */
+function layoutHand(s: GameState) {
+  const cards = s.hand.map((n) => s.bodies.find((b) => b.n === n && !b.dead)).filter((b): b is Body => Boolean(b));
+  s.hand = cards.map((b) => b.n);
+  const gap = 12, total = cards.reduce((w, b) => w + b.w, 0) + gap * Math.max(0, cards.length - 1);
+  let x = s.cx + (s.spec.w - total) / 2;
+  for (const b of cards) { glide(s, b, x + b.w / 2, s.cy + s.spec.h - b.h / 2 - 12, 0.25); x += b.w + gap; }
+}
+/** A card played: its rules (the side's thing first, the other side's second); gone once one of them does its list. */
+function playCard(s: GameState, b: Body) {
+  const rules = s.spec.rules.filter((r) => r.when.on === "card" && (!r.when.what || isWho(r.when.what, { id: b.of, tags: b.thing.tags })));
+  if (!rules.length) return;
+  const tn = s.spec.turns, ctx = tn ? sideCtx(s, tn, s.turn) : { self: player(s) };
+  let played = false;
+  for (const r of rules) {
+    if (!r.if?.length || r.if.every((c) => holds(s, c, ctx))) { played = true; doActs(s, r.do, ctx, 0); }
+    else doActs(s, r.else ?? [], ctx, 0);
+  }
+  if (!played) { b.flash = s.t; return; }
+  b.dead = true;
+  s.discard.push(b.of);
+  s.hand = s.hand.filter((n) => n !== b.n);
+  s.effects.push({ kind: "burst", x: b.x, y: b.y, color: b.thing.look.color });
+  layoutHand(s);
+}
+/** The hand's step: a card tapped, or its place's number pressed. */
+function handStep(s: GameState, input: GameInput) {
+  if (!s.spec.deck || !s.hand.length) return;
+  const inHand = () => s.hand.map((n) => s.bodies.find((b) => b.n === n && !b.dead)).filter((b): b is Body => Boolean(b));
+  for (const tp of input.taps) { const b = inHand().reverse().find((c) => at(c, tp.x, tp.y)); if (b) playCard(s, b); }
+  for (const key of input.pressed) if (/^[1-9]$/.test(key)) { const b = inHand()[Number(key) - 1]; if (b) playCard(s, b); }
+}
+/** A thing hops along its path so many steps (back for fewer than none), a spot at a time; it lands at the last. */
+function hopAlong(s: GameState, b: Body, steps: number) {
+  const path = b.thing.path;
+  if (!path) return;
+  const pts: Array<[number, number]> = [[0, 0], ...path.points];
+  const to = Math.max(0, Math.min(pts.length - 1, b.step + steps));
+  if (to === b.step) { if (!b.mFor) landed(s, b); return; }
+  const dir = Math.sign(to - b.step);
+  for (let i = b.step + dir; ; i += dir) { b.hops.push([b.ox + pts[i][0], b.oy + pts[i][1]]); if (i === to) break; }
+  b.step = to;
+  b.hopping = true;
+  if (!b.mFor) nextHop(s, b);
+}
+function nextHop(s: GameState, b: Body) {
+  const p = b.hops.shift();
+  if (!p) return;
+  b.hopping = true;
+  glide(s, b, p[0], p[1], 0.2);
+  s.effects.push({ kind: "sound", sound: "jump", x: b.x });
+}
+/** A hop's landing: the rules for it anywhere, and on what it landed on (a thing of it under its middle, or a tile with its tag). */
+function landed(s: GameState, b: Body) {
+  for (const r of s.spec.rules) {
+    const w = r.when;
+    if (w.on !== "landed" || b.dead || !isWho(w.who, { id: b.of, tags: b.thing.tags })) continue;
+    if (!w.at) { fire(s, r, { self: b }); continue; }
+    const on = s.bodies.find((o) => o !== b && !o.dead && isWho(w.at, { id: o.of, tags: o.thing.tags }) && at(o, b.x, b.y));
+    if (on) { fire(s, r, { self: b, other: on }); continue; }
+    if (w.at.startsWith("#") && s.spec.tiles) {
+      const z = s.spec.tiles.size;
+      if (kindAt(s, Math.floor(b.x / z), Math.floor(b.y / z))?.tags.includes(w.at.slice(1))) fire(s, r, { self: b });
     }
   }
 }
@@ -1378,7 +1615,13 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
     case "roll": setValue(s, a.of, a.name, a.lo + Math.floor(random(s) * (a.hi - a.lo + 1)), ctx); return;
     case "give": s.bag[a.item] = Math.min(s.spec.items.find((i) => i.name === a.item)?.max ?? 99, (s.bag[a.item] ?? 0) + a.n); return;
     case "take": s.bag[a.item] = Math.max(0, (s.bag[a.item] ?? 0) - a.n); return;
-    case "damage": { const b = a.who === "other" ? ctx.other : ctx.self; if (b) hurt(s, b, a.amount, a.who === "other" ? ctx.self : ctx.other, a.knock); return; }
+    case "damage": {
+      const b = a.who === "other" ? ctx.other : ctx.self;
+      // M5c: as much as a variable of the game says (a die's roll).
+      const amount = a.by ? Math.max(0, Math.round(toNum(valueAt(s, "game", a.by, ctx)))) : a.amount;
+      if (b && amount) hurt(s, b, amount, a.who === "other" ? ctx.self : ctx.other, a.knock);
+      return;
+    }
     case "heal": { const b = a.who === "other" ? ctx.other : ctx.self; if (b && !b.dead && b.thing.hp) b.hp = Math.min(b.thing.hp, b.hp + a.amount); return; }
     case "wait": return;
     case "shoot": {
@@ -1395,6 +1638,21 @@ function act(s: GameState, a: GameAct, ctx: Ctx) {
       return;
     }
     case "undo": undoStep(s); return;
+    case "endturn": if (s.spec.turns) s.turnNext = true; return;
+    case "dice": {
+      const values = Array.from({ length: a.count }, () => 1 + Math.floor(random(s) * a.sides));
+      setValue(s, a.of, a.name, values.reduce((p, v) => p + v, 0), ctx);
+      s.dice = { serial: ++s.diceSerial, sides: a.sides, values, at: s.t };
+      s.effects.push({ kind: "sound", sound: "pop", x: ctx.self?.x });
+      return;
+    }
+    case "draw": drawCards(s, a.n); return;
+    case "hop": {
+      const steps = a.by ? Math.round(toNum(valueAt(s, "game", a.by, ctx))) : a.steps;
+      const who = a.who === "self" ? [ctx.self] : a.who === "other" ? [ctx.other] : s.bodies.filter((b) => !b.dead && isWho(a.who, { id: b.of, tags: b.thing.tags }));
+      for (const b of who) if (b && !b.dead) hopAlong(s, b, steps);
+      return;
+    }
     case "shuffle": if (s.board && !s.board.doing && !s.board.over) mixBoard(s); return;
     case "checkpoint": {
       // The player in the rule starts again from where it is now; the other (the checkpoint) lights up.
@@ -1482,6 +1740,8 @@ function player(s: GameState, near?: Body): Body | undefined {
 export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   if (s.phase !== "playing") return;
   const { spec } = s;
+  // M5c: the computer's turn: no one's keys, taps or pointer.
+  if (computerTurn(s)) input = { ...NO_INPUT, pressed: [], taps: [], pointer: input.pointer };
   // Between two levels: the cover closes on the old one, the new one is made under it, and it opens.
   if (s.goTo >= 0 || s.trans > 0) {
     s.trans = Math.max(0, s.trans - dt);
@@ -1506,6 +1766,8 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   }
   // M5b: things gliding (a step, a board's pieces) carried on.
   glideStep(s);
+  // M5c: the turns.
+  turnStep(s, input);
 
   /* ---- the clock and its rules */
   spec.rules.forEach((r, i) => {
@@ -1523,8 +1785,9 @@ export function stepGame(s: GameState, input: GameInput = NO_INPUT, dt = STEP) {
   }
   // M5a: the waves.
   waveStep(s);
-  // M5b: the board.
+  // M5b: the board; M5c: the hand.
   boardStep(s, input);
+  handStep(s, input);
   // The bag: each kind tapped in it, or its key pressed.
   for (const name of [...(input.uses ?? []), ...spec.items.filter((it) => it.key && input.pressed.includes(it.key)).map((it) => it.name)]) useItem(s, name);
   // On the beat of the game's tempo: each rule its beats, from its offset in.

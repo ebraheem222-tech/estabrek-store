@@ -58,7 +58,7 @@ import { coverCss, cssColour, lookCanvas, sheetFrame } from "./gameDraw";
 import type { GameWords as PrizeWords } from "./proWords";
 import { Prize } from "./ShopGames";
 
-export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string };
+export type StageWords = { start: string; again: string; win: string; lose: string; score: string; lives: string; time: string; sound: string; left: string; right: string; up: string; down: string; jump: string; paused: string; level: string; move: string; health: string; bag: string; use: string; cleared: string; next: string; map: string; locked: string; stars: string; wave: string; moves: string; turn: string; deck: string; endTurn: string; dice: string };
 
 const inEditor = () => typeof window !== "undefined" && window.parent !== window && /\/studio-frame/.test(window.location.pathname);
 const lessMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -241,7 +241,9 @@ export type GameViewProps = {
 };
 
 type Hud = { phase: Phase; score: number; lives: number; time: number | null; level: number } & ReturnType<typeof hudOf>;
-const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null, moves: null } as ReturnType<typeof hudOf>;
+const NO_EXTRA = { vars: [], bag: [], hp: null, wave: null, moves: null, turn: null, dice: null, cards: null } as ReturnType<typeof hudOf>;
+/** M5c: a die's face (⚀…⚅ for six sides, else its number). */
+const dieFace = (sides: number, v: number) => (sides === 6 ? "⚀⚁⚂⚃⚄⚅"[v - 1] ?? String(v) : String(v));
 /** An icon in the bar: an emoji, or a picture's address. */
 const Icon = ({ pic }: { pic: string }) => (/^(https:\/\/|\/)/.test(pic) ? <img src={pic} alt="" width={18} height={18} className="pt-gs-icon" draggable={false} /> : <>{pic}</>);
 
@@ -345,7 +347,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
         if (!tx) {
           const look = b.thing.look;
           const fill = cssColour(probe, colours[look.color] ?? look.color);
-          const c = lookCanvas(look, b.thing.w, b.thing.h, fill, font, rtl, () => { const t = textures.get(b.of); if (t) t.needsUpdate = true; });
+          const c = lookCanvas(look, b.thing.w, b.thing.h, fill, font, rtl, () => { const t = textures.get(b.of); if (t) t.needsUpdate = true; }, look.bg ? cssColour(probe, colours[look.bg] ?? look.bg) : "");
           tx = new THREE.CanvasTexture(c);
           tx.flipY = false;
           tx.colorSpace = THREE.SRGBColorSpace;
@@ -547,8 +549,15 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
             const sprite = look.kind === "sprite" && look.src;
             m = new THREE.Mesh(sprite ? new THREE.PlaneGeometry(1, 1) : square, materialOf(b, sprite ? sheetOf(look.src!) : pic ? frameOf(b, pic) : textureOf(b)));
             m.userData.pic = pic;
+            m.userData.of = b.of;
             scene.add(m);
             meshes.set(b.n, m);
+          }
+          // M5c: a body that shows another thing now (a pair turned over, or back): that thing's picture.
+          if (!pic && look.kind !== "sprite" && m.userData.of !== b.of) {
+            m.userData.of = b.of;
+            const mat = m.material as T.MeshBasicMaterial | T.ShaderMaterial;
+            if ("uniforms" in mat && mat.uniforms.map) mat.uniforms.map.value = textureOf(b); else (mat as T.MeshBasicMaterial).map = textureOf(b);
           }
           if (pic && m.userData.pic !== pic) {
             m.userData.pic = pic;
@@ -660,6 +669,7 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
             input.current.pressed = [];
             input.current.taps = [];
             input.current.uses = [];
+            input.current.endTurn = false;
             acc -= STEP;
             n++;
           }
@@ -867,6 +877,11 @@ export function GameView({ id, spec, colours, words, prizeWords, rtl }: GameView
             </span>
           ) : null}
           {hud.wave ? <span data-pt-game-hud="wave" data-pt-game-wave={hud.wave[0]}>{words.wave} <b>{hud.wave[1] ? `${hud.wave[0]}/${hud.wave[1]}` : hud.wave[0]}</b></span> : null}
+          {/* M5c: whose turn (its side's name) and the round; the dice last rolled (rolling in); the deck; the button to end the turn. */}
+          {hud.turn ? <span data-pt-game-hud="turn" data-pt-game-turn={hud.turn[0]}>{words.turn}: <b>{spec.turns?.sides.find((x) => x.tag === hud.turn![0])?.name ?? hud.turn[0]}</b></span> : null}
+          {hud.dice ? <span key={hud.dice[0]} className="pt-gs-dice" data-pt-game-hud="dice" data-pt-game-dice={hud.dice.slice(2).join(",")} aria-label={`${words.dice}: ${hud.dice.slice(2).join(" + ")}`}>{hud.dice.slice(2).map((v, i) => <i key={i} className={hud.dice![1] === 6 ? "pt-gs-face" : undefined}>{dieFace(hud.dice![1], v)}</i>)}</span> : null}
+          {hud.cards ? <span data-pt-game-hud="deck">{words.deck}: <b>{hud.cards[0]}</b></span> : null}
+          {spec.turns?.button && hud.turn && !spec.turns.sides.find((x) => x.tag === hud.turn![0])?.computer && playing ? <button type="button" className="pt-gs-end" onClick={() => { input.current.endTurn = true; }} data-pt-game-endturn="">{words.endTurn}</button> : null}
           {/* M5b: the moves made, or those left when there's an end to them. */}
           {hud.moves ? <span data-pt-game-hud="moves">{words.moves}: <b>{hud.moves[1] ? Math.max(0, hud.moves[1] - hud.moves[0]) : hud.moves[0]}</b></span> : null}
           {hud.vars.map((v) => <span key={v.name} data-pt-game-var={v.name}>{v.icon ? <Icon pic={v.icon} /> : `${v.name}:`} <b>{v.text}</b></span>)}

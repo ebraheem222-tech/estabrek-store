@@ -8,6 +8,8 @@ import { ROLES, ROLE_NAMES, roleOf, withPictureThings, withRole, withSheetKinds 
 import { AIM_NAMES, WAVE_EV_NAMES, newTurret, newWave, wavesOf, withBuildRule, withPointerShooting, withWaveList } from "./gameEdit";
 import { BOARD_EV_NAMES, BOARD_MODE_NAMES, CONTROL_NAMES, STAR_NAMES, boardOf, markWho, pushedWho, whenPossible, withBoardSet, withNewBoard, withPushBox } from "./gameEdit";
 import { templatesOf } from "./gameEdit";
+import { BEHAVE_NAMES, BUILT_IN_NAMES, TURN_EV_NAMES, deckOf, newDeck, newTurns, sideTags, turnsOf, withDeck, withTurnRule, withTurns } from "./gameEdit";
+const list = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : []);
 import { ACT_NAMES, INSTRUMENT_NAMES, SHAPE_PICKS, SOUND_NAMES, WHEN_NAMES, actPossible, jointable, jointsOf, shapePick, withNewJoint, freshId, levelMaps, newAct, newWhen, nextTileChar, paintCells, pathPoints, resizedLevels, resizedMap, ruleText, rulesOf, thingsOf, whoOptions, withLevelMap, withNewLevel, withNewThing, withPathPoint, withTiles, withoutLevel, withoutThing, withoutTileKind, worldSize, type Obj } from "./gameEdit";
 import { say } from "./say";
 
@@ -557,5 +559,70 @@ describe("editing a game", () => {
     const boxed = withPushBox({ ...g, tiles: { size: 60, cols: 2, rows: 2, map: ["..", ".."], kinds: {} } })!;
     expect(thingsOf(boxed.game).find((t) => t.id === boxed.id)).toMatchObject({ push: true, w: 54, h: 54, body: "static", tags: ["box"] });
     expect(read(boxed.game).things.find((t) => t.id === boxed.id)!.push).toBe(true);
+  });
+
+  test("M5c: turns, cards, dice and hops in the rules: names, first values, whether they can be, sentences; read whole by the shop", () => {
+    const g = {
+      things: [
+        { id: "me", look: { kind: "emoji", emoji: "🐢", bg: "accent-soft" }, x: 100, y: 100, w: 40, h: 40, tags: ["you"], behave: "steps", path: { points: [[60, 0], [120, 0]] } },
+        { id: "bot", look: { kind: "box" }, x: 300, y: 100, w: 40, h: 40, tags: ["cpu"] },
+        { id: "strike", look: { kind: "box" }, x: 0, y: 0, w: 40, h: 60, template: true, tags: ["card"] },
+      ],
+      vars: [{ name: "roll", kind: "number", start: 0 }],
+    } as Obj;
+    for (const names of [TURN_EV_NAMES]) for (const v of Object.values(names)) expect(say(v).length).toBeGreaterThan(2);
+    expect(say(BEHAVE_NAMES.steps).length).toBeGreaterThan(5);
+    expect(say(BUILT_IN_NAMES.turn).length).toBeGreaterThan(2);
+    // No turns, no deck yet: their rules and actions aren't offered; a hop is (a thing has a path).
+    expect([whenPossible("turn", g), whenPossible("card", g), whenPossible("landed", g)]).toEqual([false, false, true]);
+    expect([actPossible("endturn", g), actPossible("draw", g), actPossible("hop", g), actPossible("dice", g)]).toEqual([false, false, true, true]);
+    expect(valueNames(g, "game")).not.toContain("turn");
+    const t = withDeck(withTurns(g, newTurns(g)), newDeck(g));
+    expect(turnsOf(t)).toEqual({ sides: [{ tag: "you" }, { tag: "cpu", computer: true }], button: true });
+    expect(deckOf(t)).toEqual({ cards: [{ what: "strike", count: 4 }], hand: 5 });
+    expect(sideTags(g)).toEqual(["you", "cpu"]);
+    expect(valueNames(t, "game")).toEqual(expect.arrayContaining(["turn", "round"]));
+    expect([whenPossible("turn", t), whenPossible("card", t), actPossible("endturn", t), actPossible("draw", t)]).toEqual([true, true, true, true]);
+    expect(newWhen("turn", t)).toEqual({ on: "turn", ev: "start", side: "you" });
+    expect(newWhen("card", t)).toEqual({ on: "card", what: "" });
+    expect(newWhen("landed", t)).toEqual({ on: "landed", who: "me", at: "" });
+    expect(newAct("dice", t)).toEqual({ act: "dice", of: "game", name: "roll", count: 1, sides: 6 });
+    expect(newAct("draw", t)).toEqual({ act: "draw", n: 1 });
+    expect(newAct("hop", t)).toEqual({ act: "hop", who: "me", steps: 1, by: "" });
+    expect(ruleText({ when: { on: "turn", ev: "end", side: "cpu" }, do: [{ act: "dice", name: "roll", count: 2, sides: 6 }, { act: "endturn" }] })).toMatch(/cpu.*2.*6.*roll/);
+    expect(ruleText({ when: { on: "landed", who: "me", at: "#flower" }, do: [{ act: "hop", who: "self", by: "roll" }, { act: "draw", n: 2 }] })).toMatch(/me.*#flower.*self.*roll.*2/);
+    expect(ruleText({ when: { on: "card", what: "strike" }, do: [{ act: "damage", who: "other", amount: 1, by: "roll" }] })).toMatch(/strike.*roll/);
+    // Ready rules, each once: Enter ends my turn; my turn draws two; the computer rolls and ends its turn ("roll" made).
+    let r = withTurnRule(withTurnRule(withTurnRule(t, "enter"), "draw"), "computer");
+    r = withTurnRule(r, "enter");
+    expect(rulesOf(r).map((x) => obj(x.when).on)).toEqual(["key", "turn", "turn"]);
+    expect(rulesOf(r)[2].do).toEqual([{ act: "wait", seconds: 0.8 }, { act: "dice", of: "game", name: "roll", count: 1, sides: 6 }, { act: "wait", seconds: 1 }, { act: "endturn" }]);
+    const shop = read({ ...r, rules: [...rulesOf(r), { when: newWhen("card", r), do: [{ act: "damage", who: "other", amount: 1, by: "roll" }] }, { when: newWhen("landed", r), do: [newAct("hop", r)] }] });
+    expect(shop.turns!.sides.map((x) => x.tag)).toEqual(["you", "cpu"]);
+    expect(shop.deck!.cards).toEqual([{ what: "strike", count: 4 }]);
+    expect(shop.rules.map((x) => x.when.on)).toEqual(["key", "turn", "turn", "card", "landed"]);
+    expect(shop.things[0].look.bg).toBe("accent-soft");
+    // Taken away: the rules on them and their actions go (a rule left with nothing goes too).
+    const mixed = { ...r, rules: [...rulesOf(r), { when: { on: "start" }, do: [{ act: "endturn" }, { act: "score", add: 1 }] }, { when: { on: "card" }, do: [{ act: "win" }] }] };
+    const noTurns = withTurns(mixed, null);
+    expect(noTurns.turns).toBeUndefined();
+    expect(rulesOf(noTurns).map((x) => obj(x.when).on)).toEqual(["start", "card"]);
+    expect(rulesOf(noTurns)[0].do).toEqual([{ act: "score", add: 1 }]);
+    expect(rulesOf(noTurns).some((x) => list(x.do).some((a) => a.act === "endturn"))).toBe(false);
+    const noDeck = withDeck(mixed, null);
+    expect(noDeck.deck).toBeUndefined();
+    expect(rulesOf(noDeck).some((x) => obj(x.when).on === "card" || list(x.do).some((a) => a.act === "draw"))).toBe(false);
+    expect(newTurns({ things: [thingsOf(g)[0]] } as Obj)).toBeNull();
+  });
+
+  test("M5c: a board of pairs: eight fruit made (those missing), four by four, read by the shop; its rule's first count is two", () => {
+    const g = { w: 960, h: 540, things: [{ id: "hero", look: { kind: "box" }, x: 1, y: 1, w: 9, h: 9 }] } as Obj;
+    const p = withNewBoard(g, "pairs");
+    expect(templatesOf(p).map((t) => t.id)).toEqual(["apple", "lemon", "grapes", "berry", "cherry", "kiwi", "peach", "pine"]);
+    expect(obj(templatesOf(p)[0].look).bg).toBe("surface");
+    expect(boardOf(p)).toMatchObject({ mode: "pairs", cols: 4, rows: 4, pieces: ["apple", "lemon", "grapes", "berry", "cherry", "kiwi", "peach", "pine"] });
+    expect(templatesOf(withNewBoard(p, "pairs"))).toHaveLength(8);
+    expect(newWhen("board", p)).toEqual({ on: "board", ev: "solved", what: "", count: 2 });
+    expect(read(p).board).toMatchObject({ mode: "pairs", pieces: ["apple", "lemon", "grapes", "berry", "cherry", "kiwi", "peach", "pine"] });
   });
 });

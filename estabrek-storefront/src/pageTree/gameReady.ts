@@ -1023,6 +1023,102 @@ const NUMBERS: Raw = {
   words: words(w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), w("رتّب الأرقام من 1 لـ 8. اكبس على رقم جنب الخانة الفاضية (أو بنفس صفّها أو عامودها) ليتزحلق لعندها، أو استعمل الأسهم.", "Put the numbers in order from 1 to 8. Tap a number beside the empty cell (or in its row or column) to slide it there, or use the arrows.", "סדרו את המספרים מ־1 עד 8. הקישו על מספר ליד המשבצת הריקה (או בשורה או בעמודה שלה) כדי להחליק אותו לשם, או השתמשו בחצים.")),
 };
 
+/**
+ * The dice race (M5c): the turtle (you) and the rabbit (the computer) take turns; a die rolled (Space, or its button)
+ * hops a racer along the winding track that many spots; a flower hops it two on, a puddle two back; the flag wins.
+ */
+const RACE_CELLS: Array<[number, number]> = (() => {
+  const out: Array<[number, number]> = [[2, 7]];
+  for (let c = 3; c <= 13; c++) out.push([c, 7]);
+  for (let r = 6; r >= 4; r--) out.push([13, r]);
+  for (let c = 12; c >= 2; c--) out.push([c, 4]);
+  out.push([2, 3], [2, 2], [2, 1]);
+  for (let c = 3; c <= 9; c++) out.push([c, 1]);
+  return out;
+})();
+/** Spots along the track: flowers (two on) and puddles (two back), none landing on another; the last, the flag. */
+const RACE_FLOWERS = [5, 16, 30], RACE_PUDDLES = [9, 21, 33];
+const RACE_MAP = Array.from({ length: 9 }, (_, r) => Array.from({ length: 16 }, (_, c) => {
+  const i = RACE_CELLS.findIndex(([x, y]) => x === c && y === r);
+  return i < 0 ? "." : i === RACE_CELLS.length - 1 ? "F" : RACE_FLOWERS.includes(i) ? "+" : RACE_PUDDLES.includes(i) ? "-" : "o";
+}).join(""));
+const racePath = { points: RACE_CELLS.slice(1).map(([c, r]) => [(c - 2) * 60, (r - 7) * 60]) };
+const racer = (id: string, e: string, dy: number, more: Raw = {}) => ({ id, look: emoji(e), x: 150, y: 450 + dy, w: 36, h: 36, body: "static", behave: "steps", path: racePath, tags: [id, "racer"], ...more });
+const RACE: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 811,
+  music: { mood: "calm", tempo: 100, volume: 0.35 },
+  tiles: {
+    size: 60, cols: 16, rows: 9, map: RACE_MAP,
+    kinds: {
+      o: { look: { kind: "box", color: "accent-soft" } },
+      "+": { look: emoji("🌼"), tags: ["flower"] },
+      "-": { look: emoji("💧"), tags: ["puddle"] },
+      F: { look: emoji("🏁"), tags: ["finish"] },
+    },
+  },
+  turns: { sides: [{ tag: "turtle", name: w("أنت 🐢", "You 🐢", "אתם 🐢") }, { tag: "rabbit", name: w("الأرنب 🐇", "The rabbit 🐇", "הארנב 🐇"), computer: true }] },
+  vars: [{ name: "roll", kind: "number", start: 0 }, { name: "busy", kind: "flag", start: false }],
+  things: [
+    racer("turtle", "🐢", -12, { actions: [{ name: "roll", key: "Space", button: true, icon: "🎲", cooldown: 0.5, pose: 0 }] }),
+    racer("rabbit", "🐇", 12),
+  ],
+  rules: [
+    {
+      when: { on: "action", who: "turtle", name: "roll" }, if: [{ test: "is", of: "game", name: "turn", op: "=", value: "turtle" }, { test: "is", of: "game", name: "busy", op: "=", value: false }],
+      do: [{ act: "set", of: "game", name: "busy", value: true }, { act: "dice", of: "game", name: "roll", count: 1, sides: 6 }, { act: "wait", seconds: 0.6 }, { act: "hop", who: "turtle", by: "roll" }, { act: "wait", seconds: 2.2 }, { act: "set", of: "game", name: "busy", value: false }, { act: "endturn" }],
+    },
+    { when: { on: "turn", ev: "start", side: "rabbit" }, do: [{ act: "wait", seconds: 0.8 }, { act: "dice", of: "game", name: "roll", count: 1, sides: 6 }, { act: "wait", seconds: 0.6 }, { act: "hop", who: "rabbit", by: "roll" }, { act: "wait", seconds: 2.2 }, { act: "endturn" }] },
+    { when: { on: "landed", who: "#racer", at: "#flower" }, do: [{ act: "hop", who: "self", steps: 2 }, { act: "sound", kind: "power" }] },
+    { when: { on: "landed", who: "#racer", at: "#puddle" }, do: [{ act: "hop", who: "self", steps: -2 }, { act: "sound", kind: "blip" }] },
+    { when: { on: "landed", who: "turtle", at: "#finish" }, do: [{ act: "confetti" }, { act: "win" }] },
+    { when: { on: "landed", who: "rabbit", at: "#finish" }, do: [{ act: "lose" }] },
+  ],
+  words: words(w("سباق النرد", "The dice race", "מרוץ הקוביות"), w("السلحفاة 🐢 إلك والأرنب 🐇 للكمبيوتر، بالدور. المسافة (أو زر 🎲) بترمي النرد وبتنطّ السلحفاة قدّ ما طلع. الوردة 🌼 خطوتين لقدّام، والبركة 💧 خطوتين لورا. اللي بيوصل العلم 🏁 أوّل بيربح.", "The turtle 🐢 is yours, the rabbit 🐇 the computer's, in turns. Space (or 🎲) rolls the die and the turtle hops as many spots. A flower 🌼 is two on, a puddle 💧 two back. The first to the flag 🏁 wins.", "הצב 🐢 שלכם והארנב 🐇 של המחשב, בתורות. רווח (או 🎲) מטיל את הקובייה והצב קופץ כמספר. פרח 🌼 שתיים קדימה, שלולית 💧 שתיים אחורה. מי שמגיע ראשון לדגל 🏁 מנצח.")),
+};
+
+/**
+ * The card duel (M5c): you and a dragon take turns. Your turn: three ⚡ to spend on the cards in your hand (a strike,
+ * fire, a herb, a bolt that draws), two more cards drawn; the dragon's turn: its claw as hard as two dice. Down to none
+ * of its health: won.
+ */
+const card = (id: string, e: string) => ({ id, look: { kind: "emoji", emoji: e, color: "accent", bg: "accent-soft" }, x: 0, y: 0, w: 92, h: 120, body: "static", template: true, tags: ["card"] });
+const energy = (n: number) => [{ test: "is", of: "game", name: "energy", op: ">=", value: n }];
+const DUEL: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 907,
+  music: { mood: "spooky", tempo: 96, volume: 0.35 },
+  turns: { sides: [{ tag: "hero", name: w("أنت 🧝", "You 🧝", "אתם 🧝") }, { tag: "dragon", name: w("التنّين 🐉", "The dragon 🐉", "הדרקון 🐉"), computer: true }], button: true },
+  vars: [{ name: "energy", kind: "number", start: 3, max: 3, show: true, icon: "⚡" }, { name: "claw", kind: "number", start: 0 }],
+  deck: { cards: [{ what: "strike", count: 6 }, { what: "fire", count: 3 }, { what: "herb", count: 4 }, { what: "bolt", count: 3 }], hand: 5 },
+  things: [
+    { id: "hero", look: emoji("🧝"), x: 220, y: 210, w: 130, h: 130, body: "static", tags: ["hero"], hp: 16, guard: 0, knock: 0, hpOut: "lose" },
+    { id: "dragon", look: emoji("🐉"), x: 740, y: 200, w: 170, h: 170, body: "static", tags: ["dragon"], hp: 32, guard: 0, knock: 0, hpOut: "destroy" },
+    card("strike", "⚔️"), card("fire", "🔥"), card("herb", "🌿"), card("bolt", "⚡"),
+  ],
+  rules: [
+    { when: { on: "turn", ev: "start", side: "hero" }, do: [{ act: "set", of: "game", name: "energy", value: 3 }, { act: "draw", n: 2 }] },
+    { when: { on: "card", what: "strike" }, if: energy(1), do: [{ act: "add", of: "game", name: "energy", by: -1 }, { act: "damage", who: "other", amount: 3, knock: false }, { act: "sound", kind: "hit" }], else: [{ act: "sound", kind: "blip" }] },
+    { when: { on: "card", what: "fire" }, if: energy(2), do: [{ act: "add", of: "game", name: "energy", by: -2 }, { act: "damage", who: "other", amount: 6, knock: false }, { act: "burst", who: "other" }, { act: "shake" }], else: [{ act: "sound", kind: "blip" }] },
+    { when: { on: "card", what: "herb" }, if: energy(1), do: [{ act: "add", of: "game", name: "energy", by: -1 }, { act: "heal", who: "self", amount: 4 }, { act: "flash", who: "self" }, { act: "sound", kind: "power" }], else: [{ act: "sound", kind: "blip" }] },
+    { when: { on: "card", what: "bolt" }, if: energy(1), do: [{ act: "add", of: "game", name: "energy", by: -1 }, { act: "damage", who: "other", amount: 2, knock: false }, { act: "draw", n: 1 }, { act: "sound", kind: "laser" }], else: [{ act: "sound", kind: "blip" }] },
+    { when: { on: "key", key: "Enter" }, if: [{ test: "is", of: "game", name: "turn", op: "=", value: "hero" }], do: [{ act: "endturn" }] },
+    { when: { on: "turn", ev: "start", side: "dragon" }, do: [{ act: "wait", seconds: 0.9 }, { act: "dice", of: "game", name: "claw", count: 2, sides: 4 }, { act: "wait", seconds: 0.7 }, { act: "damage", who: "other", amount: 1, knock: false, by: "claw" }, { act: "shake" }, { act: "wait", seconds: 0.8 }, { act: "endturn" }] },
+    { when: { on: "down", who: "dragon" }, do: [{ act: "confetti" }, { act: "win" }] },
+  ],
+  words: words(w("مبارزة البطاقات", "The card duel", "דו־קרב הקלפים"), w("بدورك عندك ⚡ تلاتة لتلعب بطاقات من إيدك (كبسة، أو رقمها): ⚔️ ضربة 3، 🔥 نار 6 (بتاخد ⚡ اتنين)، 🌿 عشبة بترجّعلك 4، ⚡ برق 2 وبتسحب بطاقة. بعدين «خلّص دوري» (أو Enter)، والتنّين بيضرب قدّ نردين.", "On your turn you have three ⚡ to play cards from your hand (a tap, or its number): ⚔️ a strike for 3, 🔥 fire for 6 (two ⚡), 🌿 a herb gives back 4, ⚡ a bolt for 2 that draws a card. Then «End my turn» (or Enter), and the dragon claws as hard as two dice.", "בתור שלכם יש לכם שלושה ⚡ כדי לשחק קלפים מהיד (הקשה, או המספר שלו): ⚔️ מכה של 3, 🔥 אש של 6 (שני ⚡), 🌿 עשב מחזיר 4, ⚡ ברק של 2 שמושך קלף. אחר כך «סיום התור» (או Enter), והדרקון מכה כמו שתי קוביות.")),
+};
+
+/** Pairs (M5c): sixteen cards face down; two turned over at a time stay up when they match; few moves, more stars. */
+const fruit = (id: string, e: string) => ({ id, look: { kind: "emoji", emoji: e, color: "accent", bg: "surface" }, x: 0, y: 0, w: 90, h: 90, body: "static", template: true, tags: ["fruit"] });
+const PAIRS: Raw = {
+  w: 960, h: 540, bg: "surface", edges: "walls", gravity: 0, lives: 0, seed: 1013,
+  music: { mood: "calm", tempo: 88, volume: 0.35 },
+  board: { mode: "pairs", cols: 4, rows: 4, cell: 112, pieces: ["apple", "lemon", "grapes", "berry", "cherry", "kiwi", "peach", "pine"], points: 10, color: "accent-soft" },
+  things: [fruit("apple", "🍎"), fruit("lemon", "🍋"), fruit("grapes", "🍇"), fruit("berry", "🍓"), fruit("cherry", "🍒"), fruit("kiwi", "🥝"), fruit("peach", "🍑"), fruit("pine", "🍍")],
+  rules: [{ when: { on: "board", ev: "solved" }, do: [{ act: "confetti" }, { act: "win" }] }],
+  levels: [{ stars: { by: "moves", two: 16, three: 11 } }],
+  words: words(w("ذاكرة الأزواج", "Pairs", "זוגות"), w("اقلب بطاقتين ورا بعض. إذا متل بعض بيضلّوا مقلوبين، وإذا لأ بيرجعوا. لاقي كل الأزواج بأقل حركات.", "Turn over two cards one after the other. If they match they stay up; if not, they turn back. Find every pair in as few moves as you can.", "הפכו שני קלפים זה אחר זה. אם הם זהים הם נשארים גלויים; אם לא, הם חוזרים. מצאו את כל הזוגות בכמה שפחות מהלכים.")),
+};
+
 export const READY_GAMES: ReadyGame[] = [
   { key: "catch", name: w("لقّيط", "Catch", "תופס"), line: w("لقّط اللي بيوقع وتفادى النار", "Catch what falls, dodge the fire", "תפסו מה שנופל, התחמקו מהאש"), icon: "🛍️", game: CATCH },
   { key: "dodge", name: w("تفادي", "Dodge", "התחמקות"), line: w("ضلّك عايش للآخر", "Stay alive to the end", "שרדו עד הסוף"), icon: "🚀", game: DODGE },
@@ -1053,5 +1149,8 @@ export const READY_GAMES: ReadyGame[] = [
   { key: "storeroom", name: w("ترتيب المخزن", "The storeroom", "סידור המחסן"), line: w("ادفش الصناديق عالعلامات خطوة خطوة", "Push the boxes onto the marks, step by step", "דחפו את הארגזים אל הסימנים, צעד אחר צעד"), icon: "📦", game: STOREROOM },
   { key: "sweets", name: w("بسطة الحلو", "The sweets stall", "דוכן הממתקים"), line: w("صفّ تلاتة من نفس النوع بعشرين حركة", "Line up three of a kind in twenty moves", "סדרו שלושה מאותו סוג בעשרים מהלכים"), icon: "🍬", game: SWEETS },
   { key: "numbers", name: w("زحلقة الأرقام", "Slide the numbers", "החלקת המספרים"), line: w("زحلق الأرقام لترتّبها", "Slide the numbers into order", "החליקו את המספרים לסדר"), icon: "🔢", game: NUMBERS },
+  { key: "race", name: w("سباق النرد", "The dice race", "מרוץ הקוביות"), line: w("بالدور مع الكمبيوتر، والنرد بيقلّك قدّيش", "Turns with the computer, the die says how far", "בתורות מול המחשב, הקובייה קובעת כמה"), icon: "🎲", game: RACE },
+  { key: "duel", name: w("مبارزة البطاقات", "The card duel", "דו־קרב הקלפים"), line: w("بطاقات من إيدك ضد تنّين", "Cards from your hand against a dragon", "קלפים מהיד מול דרקון"), icon: "🃏", game: DUEL },
+  { key: "pairs", name: w("ذاكرة الأزواج", "Pairs", "זוגות"), line: w("اقلب بطاقتين ولاقي الأزواج", "Turn over two and find the pairs", "הפכו שניים ומצאו זוגות"), icon: "🧠", game: PAIRS },
 ];
 export const readyGame = (key: string) => READY_GAMES.find((g) => g.key === key) ?? null;

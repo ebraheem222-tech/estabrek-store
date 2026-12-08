@@ -16,6 +16,9 @@
  * M5b: a thing that goes cell by cell, and one it pushes; a board of pieces (made with its first pieces: five gems for
  *  one that matches), taken away with the rules on it; the new rules' names, first values and sentences; ready rules
  *  (every one on its mark: the next level; a step back on Z, the level again on R; a line of four; solved: a win).
+ * M5c: turns (sides from the game's tags; taken away with the rules on them), a deck (cards from its templates), a board
+ *  of pairs (eight fruit made), the new rules' names, first values and sentences, a variable's value as damage, ready
+ *  rules (Enter ends my turn; my turn draws two; the computer rolls and ends its turn).
  */
 import { BUILT_INS, GAME_KEYS, GAME_LIMITS, GAME_STATES, type GameKey } from "../../../estabrek-storefront/src/pageTree/gameSpec";
 import { say } from "./say";
@@ -52,6 +55,9 @@ export const WHEN_NAMES = {
   step: "لما شي يمشي خطوة (خانة خانة)|When a thing takes a step (cell by cell)|כשדבר עושה צעד (משבצת אחר משבצת)",
   placed: "لما كلّهم يكونوا على علاماتهم|When all of them are on their marks|כשכולם על הסימנים שלהם",
   board: "باللوح: صفّ، انحلّ، أو خلصت الحركات|On the board: a line, solved, or out of moves|בלוח: שורה, נפתר, או נגמרו המהלכים",
+  turn: "لما يبلّش دور أو يخلص|When a turn begins or ends|כשתור מתחיל או נגמר",
+  card: "لما تنلعب بطاقة|When a card is played|כששחקו קלף",
+  landed: "لما يوصل شي نطّ على مساره|When a thing that hopped lands|כשדבר שקפץ נוחת",
 } as const;
 export const ACT_NAMES = {
   spawn: "اعمل نسخة من|Make a copy of|צרו עותק של",
@@ -88,6 +94,10 @@ export const ACT_NAMES = {
   wave: "الموجة الجاية هلّق|The next wave now|הגל הבא עכשיו",
   undo: "رجّع خطوة لورا|Take a step back|צעד אחורה",
   shuffle: "اخلط اللوح من جديد|Mix the board again|ערבבו את הלוח מחדש",
+  endturn: "خلّص الدور (دور اللي بعده)|End the turn (the next side's)|סיום התור (תור הבא)",
+  dice: "ارمي النرد بمتغيّر|Roll dice into a variable|הטילו קוביות למשתנה",
+  draw: "اسحب بطاقات|Draw cards|משכו קלפים",
+  hop: "نطّ على مساره خطوات|Hop along its path|קפיצה לאורך המסלול",
 } as const;
 /** M3: what a level's stars are for. */
 export const STAR_NAMES = { score: "النقاط بالمرحلة|Points in the level|נקודות בשלב", time: "السرعة (بالثواني، أقل أحسن)|Speed (seconds, fewer is better)|מהירות (שניות, פחות עדיף)", moves: "الحركات (أقل أحسن)|Moves (fewer is better)|מהלכים (פחות עדיף)" } as const;
@@ -104,7 +114,7 @@ export const HP_OUT_NAMES = {
   none: "ولا إشي (القواعد بتقرّر)|Nothing (the rules decide)|כלום (הכללים מחליטים)",
 } as const;
 /** The game's own values a condition can read, and a thing's health. */
-export const BUILT_IN_NAMES = { score: "النقاط|the score|הניקוד", lives: "الأرواح|the lives|החיים", level: "رقم المرحلة|the level|השלב", time: "الثواني بالمرحلة|seconds into the level|שניות בשלב", hp: "الصحّة|health|בריאות" } as const;
+export const BUILT_IN_NAMES = { score: "النقاط|the score|הניקוד", lives: "الأرواح|the lives|החיים", level: "رقم المرحلة|the level|השלב", time: "الثواني بالمرحلة|seconds into the level|שניות בשלב", hp: "الصحّة|health|בריאות", turn: "دور مين (علامته)|whose turn (its tag)|של מי התור (התגית)", round: "الجولة|the round|הסיבוב" } as const;
 /** First names and icons for a new variable and a new kind of thing for the bag (plain English words, their meaning in words). */
 export const VAR_PRESETS: Array<[string, string, string]> = [["gold", "💰", "دهب|Gold|זהב"], ["energy", "⚡", "طاقة|Energy|אנרגיה"], ["ammo", "🎯", "ذخيرة|Ammo|תחמושת"], ["stars", "⭐", "نجوم|Stars|כוכבים"], ["gems", "💎", "جواهر|Gems|אבני חן"], ["open", "🚪", "مفتوح|Open|פתוח"]];
 export const ITEM_PRESETS: Array<[string, string, string]> = [["key", "🗝️", "مفتاح|Key|מפתח"], ["potion", "🧪", "دوا|Potion|שיקוי"], ["gem", "💎", "جوهرة|Gem|אבן חן"], ["bomb", "💣", "قنبلة|Bomb|פצצה"], ["apple", "🍎", "تفّاحة|Apple|תפוח"], ["shield", "🛡️", "درع|Shield|מגן"], ["map", "🗺️", "خريطة|Map|מפה"], ["coin", "💰", "عملة|Coin|מטבע"]];
@@ -168,6 +178,7 @@ export const BEHAVE_NAMES = {
   flee: "بيهرب إذا شافك|Runs off when it sees you|בורח כשהוא רואה אתכם",
   homing: "بيلفّ صوب اللاعب|Turns toward the player|פונה אל השחקן",
   path: "بيمشي على مساره|Goes along its path|נע לאורך המסלול שלו",
+  steps: "واقف، وبينطّ على مساره خطوات (بالنرد)|Still, hops along its path by steps (a die's)|עומד, קופץ לאורך המסלול בצעדים (של קובייה)",
 } as const;
 export const TRANSITION_NAMES = { circle: "دائرة بتسكّر وبتفتح|A circle closing and opening|עיגול שנסגר ונפתח", wipe: "مسحة من جنب لجنب|A wipe across|מחיקה מצד לצד", fade: "تلاشي|A fade|דהייה", none: "على طول|At once|מיד" } as const;
 export const EDGE_NAMES = { walls: "حيطان من كل الجهات|Walls all round|קירות מכל הצדדים", sides: "حيطان إلا تحت|Walls but the bottom|קירות חוץ מלמטה", floor: "أرض بس|A floor only|רק רצפה", open: "مفتوح|Open|פתוח" } as const;
@@ -180,7 +191,9 @@ export const KEY_NAMES = Object.fromEntries(GAME_KEYS.map((k) => [k, ({ Space: "
 /** M5a: where a shot goes, and a wave's moments. */
 export const AIM_NAMES = { pointer: "صوب الماوس أو الإصبع|Toward the pointer|לכיוון הסמן", nearest: "عأقرب واحد من…|At the nearest of…|על הקרוב מבין…", facing: "لقدّام (وين ما هو متّجه)|Ahead (the way it faces)|קדימה (לכיוון שלו)", player: "صوب اللاعب|At the player|לעבר השחקן" } as const;
 /** M5b: a board's kinds, and what happens on it. */
-export const BOARD_MODE_NAMES = { match: "صفّ تلاتة (بدّل جيران)|Three in a line (swap neighbours)|שלושה בשורה (החלפת שכנים)", swap: "صورة مقطّعة: بدّل قطعتين|A cut picture: swap two pieces|תמונה חתוכה: החליפו שני חלקים", slide: "زحلقة عالخانة الفاضية|Slide into the empty cell|החלקה למשבצת הריקה" } as const;
+export const BOARD_MODE_NAMES = { match: "صفّ تلاتة (بدّل جيران)|Three in a line (swap neighbours)|שלושה בשורה (החלפת שכנים)", swap: "صورة مقطّعة: بدّل قطعتين|A cut picture: swap two pieces|תמונה חתוכה: החליפו שני חלקים", slide: "زحلقة عالخانة الفاضية|Slide into the empty cell|החלקה למשבצת הריקה", pairs: "ذاكرة: أزواج مقلوبة|Memory: face-down pairs|זיכרון: זוגות הפוכים" } as const;
+/** M5c: a turn begins or ends. */
+export const TURN_EV_NAMES = { start: "بيبلّش|begins|מתחיל", end: "بيخلص|ends|נגמר" } as const;
 export const BOARD_EV_NAMES = { match: "انصفّ صفّ|a line is made|נוצרה שורה", solved: "انحلّت (كل قطعة بمكانها)|solved (each piece in place)|נפתר (כל חלק במקומו)", out: "خلصت الحركات|out of moves|נגמרו המהלכים" } as const;
 export const WAVE_EV_NAMES = { start: "بتبلّش|begins|מתחיל", clear: "بتخلص (ما ضل منها حدا)|is cleared (none of it left)|נגמר (לא נשאר ממנו)", done: "آخر موجة خلصت|the last wave is cleared|הגל האחרון נגמר" } as const;
 export const SIZES: Array<[number, number, string]> = [
@@ -267,7 +280,10 @@ export function newWhen(on: keyof typeof WHEN_NAMES, game: Obj): Obj {
     case "wave": return { on, ev: "clear", at: 0 };
     case "step": return { on, who: String(thingsOf(game).find((t) => t.control === "grid")?.id ?? who) };
     case "placed": return { on, what: pushedWho(game), at: markWho(game) };
-    case "board": return { on, ev: boardOf(game) && boardOf(game)!.mode !== undefined && boardOf(game)!.mode !== "match" ? "solved" : "match", what: "", count: 3 };
+    case "board": return { on, ev: boardOf(game) && boardOf(game)!.mode !== undefined && boardOf(game)!.mode !== "match" ? "solved" : "match", what: "", count: boardOf(game)?.mode === "pairs" ? 2 : 3 };
+    case "turn": return { on, ev: "start", side: String(list(turnsOf(game)?.sides)[0]?.tag ?? "") };
+    case "card": return { on, what: "" };
+    case "landed": return { on, who: String(thingsOf(game).find((t) => list(obj(t.path).points).length)?.id ?? who), at: "" };
     default: return { on: "start" };
   }
 }
@@ -295,13 +311,16 @@ export function newAct(act: keyof typeof ACT_NAMES, game: Obj): Obj {
     case "heal": return { act, who: "self", amount: 1 };
     case "wait": return { act, seconds: 1 };
     case "shoot": return { act, what: String(templatesOf(game)[0]?.id ?? ""), aim: "pointer", speed: 600, count: 1, spread: 0 };
+    case "dice": return { act, of: "game", name: String(gameVarsOf(game).find((v) => (v.kind ?? "number") === "number")?.name ?? "roll"), count: 1, sides: 6 };
+    case "draw": return { act, n: 1 };
+    case "hop": return { act, who: String(thingsOf(game).find((t) => list(obj(t.path).points).length)?.id ?? "self"), steps: 1, by: "" };
     default: return { act };
   }
 }
 /** Can this action be in the game: a copy needs a template to copy, the bag a kind of thing to hold. */
-export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : act === "undo" ? thingsOf(game).some((t) => t.control === "grid") : act === "shuffle" ? Boolean(boardOf(game)) : true);
+export const actPossible = (act: string, game: Obj) => (act === "spawn" || act === "shoot" ? templatesOf(game).length > 0 : act === "give" || act === "take" ? itemsOf(game).length > 0 : act === "wave" ? wavesOf(game).length > 0 : act === "undo" ? thingsOf(game).some((t) => t.control === "grid") : act === "shuffle" ? Boolean(boardOf(game)) : act === "endturn" ? Boolean(turnsOf(game)) : act === "draw" ? Boolean(deckOf(game)) : act === "hop" ? thingsOf(game).some((t) => list(obj(t.path).points).length > 0) : true);
 /** M5b: can a rule be on this: a board's needs a board, a step a thing that goes cell by cell. */
-export const whenPossible = (on: string, game: Obj) => (on === "board" ? Boolean(boardOf(game)) : on === "step" ? thingsOf(game).some((t) => t.control === "grid") : true);
+export const whenPossible = (on: string, game: Obj) => (on === "board" ? Boolean(boardOf(game)) : on === "step" ? thingsOf(game).some((t) => t.control === "grid") : on === "turn" ? Boolean(turnsOf(game)) : on === "card" ? Boolean(deckOf(game)) : on === "landed" ? thingsOf(game).some((t) => list(obj(t.path).points).length > 0) : true);
 
 /** A value in words: yes/no, words in quotes, a number. */
 const valueWord = (v: unknown) => (v === true ? say("نعم|yes|כן") : v === false ? say("لا|no|לא") : typeof v === "string" ? `«${v}»` : String(v ?? ""));
@@ -359,6 +378,13 @@ export function ruleText(rule: Obj): string {
         const c = Number(w.count ?? 3), of = w.what ? ` (${n(w.what)})` : "";
         return say(`لما ينصفّ ${c} أو أكتر${of}|When ${c} or more line up${of}|כש־${c} או יותר בשורה${of}`);
       }
+      case "turn": {
+        const side = w.side ? n(w.side) : "";
+        if (w.ev === "end") return side ? say(`لما يخلص دور ${side}|When ${side}'s turn ends|כשהתור של ${side} נגמר`) : say("لما يخلص أي دور|When any turn ends|כשכל תור נגמר");
+        return side ? say(`لما يبلّش دور ${side}|When ${side}'s turn begins|כשהתור של ${side} מתחיל`) : say("لما يبلّش أي دور|When any turn begins|כשכל תור מתחיל");
+      }
+      case "card": return w.what ? say(`لما تنلعب ${n(w.what)}|When ${n(w.what)} is played|כששחקו ${n(w.what)}`) : say("لما تنلعب أي بطاقة|When any card is played|כששחקו כל קלף");
+      case "landed": return w.at ? say(`لما ${n(w.who)} يوصل على ${n(w.at)}|When ${n(w.who)} lands on ${n(w.at)}|כש־${n(w.who)} נוחת על ${n(w.at)}`) : say(`لما ${n(w.who)} يوصل|When ${n(w.who)} lands|כש־${n(w.who)} נוחת`);
       default: return say(WHEN_NAMES.start);
     }
   })();
@@ -377,7 +403,10 @@ export function ruleText(rule: Obj): string {
       case "roll": return say(`${refWord(a.of, a.name)} = عشوائي ${n(a.lo)}–${n(a.hi)}|${refWord(a.of, a.name)} = random ${n(a.lo)}–${n(a.hi)}|${refWord(a.of, a.name)} = אקראי ${n(a.lo)}–${n(a.hi)}`);
       case "give": return say(`+${n(a.n)} ${n(a.item)} بالشنطة|+${n(a.n)} ${n(a.item)} in the bag|+${n(a.n)} ${n(a.item)} לתיק`);
       case "take": return say(`−${n(a.n)} ${n(a.item)} من الشنطة|−${n(a.n)} ${n(a.item)} from the bag|−${n(a.n)} ${n(a.item)} מהתיק`);
-      case "damage": return say(`ضرر ${n(a.amount)} عـ${a.who === "self" ? "الأول" : "التاني"}|${n(a.amount)} damage to ${a.who === "self" ? "the first" : "the second"}|נזק ${n(a.amount)} ל${a.who === "self" ? "ראשון" : "שני"}`);
+      case "damage": { const much = a.by ? n(a.by) : n(a.amount); return say(`ضرر ${much} عـ${a.who === "self" ? "الأول" : "التاني"}|${much} damage to ${a.who === "self" ? "the first" : "the second"}|נזק ${much} ל${a.who === "self" ? "ראשון" : "שני"}`); }
+      case "dice": return say(`نرد ${n(a.count ?? 1)}×${n(a.sides ?? 6)} ← ${refWord(a.of, a.name)}|${n(a.count ?? 1)}×d${n(a.sides ?? 6)} → ${refWord(a.of, a.name)}|${n(a.count ?? 1)}×ק${n(a.sides ?? 6)} ← ${refWord(a.of, a.name)}`);
+      case "draw": return say(`اسحب ${n(a.n ?? 1)}|draw ${n(a.n ?? 1)}|משכו ${n(a.n ?? 1)}`);
+      case "hop": { const much = a.by ? n(a.by) : n(a.steps ?? 1); return say(`${n(a.who)} بينطّ ${much}|${n(a.who)} hops ${much}|${n(a.who)} קופץ ${much}`); }
       case "heal": return say(`+${n(a.amount)} صحّة|+${n(a.amount)} health|+${n(a.amount)} בריאות`);
       case "wait": return say(`استنّى ${n(a.seconds)} ث|wait ${n(a.seconds)} s|חכו ${n(a.seconds)} שנ׳`);
       case "shoot": {
@@ -607,7 +636,7 @@ export const plainName = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9
 export function valueNames(game: Obj, of: string): string[] {
   if (of === "bag") return itemsOf(game).map((i) => String(i.name ?? "")).filter(Boolean);
   if (of === "self" || of === "other") return [...new Set(["hp", ...thingsOf(game).flatMap((t) => list(t.vars).map((v) => String(v.name ?? ""))).filter(Boolean)])];
-  return [...new Set([...gameVarsOf(game).map((v) => String(v.name ?? "")).filter(Boolean), "score", "lives", "level", "time"])];
+  return [...new Set([...gameVarsOf(game).map((v) => String(v.name ?? "")).filter(Boolean), "score", "lives", "level", "time", ...(turnsOf(game) ? ["turn", "round"] : [])])];
 }
 /** A variable's kind where it's declared (the game's, or a thing's), else a number. */
 export function varKind(game: Obj, of: string, name: string): string {
@@ -941,6 +970,14 @@ const GEMS: Array<[string, string]> = [["gem-red", "🔴"], ["gem-yellow", "🟡
  * seven by seven, twenty moves; a picture's or the numbers' three by three.
  */
 export function withNewBoard(game: Obj, mode: keyof typeof BOARD_MODE_NAMES): Obj {
+  if (mode === "pairs") {
+    // M5c: eight fruit (those missing made), four by four.
+    const room = GAME_LIMITS.things - thingsOf(game).length;
+    const made = FRUIT.filter(([id]) => !thingsOf(game).some((t) => t.id === id)).slice(0, Math.max(0, room));
+    const next = { ...game, things: [...thingsOf(game), ...made.map(([id, e]) => ({ id, look: { kind: "emoji", emoji: e, color: "accent", bg: "surface" }, x: 0, y: 0, w: 90, h: 90, body: "static", template: true, tags: ["fruit"] }))] };
+    const pieces = templatesOf(next).filter((t) => list(t.tags).map(String).includes("fruit")).map((t) => String(t.id)).slice(0, GAME_LIMITS.pieces);
+    return { ...next, board: { mode, cols: 4, rows: 4, cell: 100, pieces } };
+  }
   if (mode !== "match") return { ...game, board: { mode, cols: 3, rows: 3, cell: 120 } };
   let next = game;
   let gems = templatesOf(next).filter((t) => list(t.tags).map(String).includes("gem")).map((t) => String(t.id));
@@ -958,4 +995,72 @@ export function withPushBox(game: Obj): { game: Obj; id: string } | null {
   if (!made) return null;
   const z = Number(obj(game.tiles).size) || 48;
   return { game: { ...made.game, things: thingsOf(made.game).map((t) => (t.id === made.id ? { ...t, w: z - 6, h: z - 6, body: "static", push: true, tags: ["box"] } : t)) }, id: made.id };
+}
+
+/* ------------------------------------------------------------------ M5c: turns, a deck, dice */
+
+const FRUIT: Array<[string, string]> = [["apple", "🍎"], ["lemon", "🍋"], ["grapes", "🍇"], ["berry", "🍓"], ["cherry", "🍒"], ["kiwi", "🥝"], ["peach", "🍑"], ["pine", "🍍"]];
+/** The game's turns and deck (null: none). */
+export const turnsOf = (game: Obj): Obj | null => (game.turns && typeof game.turns === "object" && !Array.isArray(game.turns) ? (game.turns as Obj) : null);
+export const deckOf = (game: Obj): Obj | null => (game.deck && typeof game.deck === "object" && !Array.isArray(game.deck) ? (game.deck as Obj) : null);
+/** The tags of the things in the world (a side is one of them). */
+export const sideTags = (game: Obj) => [...new Set(thingsOf(game).filter((t) => !t.template).flatMap((t) => list(t.tags).map(String)))];
+/** A rule's lists without one kind of action (a rule left with nothing to do goes). */
+function withoutActs(game: Obj, act: string): Obj {
+  const rules = rulesOf(game).flatMap((r) => {
+    const keep = (v: unknown) => list(v).filter((a) => a.act !== act);
+    const d = keep(r.do), e = keep(r.else);
+    if (!d.length) return [];
+    const next: Obj = { ...r, do: d };
+    if (Array.isArray(r.else)) { if (e.length) next.else = e; else delete next.else; }
+    return [next];
+  });
+  return { ...game, rules };
+}
+/** Turns made from the game's first two tags (the first the player's; the second the computer's), with a button. */
+export function newTurns(game: Obj): Obj | null {
+  const tags = sideTags(game);
+  const first = tags.includes("player") ? "player" : tags[0];
+  const second = tags.find((t) => t !== first);
+  return first && second ? { sides: [{ tag: first }, { tag: second, computer: true }], button: true } : null;
+}
+/** The turns changed (null: none, and the rules on them and every "end the turn" gone too). */
+export function withTurns(game: Obj, c: Obj | null): Obj {
+  if (!c) {
+    const g: Obj = withoutActs({ ...game, rules: rulesOf(game).filter((r) => obj(r.when).on !== "turn") }, "endturn");
+    delete g.turns;
+    return g;
+  }
+  return { ...game, turns: { ...(turnsOf(game) ?? {}), ...c } };
+}
+/** A deck of the game's templates (those tagged "card", else every one), four of each, a hand of five. */
+export function newDeck(game: Obj): Obj | null {
+  const tpl = templatesOf(game);
+  const cards = (tpl.some((t) => list(t.tags).map(String).includes("card")) ? tpl.filter((t) => list(t.tags).map(String).includes("card")) : tpl).slice(0, GAME_LIMITS.cards);
+  return cards.length ? { cards: cards.map((t) => ({ what: String(t.id), count: 4 })), hand: 5 } : null;
+}
+/** The deck changed (null: none, and the rules for cards and every "draw" gone too). */
+export function withDeck(game: Obj, c: Obj | null): Obj {
+  if (!c) {
+    const g: Obj = withoutActs({ ...game, rules: rulesOf(game).filter((r) => obj(r.when).on !== "card") }, "draw");
+    delete g.deck;
+    return g;
+  }
+  return { ...game, deck: { ...(deckOf(game) ?? {}), ...c } };
+}
+/** M5c's ready rules, each once: Enter ends the first side's turn; the first side draws two as its turn begins; the
+ *  computer's side rolls a die (into "roll", made when missing) and its turn ends. */
+export function withTurnRule(game: Obj, kind: "enter" | "draw" | "computer"): Obj {
+  const sides = list(turnsOf(game)?.sides);
+  const first = String(sides[0]?.tag ?? ""), cpu = String(sides.find((x) => x.computer === true)?.tag ?? "");
+  let next = game;
+  let rule: Obj | null = null;
+  if (kind === "enter" && first) rule = { when: { on: "key", key: "Enter" }, if: [{ test: "is", of: "game", name: "turn", op: "=", value: first }], do: [{ act: "endturn" }] };
+  if (kind === "draw" && first && deckOf(game)) rule = { when: { on: "turn", ev: "start", side: first }, do: [{ act: "draw", n: 2 }] };
+  if (kind === "computer" && cpu) {
+    if (!gameVarsOf(next).some((v) => v.name === "roll")) next = { ...next, vars: [...gameVarsOf(next), { name: "roll", kind: "number", start: 0 }].slice(0, GAME_LIMITS.vars) };
+    rule = { when: { on: "turn", ev: "start", side: cpu }, do: [{ act: "wait", seconds: 0.8 }, { act: "dice", of: "game", name: "roll", count: 1, sides: 6 }, { act: "wait", seconds: 1 }, { act: "endturn" }] };
+  }
+  if (!rule || rulesOf(next).length >= GAME_LIMITS.rules || rulesOf(next).some((r) => JSON.stringify(r.when) === JSON.stringify(rule!.when))) return next;
+  return { ...next, rules: [...rulesOf(next), rule] };
 }

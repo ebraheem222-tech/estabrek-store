@@ -266,6 +266,42 @@ describe("a game on the page", () => {
     expect(bad({ ...grid, levels: [{ stars: { by: "luck" } }] }).length).toBeGreaterThan(0);
   });
 
+  test("M5c: turns, a deck, dice, hops, landing, pairs, a card's box and their rules", () => {
+    const game = {
+      things: [
+        thing("hero", { tags: ["you"], hp: 10, behave: "steps", path: { points: Array.from({ length: 40 }, (_, i) => [i * 10, 0]) }, look: { kind: "emoji", emoji: "🧝", bg: "accent-soft" } }),
+        thing("bot", { tags: ["cpu"] }),
+        thing("strike", { template: true, look: { kind: "text", text: { en: "3" }, bg: "accent" } }),
+      ],
+      turns: { sides: [{ tag: "you", name: { en: "You" } }, { tag: "cpu", computer: true }], time: 30, button: true },
+      deck: { cards: [{ what: "strike", count: 6 }], hand: 5 },
+      vars: [{ name: "roll", kind: "number", start: 0 }],
+      rules: [
+        { when: { on: "turn", ev: "start", side: "cpu" }, do: [{ act: "dice", of: "game", name: "roll", count: 2, sides: 6 }, { act: "wait", seconds: 1 }, { act: "hop", who: "#cpu", by: "roll" }, { act: "endturn" }] },
+        { when: { on: "turn", ev: "end" }, do: [{ act: "draw", n: 2 }] },
+        { when: { on: "card", what: "strike" }, if: [{ test: "is", of: "game", name: "turn", op: "=", value: "you" }], do: [{ act: "damage", who: "other", by: "roll" }] },
+        { when: { on: "landed", who: "hero", at: "#cpu" }, do: [{ act: "hop", who: "self", steps: -3 }] },
+      ],
+    };
+    expect(issues(game)).toEqual([]);
+    expect(issues({ things: [thing("apple", { template: true })], board: { mode: "pairs", cols: 4, rows: 4, pieces: ["apple"] }, rules: [{ when: { on: "board", ev: "match", count: 2 }, do: [{ act: "score", add: 1 }] }] })).toEqual([]);
+    const bad = (more: Record<string, unknown>) => issues({ ...game, ...more }).join(" | ");
+    expect(bad({ turns: { sides: [{ tag: "you" }, { tag: "ghost" }] } })).toMatch(/No thing has the tag “ghost”/);
+    expect(bad({ turns: { sides: [{ tag: "you" }, { tag: "you" }] } })).toMatch(/Each side once/);
+    expect(bad({ turns: { sides: [{ tag: "you" }] } }).length).toBeGreaterThan(0);
+    expect(bad({ deck: { cards: [{ what: "hero" }] } })).toMatch(/“hero” isn't a template/);
+    expect(bad({ deck: { cards: [{ what: "strike" }], hand: 10 } }).length).toBeGreaterThan(0);
+    expect(bad({ turns: undefined, deck: undefined })).toMatch(/takes no turns.*no deck/);
+    expect(bad({ rules: [{ when: { on: "turn", side: "dragon" }, do: [{ act: "win" }] }] })).toMatch(/No side “dragon”/);
+    expect(bad({ rules: [{ when: { on: "landed", who: "hero", at: "#flower" }, do: [{ act: "win" }] }] })).toMatch(/No thing or tag “#flower”/);
+    expect(bad({ rules: [{ when: { on: "start" }, do: [{ act: "hop", who: "#ghost", steps: 2 }] }] })).toMatch(/No thing or tag “#ghost”/);
+    expect(bad({ rules: [{ when: { on: "start" }, do: [{ act: "dice", name: "roll", sides: 100 }] }] }).length).toBeGreaterThan(0);
+    expect(bad({ vars: [{ name: "turn", kind: "number" }] })).toMatch(/the game's own/);
+    expect(bad({ things: [thing("hero", { tags: ["you"], look: { kind: "box", bg: "accent" } }), ...game.things.slice(1)] })).toMatch(/Only an emoji or words/);
+    expect(bad({ things: [thing("hero", { tags: ["you"], behave: "steps", path: { points: Array.from({ length: 41 }, () => [1, 1]) } }), ...game.things.slice(1)] }).length).toBeGreaterThan(0);
+    expect(bad({ board: { mode: "pairs", pieces: [] } })).toMatch(/a kind of piece/);
+  });
+
   test("M2: outlines of up to 32 points, a part of a picture, 24 kinds of tile and an autotile kind's nine parts", () => {
     const ring = Array.from({ length: 32 }, (_, i) => [Math.round(Math.cos(i / 5.1) * 450) / 1000, Math.round(Math.sin(i / 5.1) * 450) / 1000]);
     const nine = Array.from({ length: 9 }, (_, i) => [(i % 3) / 3, Math.floor(i / 3) / 3, 1 / 3, 1 / 3]);
