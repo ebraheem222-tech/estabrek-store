@@ -1,13 +1,22 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PageDraftOp, PageTreeNode } from "../api/pages.api";
 import { sceneOf } from "../../../estabrek-storefront/src/pageTree/scene";
 import { SCENE_LAYERS, SCENE_LAYER_LIST, sceneRecipeDiff, sceneRecipeKey, sceneRecipeOf, type SceneRecipe } from "../../../estabrek-storefront/src/pageTree/sceneRecipe";
 import { setLangForTests } from "../lib/lang";
 import { ScenePanel } from "./ScenePanel";
 import { sceneRecipeLook } from "./sceneRecipeChoice";
+import { pagesAiStatus, sceneIdeas } from "../api/ai.api";
 
-afterEach(cleanup);
+// The store's AI: off unless a test switches it on.
+vi.mock("../api/ai.api", async (real) => ({ ...(await real<typeof import("../api/ai.api")>()), pagesAiStatus: vi.fn(), sceneIdeas: vi.fn() }));
+
+afterEach(() => {
+  cleanup();
+  vi.mocked(pagesAiStatus).mockReset();
+  vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+  vi.mocked(sceneIdeas).mockReset();
+});
 
 type Obj = Record<string, unknown>;
 const RECIPE: SceneRecipe = { shape: "star", layout: "scatter", motion: "float", turn: "tilt", look: "fill", sizes: "mixed", extra: "none", pointer: "push", colours: "two", seed: 4821, size: 1.2 };
@@ -144,5 +153,102 @@ describe("the scene maker in the section's scene panel", () => {
     const fields = p.view.container.querySelectorAll("button,input,select");
     expect(fields.length).toBeGreaterThan(120);
     for (const field of fields) expect(field).toBeDisabled();
+  });
+});
+
+describe("the scene maker from words", () => {
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    return ((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  };
+  /** The words written and sent; what the section's scene then is. */
+  const describeIt = async (words: string, props: Obj = { contained: true, scene: { kind: "waves", color: "#00ffff", amount: 56, speed: 0.7, intensity: 0.8, interactive: false } }) => {
+    const p = panel(props);
+    expect(screen.getByTestId("studio-scene-recipe-describe")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("studio-scene-recipe-words"), { target: { value: words } });
+    fireEvent.click(screen.getByTestId("studio-scene-recipe-describe"));
+    await waitFor(() => expect(p.edits.length).toBe(1));
+    return p;
+  };
+
+  it("with the store's AI off, the words are read here: its pieces, colours and speed; the section and the scene's intensity kept", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    const p = await describeIt("قلوب وردية بتنزل على مهل");
+    const scene = p.scene()!;
+    expect(scene).toMatchObject({ kind: "recipe", speed: 0.5, intensity: 0.8, recipe: { shape: "heart", motion: "fall" } });
+    expect(Math.abs(hue(scene.color as string) - 334)).toBeLessThanOrEqual(6);
+    expect(sceneRecipeOf(recipeOf(scene))).toEqual(recipeOf(scene));
+    expect(sceneOf(scene)).toEqual(scene);
+    expect(scene.interactive).toBe(recipeOf(scene).pointer !== "none");
+    expect(p.props()).toMatchObject({ contained: true });
+    expect(sceneIdeas).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("studio-scene-recipe-words-note")).toBeNull();
+    // Its layers show what the words said.
+    expect((screen.getByTestId("studio-scene-recipe-shape") as HTMLSelectElement).value).toBe("heart");
+    expect((screen.getByTestId("studio-scene-recipe-motion") as HTMLSelectElement).value).toBe("fall");
+    // The same words again: another one.
+    const before = sceneRecipeKey(recipeOf(scene));
+    fireEvent.click(screen.getByTestId("studio-scene-recipe-describe"));
+    await waitFor(() => expect(p.edits.length).toBe(2));
+    expect(recipeOf(p.scene())).toMatchObject({ shape: "heart", motion: "fall" });
+    expect(sceneRecipeKey(recipeOf(p.scene()))).not.toBe(before);
+  });
+
+  it("with it on, its takes come first and the words fill in; words that don't speak of the speed leave the scene's", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(sceneIdeas).mockResolvedValue({ options: [{ layers: { shape: "spark", layout: "frame", look: "glow" }, colours: { color: "#e8c35a", secondary: "#fff3d0" }, size: 1.4, amount: 36 }] });
+    const p = await describeIt("نجوم ذهبية بتلمع");
+    expect(sceneIdeas).toHaveBeenCalledWith("نجوم ذهبية بتلمع");
+    const scene = p.scene()!;
+    expect(scene).toMatchObject({ kind: "recipe", color: "#e8c35a", secondary: "#fff3d0", speed: 0.7, intensity: 0.8 });
+    expect(recipeOf(scene)).toMatchObject({ shape: "spark", layout: "frame", look: "glow", motion: "twinkle" });
+    expect(Math.abs((scene.amount as number) - 36)).toBeLessThanOrEqual(4);
+    expect(screen.queryByTestId("studio-scene-recipe-words-note")).toBeNull();
+  });
+
+  it("when the AI doesn't answer, or nothing in the words is known, one is still made and a calm word says so", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(sceneIdeas).mockRejectedValue(new Error("502"));
+    const p = await describeIt("snow", {});
+    expect(recipeOf(p.scene())).toMatchObject({ shape: "flake", motion: "fall" });
+    expect(p.scene()).toMatchObject({ speed: 1, intensity: 1 });
+    expect(screen.getByTestId("studio-scene-recipe-words-note").textContent).toMatch(/AI/);
+    cleanup();
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    const any = await describeIt("مرحبا كيفك", {});
+    expect(sceneOf(any.scene())).toEqual(any.scene());
+    expect(sceneRecipeLook(recipeOf(any.scene()), any.scene()!.amount as number).good).toBe(true);
+    expect(screen.getByTestId("studio-scene-recipe-words-note").textContent).toMatch(/hearts/);
+  });
+
+  it("«in the colours I have»: only colours the words name outright come before the scene's own", async () => {
+    // The AI's take has colours of its own, and autumn brings its own too: neither is asked for by name.
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(sceneIdeas).mockResolvedValue({ options: [{ layers: { shape: "leaf", turn: "rock" }, colours: { color: "#c2410c", secondary: "#facc15" } }] });
+    const p = panel({ scene: MADE });
+    const say = async (words: string) => {
+      const sent = p.edits.length;
+      fireEvent.change(screen.getByTestId("studio-scene-recipe-words"), { target: { value: words } });
+      fireEvent.submit(screen.getByTestId("studio-scene-recipe-words-form"));
+      await waitFor(() => expect(p.edits.length).toBe(sent + 1));
+      return p.scene()!;
+    };
+    expect(await say("autumn leaves falling")).toMatchObject({ color: "#c2410c", secondary: "#facc15", recipe: { shape: "leaf", motion: "fall", turn: "rock" } });
+    fireEvent.click(screen.getByTestId("studio-scene-recipe-recolour"));
+    const mine = { color: p.scene()!.color, secondary: p.scene()!.secondary };
+    fireEvent.click(screen.getByTestId("studio-scene-recipe-keep"));
+    expect(await say("autumn leaves falling")).toMatchObject({ kind: "recipe", ...mine, recipe: { shape: "leaf", motion: "fall" } });
+    // A colour named is asked for: the take's colours answer it.
+    expect(await say("red autumn leaves")).toMatchObject({ color: "#c2410c", secondary: "#facc15" });
+    // And with the AI off, read from the words.
+    cleanup();
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    const q = panel({ scene: MADE });
+    fireEvent.click(screen.getByTestId("studio-scene-recipe-keep"));
+    fireEvent.change(screen.getByTestId("studio-scene-recipe-words"), { target: { value: "snow" } });
+    fireEvent.submit(screen.getByTestId("studio-scene-recipe-words-form"));
+    await waitFor(() => expect(q.edits.length).toBe(1));
+    expect(q.scene()).toMatchObject({ color: "#8b5cf6", secondary: "accent-soft", recipe: { shape: "flake", motion: "fall" } });
   });
 });

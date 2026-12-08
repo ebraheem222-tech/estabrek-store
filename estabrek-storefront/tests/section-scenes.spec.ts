@@ -94,6 +94,17 @@ test("from the editor: a section's scene made by the scene maker, changed by han
   const shape = (await sceneNow()).recipe.shape === "heart" ? "star" : "heart";
   await panel.getByTestId("studio-scene-recipe-shape").selectOption(shape);
   await expect.poll(async () => (await sceneNow())?.recipe?.shape).toBe(shape);
+  // Or described in words: the store's AI picks the pieces and the colours (the fixture's one take), and what the
+  // words said that the take left out stays (they twinkle).
+  const liked = JSON.stringify((await sceneNow()).recipe);
+  await panel.getByTestId("studio-scene-recipe-words").fill("نجوم ذهبية بتلمع");
+  await panel.getByTestId("studio-scene-recipe-describe").click();
+  await expect.poll(async () => JSON.stringify((await sceneNow())?.recipe)).not.toBe(liked);
+  expect(await sceneNow()).toMatchObject({ kind: "recipe", recipe: { shape: "spark", layout: "frame", motion: "twinkle" }, color: "#e8c35a", secondary: "#fff3d0" });
+  expect(await page.evaluate(() => (window as any).__aiAsked.at(-1))).toEqual({ words: "نجوم ذهبية بتلمع" });
+  await expect(panel.getByTestId("studio-scene-recipe-words-note")).toHaveCount(0);
+  await ready();
+  await expect(page.frameLocator('[data-testid="studio-frame"]').locator(`[data-tree-node="${sec.id}"] canvas[data-pt-scene="recipe"]`)).toHaveCount(1, { timeout: 60_000 });
   // One of the hundred after it: the made one's layers go, and gone in one press.
   await panel.locator('[data-scene-kind="lanterns"]').click();
   await expect.poll(async () => (await sceneNow())?.kind).toBe("lanterns");
