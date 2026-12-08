@@ -110,6 +110,33 @@ describe("the bar on the picked element", () => {
     expect(onHide).toHaveBeenCalledOnce();
   });
 
+  it("on a phone, sits on the bar under the page in a row a finger wide, its colours in a box over that bar (plan ر8)", () => {
+    const run = vi.fn();
+    const basics = vi.fn((ids: readonly string[], title: string) => <label>{title}<select aria-label={ids.join(" ")}><option>بلا لون</option></select></label>);
+    render(
+      <nav data-testid="studio-phone-bar">
+        <ElementBar dock node="h-1" acts={[{ act: "write" }, { act: "colour" }, { act: "copy" }, { act: "settings" }]} box={{ x: 0, y: 0, w: 0, h: 0 }} area={{ w: 1000, h: 500 }} mod="Ctrl" name="عنوان" run={run} basics={basics} colours={["color"]} link={[]} />
+      </nav>,
+    );
+    const bar = screen.getByTestId("studio-elbar");
+    expect(bar).toHaveAttribute("data-place", "dock");
+    // In the bar's row, not placed over the page, and never hidden waiting for a place.
+    expect([bar.style.left, bar.style.top, bar.style.visibility]).toEqual(["", "", ""]);
+    expect(bar.className).toContain("overflow-x-auto");
+    // A finger's size; the first with its word, the rest by their marks (whatever the screen's width).
+    expect(screen.getByRole("button", { name: "اكتب الكلام عالصفحة" })).toHaveTextContent("✎اكتب");
+    expect(screen.getByRole("button", { name: "كرّر" }).textContent).toBe("⧉");
+    expect(screen.getByRole("button", { name: "كرّر" }).className).toContain("h-9");
+    fireEvent.click(screen.getByRole("button", { name: "كرّر" }));
+    expect(run).toHaveBeenLastCalledWith("copy");
+    fireEvent.click(screen.getByRole("button", { name: "اللون" }));
+    const box = screen.getByRole("dialog", { name: "اللون" });
+    expect(box.dataset.side).toBe("dock");
+    expect(box.className).toContain("fixed");
+    expect(box.style.bottom).toMatch(/^\d+px$/);
+    expect(basics).toHaveBeenLastCalledWith(["color"], "اللون");
+  });
+
   it("opens a button's link the same way", () => {
     const { basics } = draw({ acts: [{ act: "write" }, { act: "link" }, { act: "settings" }], link: ["href"] });
     fireEvent.click(screen.getByRole("button", { name: "الرابط: لوين بيودّي" }));

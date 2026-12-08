@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 
 // The page editor on a phone (the admin's studio/phone.ts), in a real browser at a phone's size with touch:
 // one bar on top, one at the bottom, a sheet that shows one job at a time, the phone frame fitted to the screen,
-// and two fingers that zoom the canvas.
+// and two fingers that zoom the canvas. The bottom bar's jobs are the computer's rail's (plan ر8: editor-phone.spec.ts).
 const url = (more = "") => `http://127.0.0.1:5178/tests/fixtures/editor-controls.html?lang=en${more}`;
 const W = 390, H = 844;
 
@@ -19,10 +19,10 @@ async function phone(browser: Browser): Promise<{ context: BrowserContext; page:
 const rect = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!;
 const zoomOf = async (page: Page) => Number(await page.getByTestId("studio-canvas").getAttribute("data-zoom"));
 const kids = (page: Page) => page.evaluate(() => ((window as unknown as { __canvasHarness: { getDraft(): { tree: { root: { children: Array<{ children?: unknown[] }> } } } } }).__canvasHarness.getDraft().tree.root.children[0].children ?? []).length);
-/** Picks an element by its row in the layers sheet (the sheet closes, and the bar under the canvas names it). */
+/** Picks an element by its row in the sections sheet (the sheet closes, and the bar under the canvas names it). */
 async function pick(page: Page, name: string) {
-  await page.getByTestId("studio-phone-tab-layers").tap();
-  await expect(page.getByTestId("studio-sheet")).toHaveAttribute("data-view", "layers");
+  await page.getByTestId("studio-phone-tab-sections").tap();
+  await expect(page.getByTestId("studio-sheet")).toHaveAttribute("data-view", "sections");
   await page.locator('[data-testid="studio-layer"]', { hasText: name }).first().tap();
   await expect(page.getByTestId("studio-sheet")).toHaveCount(0);
   await expect(page.getByTestId("studio-bar-name")).toContainText(name);
@@ -57,7 +57,7 @@ test("the bars leave the screen to the page: one row on top, the jobs at the bot
     const b = await rect(page, id);
     expect(b.height, id).toBeGreaterThanOrEqual(40);
   }
-  for (const tab of ["add", "layers", "settings", "looks", "styles"]) {
+  for (const tab of ["add", "edit", "sections", "look", "page"]) {
     const b = await rect(page, `studio-phone-tab-${tab}`);
     expect(b.height, tab).toBeGreaterThanOrEqual(48);
     expect(b.width, tab).toBeGreaterThanOrEqual(64);
@@ -80,12 +80,12 @@ test("an element's settings open in a sheet, one group at a time, with the eleme
   const { context, page } = await phone(browser);
   // Low on the page: its settings sheet would cover it, so the page brings it up.
   await pick(page, "Questions");
-  await page.getByTestId("studio-phone-tab-settings").tap();
+  await page.getByTestId("studio-phone-tab-edit").tap();
   const sheet = page.getByTestId("studio-sheet");
-  await expect(sheet).toHaveAttribute("data-view", "settings");
-  await expect(page.getByTestId("studio-sheet-title")).toContainText("Settings");
+  await expect(sheet).toHaveAttribute("data-view", "edit");
+  await expect(page.getByTestId("studio-sheet-title")).toContainText("Edit");
   // The sheet sits above the row of jobs (they stay in reach) and leaves the top of the canvas to the page.
-  const s = (await sheet.boundingBox())!, tabs = await rect(page, "studio-phone-tab-settings"), canvas = await rect(page, "studio-canvas");
+  const s = (await sheet.boundingBox())!, tabs = await rect(page, "studio-phone-tab-edit"), canvas = await rect(page, "studio-canvas");
   expect(s.y + s.height).toBeLessThanOrEqual(tabs.y + 1);
   expect(s.y).toBeGreaterThanOrEqual(canvas.y + 200);
   await expect.poll(async () => {
@@ -119,10 +119,10 @@ test("an element's settings open in a sheet, one group at a time, with the eleme
   await page.getByTestId("studio-sheet-size").tap();
   await expect.poll(async () => (await sheet.boundingBox())!.height).toBeLessThan(520);
   // Another job takes the sheet's place, from its top; the job's own tab pressed again closes it.
-  await page.getByTestId("studio-phone-tab-looks").tap();
-  await expect(sheet).toHaveAttribute("data-view", "looks");
+  await page.getByTestId("studio-phone-tab-look").tap();
+  await expect(sheet).toHaveAttribute("data-view", "look");
   expect(await page.getByTestId("studio-sheet-body").evaluate((el) => el.scrollTop)).toBe(0);
-  await page.getByTestId("studio-phone-tab-looks").tap();
+  await page.getByTestId("studio-phone-tab-look").tap();
   await expect(sheet).toHaveCount(0);
   await context.close();
 });
@@ -143,9 +143,9 @@ test("adding from the sheet puts the element on the page and gets out of its way
   await expect(page.getByTestId("studio-sheet")).toHaveCount(0);
   await expect(page.getByTestId("studio-bar-name")).toContainText("Heading");
   await expect(page.getByTestId("studio-draft-state")).toContainText("Draft");
-  // Its words are written in the page from the bar (a finger has no double-click to count on); while they are, the
-  // top bar has one button, and pressing it keeps them.
-  await page.getByTestId("studio-bar-edit").tap();
+  // Its words are written in the page from its actions under the page (a finger has no double-click to count on);
+  // while they are, the top bar has one button, and pressing it keeps them.
+  await page.getByTestId("studio-elbar-write").tap();
   const done = page.getByTestId("studio-write-done");
   await expect(done).toBeVisible();
   await expect(page.getByTestId("studio-publish")).toHaveCount(0);
@@ -259,10 +259,10 @@ test("a phone held sideways gets the phone's layout too, and a pull at the page'
   // The page under the editor doesn't answer a pull at its edge (a phone's pull-to-refresh, a swipe back).
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe("none");
   // A sheet still opens above the row of jobs and leaves some of the canvas in sight.
-  await page.getByTestId("studio-phone-tab-layers").tap();
+  await page.getByTestId("studio-phone-tab-sections").tap();
   const sheet = (await page.getByTestId("studio-sheet").boundingBox())!;
   expect(sheet.y).toBeGreaterThanOrEqual(canvas.y);
-  expect(sheet.y + sheet.height).toBeLessThanOrEqual((await rect(page, "studio-phone-tab-layers")).y + 1);
+  expect(sheet.y + sheet.height).toBeLessThanOrEqual((await rect(page, "studio-phone-tab-sections")).y + 1);
   await context.close();
 });
 
@@ -273,9 +273,9 @@ test("the video editor is not left under the sheet it was opened from, and fits 
   await page.goto(url("&video"));
   await expect(page.getByTestId("studio-phone-bar")).toBeVisible({ timeout: 90000 });
   await expect(page.getByTestId("studio-waiting")).toHaveCount(0, { timeout: 90000 });
-  await page.getByTestId("studio-phone-tab-layers").tap();
+  await page.getByTestId("studio-phone-tab-sections").tap();
   await page.locator('[data-testid="studio-layer"][data-node="clip"]').tap();
-  await page.getByTestId("studio-phone-tab-settings").tap();
+  await page.getByTestId("studio-phone-tab-edit").tap();
   const tool = page.locator('[data-testid="studio-tool"][data-tool="video-editor"]');
   await expect(tool).toBeVisible();
   await tool.tap();
@@ -371,7 +371,7 @@ test("a tablet gets the touch layout too, with its own frame fitted; a computer'
   await expect(page.getByTestId("studio-tab-layers")).toHaveCount(0);
   // An element's settings open in the sheet, as on a phone.
   await pick(page, "Editable drawing");
-  await page.getByTestId("studio-phone-tab-settings").tap();
+  await page.getByTestId("studio-phone-tab-edit").tap();
   await expect(page.getByTestId("studio-sheet").getByTestId("studio-path")).toContainText("Drawing");
   await context.close();
 
@@ -389,9 +389,9 @@ test("an element opened on its own from the sheet comes to the part of the canva
   test.setTimeout(180000);
   const { context, page } = await phone(browser);
   await pick(page, "Editable drawing");
-  await page.getByTestId("studio-phone-tab-settings").tap();
+  await page.getByTestId("studio-phone-tab-edit").tap();
   const sheet = page.getByTestId("studio-sheet");
-  await expect(sheet).toHaveAttribute("data-view", "settings");
+  await expect(sheet).toHaveAttribute("data-view", "edit");
   await sheet.getByTestId("studio-focus-enter").tap();
   await expect(page.getByTestId("studio-focus-exit")).toBeVisible({ timeout: 20000 });
   // The sheet is still open (its editor is in it), and the whole element is in sight between the top bar and the sheet.

@@ -2,7 +2,8 @@
  * The page editor on a phone (StudioPage.tsx). A phone has room for one thing at a time, so:
  *  - the top bar keeps what is pressed all the time (back, the page's name, undo, redo, publish) and the rest waits
  *    behind "more";
- *  - a bar at the bottom opens one sheet per job: add, the layers, the selection's settings, ready looks, styles;
+ *  - a bar at the bottom opens one sheet per job, the computer's five (ر8): add, edit what is picked, the page's
+ *    sections, the store's look, the page; what is picked has its everyday actions on that bar too;
  *  - the phone frame is fitted to the canvas by its width and is as tall as the canvas shows, so the page scrolls
  *    inside it and none of it hides under the bars;
  *  - two fingers zoom the canvas and move it.
@@ -23,20 +24,23 @@ export const FIT_LEAST = 0.75;
 
 export type Pt = { x: number; y: number };
 
-/** What the sheet at the bottom can show (one at a time). */
-export const SHEET_VIEWS = ["add", "layers", "settings", "looks", "styles", "more"] as const;
+/**
+ * What the sheet at the bottom can show (one at a time): the same five things the computer's rail of actions asks
+ * (ActRail.tsx, docs/cms-editor-comfort-plan.ar.md ر8), and the rest of the editor with its help behind "more".
+ */
+export const SHEET_VIEWS = ["add", "edit", "sections", "look", "page", "more"] as const;
 export type SheetView = (typeof SHEET_VIEWS)[number];
-/** The bottom bar's buttons, in their order ("more" is opened from the top bar). */
-export const PHONE_TABS = ["add", "layers", "settings", "looks", "styles"] as const satisfies readonly SheetView[];
+/** The bottom bar's buttons, in their order: the rail's, by the same names ("more" is opened from the top bar). */
+export const PHONE_TABS = ["add", "edit", "sections", "look", "page"] as const satisfies readonly SheetView[];
 export const SHEET_WORD: Record<SheetView, string> = {
   add: "إضافة|Add|הוספה",
-  layers: "الطبقات|Layers|שכבות",
-  settings: "الإعدادات|Settings|הגדרות",
-  looks: "الأشكال|Looks|מראות",
-  styles: "الستايلات|Styles|סגנונות",
-  more: "أدوات المحرّر|Editor tools|כלי העורך",
+  edit: "تعديل|Edit|עריכה",
+  sections: "الأقسام|Sections|מקטעים",
+  look: "شكل المتجر|Store look|מראה החנות",
+  page: "الصفحة|Page|הדף",
+  more: "أدوات ومساعدة|Tools and help|כלים ועזרה",
 };
-export const SHEET_ICON: Record<SheetView, string> = { add: "＋", layers: "☰", settings: "⚙", looks: "◐", styles: "🎨", more: "⋯" };
+export const SHEET_ICON: Record<SheetView, string> = { add: "＋", edit: "✎", sections: "☰", look: "◐", page: "⚙", more: "⋯" };
 
 /**
  * The phone frame fitted to the canvas: as wide as the canvas lets it be (never bigger than life), and as tall as

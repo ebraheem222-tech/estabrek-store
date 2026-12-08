@@ -4,7 +4,7 @@
  * order of the sections, publishing). Each starts a short tour: two or three notes, each pointing at the real place
  * in the editor as it is drawn now, moving on when the owner presses there (or picks something on the page, or
  * presses «التالي»). Seen once it doesn't open by itself again (editorMode.ts: on the account); it comes back from
- * the help.
+ * the help. On a phone (plan ر8) the card is its first sheet, and the tours point at its bars and its sheet.
  *
  * Nothing here is about a kind of store: the tours point at the editor's own places, whatever the store has.
  */
@@ -15,8 +15,8 @@ import { TASKS, type TaskKey } from "./welcomeTasks";
 
 export type { TaskKey } from "./welcomeTasks";
 
-/** The card: the five things, each a press away from its tour; «بعدين» puts it away. */
-export function WelcomeCard({ onTask, onClose }: { onTask: (key: TaskKey) => void; onClose: () => void }) {
+/** The card: the five things, each a press away from its tour; «بعدين» puts it away. `back`: where it comes back from. */
+export function WelcomeCard({ onTask, onClose, back }: { onTask: (key: TaskKey) => void; onClose: () => void; back?: string }) {
   return (
     <div className="space-y-2 text-sm" data-testid="studio-welcome">
       <p className="px-1 text-xs leading-5 text-white/60">{say("اختار وحدة، والمحرر بيورجيك وين بتنعمل، خطوة خطوة.|Pick one, and the editor shows you where it is done, step by step.|בחרו אחד, והעורך יראה איפה עושים את זה, צעד אחר צעד.")}</p>
@@ -34,7 +34,7 @@ export function WelcomeCard({ onTask, onClose }: { onTask: (key: TaskKey) => voi
         </button>
       ))}
       <div className="flex items-center justify-between gap-2 px-1 pt-1">
-        <span className="text-[10px] leading-4 text-white/35">{say("بترجع من «؟ مساعدة».|It comes back from «? Help».|חוזר מ«? עזרה».")}</span>
+        <span className="text-[10px] leading-4 text-white/35">{back ?? say("بترجع من «؟ مساعدة».|It comes back from «? Help».|חוזר מ«? עזרה».")}</span>
         <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-xs text-white/60 hover:bg-white/6 hover:text-white" data-testid="studio-welcome-close">{say("بعدين|Later|אחר כך")}</button>
       </div>
     </div>

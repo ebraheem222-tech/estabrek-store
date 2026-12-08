@@ -194,6 +194,8 @@ const MOVE_NAMES = {
 /** A click picks the small parts («تحديد داخلي» before); a list of what is under the mouse («اختيار عنصر» before). */
 const DEEP_NAME = () => say("اختيار الأجزاء الصغيرة|Pick small parts|בחירת חלקים קטנים");
 const PICK_NAME = () => say("شو في تحت الماوس|What's under the mouse|מה יש מתחת לעכבר");
+/** No place on the canvas (a phone's bar of actions sits on its own bar under the page). */
+const NO_BOX = { x: 0, y: 0, w: 0, h: 0 };
 import { LooksPanel } from "./LooksPanel";
 import { lookOps, withLook, type Ready } from "./looks";
 import { decorArt } from "./decor";
@@ -366,7 +368,7 @@ function StudioDocument() {
   const spaceAt = useRef(0);
   const [sheet, setSheet] = useState(false); // phones: the layers list as a sheet
   // A phone's sheet: which job it shows, and whether it is pulled up to nearly the whole screen.
-  const [sheetView, setSheetView] = useState<SheetView>("layers");
+  const [sheetView, setSheetView] = useState<SheetView>("sections");
   const [sheetTall, setSheetTall] = useState(false);
   const [busy, setBusy] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
@@ -421,8 +423,8 @@ function StudioDocument() {
   const [actBefore, setActBefore] = useState<Act>("add");
   const actBack = useRef<Act>("add");
   const onePanel = panels === "one" && !phone;
-  /** The first-time card shows in the one panel, in place of the Add panel (a phone, or the two columns: not yet). */
-  const welcomeShown = welcome && onePanel;
+  /** The first-time card shows in the one panel, in place of the Add panel; on a phone in its Add sheet (ر8). */
+  const welcomeShown = welcome && (onePanel || phone);
   const [themePreview, setThemePreview] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<"light" | "dark" | null | undefined>(undefined);
   const [themeSaving, setThemeSaving] = useState(false);
@@ -433,15 +435,19 @@ function StudioDocument() {
   const adding = useRef<AddKind | null>(null);
   // The left column: the Add panel or the layers; where a click on the Add panel adds.
   const [leftTab, setLeftTab] = useState<"add" | "layers" | "styles" | "looks">("add");
-  /** A phone's sheet opens on one job. The side tabs follow it: what the inspector shows depends on them. */
-  const openSheet = (view: SheetView) => {
-    if (view === "add" || view === "layers" || view === "looks" || view === "styles") setLeftTab(view);
-    else if (view === "settings" && leftTab === "add") setLeftTab("layers");
+  /**
+   * A phone's sheet opens on one job: the computer's rail's five (plan ر8), the store's look on one of its tabs. The
+   * side tabs follow it: what the inspector shows depends on them (the styles' panels on their own tab).
+   */
+  const openSheet = (view: SheetView, tab?: "theme" | "looks" | "styles") => {
+    const look = tab ?? lookTab;
+    if (tab) setLookTab(tab);
+    setLeftTab(view === "add" ? "add" : view === "look" && look !== "theme" ? look : "layers");
     setSheetView(view);
     setSheet(true);
     // What is selected stays in sight above the sheet: when the sheet would cover it, the page scrolls it up,
     // to a little under the middle of what the sheet leaves (clear of a header the shop keeps at its top).
-    const box = (view === "settings" || view === "looks") && selected && layout ? shapeOf(selected)?.box : null;
+    const box = (view === "edit" || view === "look") && selected && layout ? shapeOf(selected)?.box : null;
     if (box) {
       const free = phoneSheetTop(window.innerHeight) - (canvasRef.current?.getBoundingClientRect().top ?? 0);
       const dy = (box.y - frameBox.y - Math.min(120, free * 0.45)) / zoom;
@@ -855,6 +861,24 @@ function StudioDocument() {
       setPanelOpen(true);
     } else setAct((a) => (a === "edit" || a === "page" ? actBack.current : a));
   }, [selected, pageRoot, onePanel, beside]);
+  // A phone's sheet does as the one panel (plan ر8): the page itself picked is the page's job, anything else its
+  // editing; the store's look keeps the side tab in step with its own tab.
+  useEffect(() => {
+    if (!phone || !sheet || !pageRoot) return;
+    if (sheetView === "page" && selected && selected !== pageRoot) setSheetView("edit");
+    else if (sheetView === "edit" && selected === pageRoot) setSheetView("page");
+  }, [phone, sheet, sheetView, selected, pageRoot]);
+  useEffect(() => {
+    if (phone && sheet && sheetView === "look") setLeftTab(lookTab === "theme" ? "layers" : lookTab);
+  }, [phone, sheet, sheetView, lookTab]);
+  // A phone's first time: its sheet opens on the first-time card, as the computer's panel shows it.
+  const welcomeSheet = useRef(false);
+  useEffect(() => {
+    if (!phone || !welcome || !pageRoot || welcomeSheet.current) return;
+    welcomeSheet.current = true;
+    openSheet("add");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, welcome, pageRoot]);
   // The side tab (what the two columns went by) and the panel's action say the same thing: the rest of the editor
   // still asks for a tab by name (the Add panel from a button, the styles from a tool).
   useEffect(() => {
@@ -3168,8 +3192,8 @@ function StudioDocument() {
     } else if (go.kind === "group") {
       goGroup(go.group, go.card);
     } else if (go.kind === "variables") {
-      // On a phone the styles are a sheet of their own.
-      if (phone) openSheet("styles");
+      // On a phone the styles are a tab of the store's look sheet.
+      if (phone) openSheet("look", "styles");
       else setLeftTab("styles");
       showCard("studio-variables");
     } else if (go.kind === "worldOn") {
@@ -4194,9 +4218,17 @@ function StudioDocument() {
   /** What the top bar has on a computer and a phone has no room for. */
   const moreSheet = () => (
     <div className="space-y-4" data-testid="studio-more">
-      <button type="button" onClick={() => { setSheet(false); setCmdOpen(true); }} className={`flex w-full items-center gap-2 ${moreBtn()}`} data-testid="studio-cmd-open">
-        <span aria-hidden="true">🔎</span> {say("شو بدك تعمل؟|What do you want to do?|מה תרצו לעשות?")}
-      </button>
+      {/* The computer's «مساعدة» (plan ر8): the search for anything, the first-time card and its tours, and the editor «أساسي» or with «كل الخيارات». */}
+      <section className="space-y-1" data-testid="studio-phone-help">
+        <button type="button" onClick={() => { setSheet(false); setCmdOpen(true); }} className={`flex w-full items-center gap-2 ${moreBtn()}`} data-testid="studio-cmd-open">
+          <span aria-hidden="true">🔎</span> {say("شو بدك تعمل؟|What do you want to do?|מה תרצו לעשות?")}
+        </button>
+        {welcomeRow()}
+      </section>
+      <section>
+        {moreTitle(say("شكل المحرر|The editor's layout|פריסת העורך"))}
+        {modeRow()}
+      </section>
       {pageQ.data && pageQ.data.kind !== "block" ? <div className="-mx-3 -mt-3 border-b border-white/8"><PagePublicationStatus key={id} page={pageQ.data} lang={shopLang} hasDraft={Boolean(draft)} canPublish={canPublish} /></div> : null}
       {pageQ.data?.kind === "block" ? (
         <p className="rounded-lg bg-amber-300/10 px-3 py-2 text-xs leading-5 text-amber-100" data-testid="studio-block-banner">
@@ -4247,8 +4279,8 @@ function StudioDocument() {
         {moreTitle(say("الصفحة|The page|הדף"))}
         <div className={moreRow}>
           <button type="button" onClick={toggleLive} aria-pressed={motionLive} className={moreBtn(motionLive)} data-testid="studio-motion-live">{motionLive ? "❚❚" : "▶"} {tr("الحركة", "Motion")}</button>
-          <button type="button" disabled={!index} onClick={() => { openPageMotion(); openSheet("settings"); }} className={moreBtn()} data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
-          <button type="button" onClick={() => { setThemeOpen((v) => !v); openSheet("settings"); }} aria-pressed={themeOpen} className={moreBtn(themeOpen)} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
+          <button type="button" disabled={!index} onClick={() => { openPageMotion(); openSheet("page"); }} className={moreBtn()} data-testid="studio-page-motion-open">{tr("حركة الصفحة", "Page motion")}</button>
+          <button type="button" onClick={() => openSheet("look", "theme")} className={moreBtn()} data-testid="studio-theme-toggle">{tr("الثيم", "Theme")}</button>
           <button type="button" aria-pressed={deepSelection} className={moreBtn(deepSelection)} data-testid="studio-deep-selection" onClick={toggleDeep}>{DEEP_NAME()}</button>
           <div className="relative">
             <button type="button" onClick={() => setHistoryOpen((v) => !v)} disabled={(!canUndo && !canRedo) || busy} aria-expanded={historyOpen} className={moreBtn(historyOpen)} data-testid="studio-history-toggle">☰ {tr("السجل", "History")}</button>
@@ -4275,27 +4307,39 @@ function StudioDocument() {
         data-testid="studio-sheet" data-view={sheetView} data-tall={sheetTall ? "" : undefined}
       >
         <div className="flex shrink-0 items-center gap-1 border-b border-white/8 ps-3 pe-1">
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-testid="studio-sheet-title"><span aria-hidden="true">{SHEET_ICON[sheetView]}</span> {say(SHEET_WORD[sheetView])}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-testid="studio-sheet-title">{sheetView === "add" && welcomeShown ? say("شو بدك تعمل اليوم؟|What do you want to do today?|מה תרצו לעשות היום?") : <><span aria-hidden="true">{SHEET_ICON[sheetView]}</span> {say(SHEET_WORD[sheetView])}</>}</span>
           <button type="button" onClick={() => setSheetTall((v) => !v)} aria-pressed={sheetTall} className="grid h-11 w-11 place-items-center rounded-lg text-white/60 hover:bg-white/6" aria-label={sheetTall ? say("صغّر اللوحة|Make the sheet smaller|הקטנת הלוח") : say("كبّر اللوحة|Make the sheet bigger|הגדלת הלוח")} data-testid="studio-sheet-size">{sheetTall ? "▾" : "▴"}</button>
           <button type="button" onClick={() => setSheet(false)} className="grid h-11 w-11 place-items-center rounded-lg text-xl text-white/60 hover:bg-white/6" aria-label={tr("إغلاق", "Close")} data-testid="studio-sheet-close">×</button>
         </div>
         {/* Keyed by the job: each one starts from its top. */}
         <div key={sheetView} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-sm" data-testid="studio-sheet-body">
-          {sheetView === "settings" ? (
-            <>
-              <InspectorJump watch={`${selected ?? ""}:${focus?.id ?? ""}`} sections fold tabs active={foldOpen} onActive={setInspGroup} onGroups={setInspGroups} ask={inspAsk} />
-              <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider>
-            </>
+          {sheetView === "edit" || sheetView === "page" ? (
+            selected || sheetView === "page" ? (
+              <>
+                <InspectorJump watch={`${selected ?? ""}:${focus?.id ?? ""}`} sections fold tabs active={foldOpen} onActive={setInspGroup} onGroups={setInspGroups} ask={inspAsk} />
+                {sheetView === "page" && ownedDesign?.mode === "cms" ? <div className="mb-3">{designDocs(true)}</div> : null}
+                <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider>
+              </>
+            ) : (
+              // Nothing picked: how to pick, and the page's own settings a press away.
+              <div className="space-y-3 text-xs leading-6 text-white/55" data-testid="studio-sheet-nothing">
+                <p>{say("اكبس على أي إشي بالصفحة لتعدّله: كلام، صورة، زر، قسم. شريط تحت الصفحة بيصير فيه اللي بينعمل فيه كل يوم.|Tap anything on the page to edit it: words, a picture, a button, a section. The bar under the page then has what is done to it every day.|הקישו על כל דבר בדף כדי לערוך אותו: מילים, תמונה, כפתור, מקטע. הסרגל מתחת לדף יציג את מה שעושים בו כל יום.")}</p>
+                <button type="button" onClick={() => phoneTab("page")} className={moreBtn()} data-testid="studio-sheet-page">⚙ {say("إعدادات الصفحة|The page's settings|הגדרות הדף")}</button>
+              </div>
+            )
           ) : sheetView === "add" ? (
-            addPanel()
-          ) : sheetView === "looks" ? (
-            looksPanel()
-          ) : sheetView === "styles" ? (
+            welcomeShown ? <WelcomeCard onTask={startTour} onClose={laterWelcome} back={say("بترجع من «⋯» فوق.|It comes back from «⋯» at the top.|חוזר מ«⋯» למעלה.")} /> : addPanel()
+          ) : sheetView === "look" ? (
             <>
-              {siteOpen ? <div className="mb-3 border-b border-white/8 pb-3">{siteInspector()}</div> : null}
-              <VariablesPanel api={dt} canPublish={canPublish} />
-              <div className="my-3 border-t border-white/8" />
-              <SiteStylesList ss={ss} selected={siteSel} canPublish={canPublish} onPick={setSiteSel} />
+              {lookTabs}
+              {lookTab === "theme" ? themePanel() : lookTab === "looks" ? looksPanel() : (
+                <>
+                  {siteOpen ? <div className="mb-3 border-b border-white/8 pb-3">{siteInspector()}</div> : null}
+                  <VariablesPanel api={dt} canPublish={canPublish} />
+                  <div className="my-3 border-t border-white/8" />
+                  <SiteStylesList ss={ss} selected={siteSel} canPublish={canPublish} onPick={setSiteSel} />
+                </>
+              )}
             </>
           ) : sheetView === "more" ? (
             moreSheet()
@@ -4317,10 +4361,17 @@ function StudioDocument() {
       <div className="flex h-11 items-center gap-1.5 px-2 text-xs" data-testid="studio-bar">
         {selected && index ? (
           <>
-            <span className="min-w-0 flex-1 truncate font-medium" data-testid="studio-bar-name">{label(selected)}</span>
-            {/* Whatever has words written in place (a finger has no double-click to count on): a heading, a text, a button, an inner part's words, an old section's field. */}
-            {partContentOf(selected) || WRITABLE.has(index.nodes.get(selected)?.node.type ?? "") || (selExtra?.kind === "slot" && selExtra.edit !== "media" && selExtra.edit !== "list") ? <button type="button" onClick={() => startText(selected)} className="h-9 shrink-0 rounded-lg bg-accent-500 px-3 text-white" data-testid="studio-bar-edit">{tr("كتابة", "Write")}</button> : null}
-            {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="h-9 shrink-0 rounded-lg bg-white/6 px-3" data-testid="studio-bar-parent">↑ {say("الأب|Parent|הורה")}</button> : null}
+            <span className={`min-w-0 truncate font-medium ${barDocked && barList.length ? "max-w-[24%] shrink-0" : "flex-1"}`} data-testid="studio-bar-name">{label(selected)}</span>
+            {/* What is picked, its everyday actions (the computer's bar on the element, plan ر8): written in place (a
+                finger has no double-click to count on), its picture, its colour, its place, a copy, out, «⋯» all its
+                settings. They scroll sideways when the phone is narrower than them. */}
+            {barDocked && barList.length ? (
+              <ElementBar
+                dock key={selected} node={selected} acts={barList} box={NO_BOX} area={canvas} mod={modKey()} name={label(selected)}
+                run={barRun} basics={barBasics} colours={barColours(barNode?.type)} link={selFree ? linkOf(selFree.type) : []} size={barSize}
+              />
+            ) : null}
+            {parentOf(selected) ? <button type="button" onClick={() => select(parentOf(selected), true)} className="h-9 shrink-0 rounded-lg bg-white/6 px-2" title={say("اختار اللي حاويه|Pick what holds it|בחירת מה שמכיל אותו")} aria-label={say("الأب|Parent|הורה")} data-testid="studio-bar-parent">↰<span className="hidden min-[480px]:inline"> {say("الأب|Parent|הורה")}</span></button> : null}
             <button type="button" onClick={() => select(null)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/6" aria-label={say("إلغاء التحديد|Deselect|ביטול הבחירה")} data-testid="studio-bar-clear">✕</button>
           </>
         ) : (
@@ -4331,9 +4382,9 @@ function StudioDocument() {
         {PHONE_TABS.map((v) => {
           const on = sheet && sheetView === v;
           return (
-            <button key={v} type="button" aria-pressed={on} onClick={() => (on ? setSheet(false) : openSheet(v))} className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${on ? "text-white" : "text-white/65"}`} data-testid={`studio-phone-tab-${v}`}>
+            <button key={v} type="button" aria-pressed={on} onClick={() => phoneTab(v)} className={`flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] leading-3 ${on ? "text-white" : "text-white/65"}`} data-testid={`studio-phone-tab-${v}`} data-act={v}>
               <span className={`grid h-7 w-12 place-items-center rounded-full text-base ${on ? "bg-accent-500/30" : ""}`} aria-hidden="true">{SHEET_ICON[v]}</span>
-              {say(SHEET_WORD[v])}
+              <span className="max-w-full truncate px-0.5">{say(SHEET_WORD[v])}</span>
             </button>
           );
         })}
@@ -4527,8 +4578,21 @@ function StudioDocument() {
   );
   /** The first-time card: seen once, put away; a tour of it started puts it away too. */
   const closeWelcome = () => { setWelcome(false); void markWelcomed(); };
-  const startTour = (k: TaskKey) => { closeWelcome(); setBarMenu(null); setTour(k); };
-  const openWelcome = () => { setBarMenu(null); setWelcome(true); setAct("add"); setPanelOpen(true); };
+  /** «بعدين»: on a phone its sheet goes too, the page back in sight (the computer's panel shows the Add panel). */
+  const laterWelcome = () => { closeWelcome(); if (phone) setSheet(false); };
+  // A tour on a phone starts from the page itself: its notes point at the bars, and at the sheet once it is opened.
+  const startTour = (k: TaskKey) => { closeWelcome(); setBarMenu(null); if (phone) setSheet(false); setTour(k); };
+  const openWelcome = () => { setBarMenu(null); setWelcome(true); if (phone) return openSheet("add"); setAct("add"); setPanelOpen(true); };
+  /** A phone's tab: its sheet, or put away when it is the one open (the computer's rail, pressed). */
+  const phoneTab = (v: SheetView) => {
+    const on = sheet && sheetView === v;
+    // «إضافة» pressed over the first-time card: the Add panel itself (the card seen).
+    if (v === "add" && on && welcomeShown) return closeWelcome();
+    if (on) return setSheet(false);
+    // The page's own settings: the page itself picked, as the rail's «الصفحة» does.
+    if (v === "page" && index) select(index.root, true);
+    openSheet(v === "edit" && selected && selected === index?.root ? "page" : v);
+  };
   const welcomeRow = () => (
     <button type="button" className={MENU_ROW} onClick={openWelcome} data-testid="studio-welcome-open">
       <MenuRowText icon="✦" name={say("شو بدك تعمل اليوم؟|What do you want to do today?|מה תרצו לעשות היום?")} hint={say("خمس جولات قصيرة: كلام وصور، قسم، ألوان وخطوط، ترتيب، نشر|Five short tours: words and pictures, a section, colours and fonts, the order, publishing|חמישה סיורים קצרים: מילים ותמונות, מקטע, צבעים וגופנים, סדר, פרסום")} />
@@ -4745,15 +4809,15 @@ function StudioDocument() {
   /** Under the page: behind «أكثر» there in «أساسي» (the tools out, or what is on: outside it). */
   const underPlace = (out = false) => (canvasTools === "more" && !out ? atUnder(say("أكثر|More|עוד")) : atUnder());
   const viewPlace = phone ? atMore(W.view) : calm ? underPlace() : atTop(W.view);
-  const lookPlace = (tab: string) => (phone ? atBottom(tab) : onePanel ? atRail(W.look, tab) : atSide(tab));
+  const lookPlace = (tab: string) => (phone ? atBottom(W.look, tab) : onePanel ? atRail(W.look, tab) : atSide(tab));
   const openLook = (tab: "theme" | "looks" | "styles") => {
-    if (phone) { if (tab === "theme") { setThemeOpen(true); openSheet("settings"); } else openSheet(tab); }
+    if (phone) openSheet("look", tab);
     else if (onePanel) { setLookTab(tab); setAct("look"); setPanelOpen(true); }
     else if (tab === "theme") setThemeOpen(true);
     else setLeftTab(tab);
   };
   const openPanel = (a: "add" | "sections" | "help") => {
-    if (phone) return openSheet(a === "sections" ? "layers" : a === "add" ? "add" : "more");
+    if (phone) return openSheet(a === "sections" ? "sections" : a === "add" ? "add" : "more");
     if (onePanel) { setAct(a); setPanelOpen(true); }
     else if (a === "add") setLeftTab("add");
     else if (a === "sections") setLeftTab("layers");
@@ -4762,7 +4826,7 @@ function StudioDocument() {
   /** The settings of what is picked, wherever the editor draws them now. */
   const settingsRoot = () => document.querySelector(phone ? '[data-testid="studio-sheet-body"]' : '[data-testid="studio-info"]');
   const openSettings = () => {
-    if (phone) openSheet("settings");
+    if (phone) openSheet(selected && selected === index?.root ? "page" : "edit");
     else if (onePanel && !beside) { setAct(selected && selected === index?.root ? "page" : "edit"); setPanelOpen(true); }
     else if (beside) setInspOpen(true);
   };
@@ -4790,8 +4854,11 @@ function StudioDocument() {
   const drawSettings = selected && index ? () => <InspectorFold.Provider value={foldState}>{inspector()}</InspectorFold.Provider> : undefined;
   /* ---------------------------------------- the bar on the picked element (ElementBar.tsx, elementActs.ts: plan ر6) */
   // Its everyday actions over it on the page (one element picked; not while words are written, something is dragged
-  // or added, or in focus mode, which has its own bar; a phone has its bar under the page; nor once the owner hid it).
-  const barShown = elbarOn && barGone !== selected && selected && index && selected !== index.root && !multi && !phone && !focus && !editing && !drop && !placing && !dragView && !marquee && !resize && !menu ? visiblePart(shapeOf(selected)?.box ?? { x: 0, y: 0, w: 0, h: 0 }, frameBox) : null;
+  // or added, or in focus mode, which has its own bar; nor once the owner hid it). A phone has them on its bar under
+  // the page instead (plan ر8), whatever is picked but the page itself, while no words are written.
+  const barPicked = Boolean(selected && index && selected !== index.root && !multi);
+  const barShown = elbarOn && barGone !== selected && barPicked && !phone && !focus && !editing && !drop && !placing && !dragView && !marquee && !resize && !menu ? visiblePart(shapeOf(selected!)?.box ?? NO_BOX, frameBox) : null;
+  const barDocked = phone && barPicked && !editing;
   const barSlot = selExtra?.kind === "slot" ? selExtra : null;
   /** The node its colours and link are read from and written to: the element, or the look of an old section's part. */
   const barNode = selFree && selFree.type !== "page" ? selFree : lookSel;
@@ -4799,13 +4866,13 @@ function StudioDocument() {
   const barOld = selSection && topAt >= 0;
   /** Its words' size as the page draws it now: its own on this screen, else what the shop measured. */
   const barSize = (() => {
-    if (!selFree || !barShown) return null;
+    if (!selFree || !(barShown || barDocked)) return null;
     const own = shownLook(selFree, screenOf(selFree, screen), "size");
     if (typeof own === "number") return own;
     const read = ink?.nodeId === selFree.id ? ink.ink : null;
     return read && !("unknown" in read) && read.size > 0 ? Math.round(read.size) : null;
   })();
-  const barList = barShown && selected ? barActs({
+  const barList = (barShown || barDocked) && selected ? barActs({
     type: barNode?.type,
     writable: Boolean(selFree && WRITABLE.has(selFree.type)) || Boolean(partContentOf(selected)) || Boolean(barSlot && barSlot.edit !== "media" && barSlot.edit !== "list"),
     media: selFree?.type === "image" || selFree?.type === "video" ? (selFree.type as "image" | "video") : barSlot?.edit === "media" ? (barSlot.media === "video" ? "video" : "image") : null,
@@ -4886,12 +4953,12 @@ function StudioDocument() {
     for (const k of Object.keys(DEVICES) as Device[]) push({ id: `do:device:${k}`, icon: "🖥", name: `${say("اعرضها على|Show it on|הצגה ב")} ${DEVICES[k].label()}`, where: phone ? atMore(say("حجم الشاشة|Screen size|גודל מסך")) : calm ? atTop(`🖥 ${say("الشاشة ▾|The screen ▾|המסך ▾")}`) : atTop(W.view), words: say("شاشة جهاز|screen device|מסך מכשיר"), disabled: device === k || busy, run: () => setDevice(k) });
     if (langs.enabled.length > 1) for (const l of langs.enabled) push({ id: `do:lang:${l}`, icon: "🌐", name: `${say("اعرض الصفحة بـ|Show the page in|הצגת הדף ב")}${LANG_NAME[l]}`, where: phone ? atMore(say("لغة الصفحة|Page language|שפת הדף")) : calm ? atTop(`🖥 ${say("الشاشة ▾|The screen ▾|המסך ▾")}`) : atTop(W.view), words: say("لغة|language|שפה"), disabled: shopLang === l || busy, run: () => setLang(l) });
     /* The store's look, the page's settings and motion, the sections, adding. */
-    push({ id: "do:theme", icon: "🎨", name: say("ألوان المتجر وخطوطه (الثيم)|The store's colours and fonts (the theme)|הצבעים והגופנים של החנות (ערכת העיצוב)"), where: phone ? atMore(W.page) : onePanel ? atRail(W.look, say("الثيم|Theme|ערכה")) : calm ? atTop("⋯") : atTop(W.motionTheme), run: () => openLook("theme") });
+    push({ id: "do:theme", icon: "🎨", name: say("ألوان المتجر وخطوطه (الثيم)|The store's colours and fonts (the theme)|הצבעים והגופנים של החנות (ערכת העיצוב)"), where: phone ? atBottom(W.look, say("الثيم|Theme|ערכה")) : onePanel ? atRail(W.look, say("الثيم|Theme|ערכה")) : calm ? atTop("⋯") : atTop(W.motionTheme), run: () => openLook("theme") });
     push({ id: "do:looks", icon: "◐", name: say("أشكال جاهزة للّي مختار|Ready looks for what is picked|מראות מוכנים למה שנבחר"), where: lookPlace(say("الأشكال|Looks|מראות")), run: () => openLook("looks") });
     push({ id: "do:styles", icon: "Aa", name: say("ستايلات الكلام والأزرار، والمتغيّرات|Text and button styles, and the variables|סגנונות טקסט וכפתורים, והמשתנים"), where: lookPlace(say("الستايلات|Styles|סגנונות")), run: () => openLook("styles") });
-    if (index) push({ id: "do:page", icon: "⚙", name: say("إعدادات الصفحة|The page's settings|הגדרות הדף"), where: phone ? atBottom(say("الإعدادات|Settings|הגדרות")) : onePanel ? atRail(W.page) : atSide(say("الطبقات|Layers|שכבות"), W.page), run: () => { select(index.root, true); if (phone) openSheet("settings"); else if (onePanel) { setAct("page"); setPanelOpen(true); } } });
-    push({ id: "do:pageMotion", icon: "➜", name: tr("حركة الصفحة", "Page motion"), where: phone ? atMore(W.page) : onePanel ? atRail(W.page) : calm ? atTop("⋯") : atTop(W.motionTheme), words: say("سكرول ناعم، دخول الأقسام|smooth scrolling, sections coming in|גלילה חלקה, כניסת מקטעים"), disabled: !index, run: () => { openPageMotion(); if (phone) openSheet("settings"); } });
-    push({ id: "do:sections", icon: "☰", name: say("أقسام الصفحة وترتيبها (الطبقات)|The page's sections and their order (the layers)|מקטעי הדף וסדרם (שכבות)"), where: phone ? atBottom(say("الطبقات|Layers|שכבות")) : onePanel ? atRail(say("الأقسام|Sections|מקטעים")) : atSide(say("الطبقات|Layers|שכבות")), words: say("ترتيب إخفاء قفل|order hide lock|סדר הסתרה נעילה"), run: () => openPanel("sections") });
+    if (index) push({ id: "do:page", icon: "⚙", name: say("إعدادات الصفحة|The page's settings|הגדרות הדף"), where: phone ? atBottom(W.page) : onePanel ? atRail(W.page) : atSide(say("الطبقات|Layers|שכבות"), W.page), run: () => { select(index.root, true); if (phone) openSheet("page"); else if (onePanel) { setAct("page"); setPanelOpen(true); } } });
+    push({ id: "do:pageMotion", icon: "➜", name: tr("حركة الصفحة", "Page motion"), where: phone ? atBottom(W.page) : onePanel ? atRail(W.page) : calm ? atTop("⋯") : atTop(W.motionTheme), words: say("سكرول ناعم، دخول الأقسام|smooth scrolling, sections coming in|גלילה חלקה, כניסת מקטעים"), disabled: !index, run: () => { openPageMotion(); if (phone) openSheet("page"); } });
+    push({ id: "do:sections", icon: "☰", name: say("أقسام الصفحة وترتيبها (الطبقات)|The page's sections and their order (the layers)|מקטעי הדף וסדרם (שכבות)"), where: phone ? atBottom(say("الأقسام|Sections|מקטעים")) : onePanel ? atRail(say("الأقسام|Sections|מקטעים")) : atSide(say("الطبقات|Layers|שכבות")), words: say("ترتيب إخفاء قفل|order hide lock|סדר הסתרה נעילה"), run: () => openPanel("sections") });
     push({ id: "do:addPanel", icon: "+", name: say("لوحة الإضافة: كل اللي بينضاف|The Add panel: all there is to add|לוח ההוספה: כל מה שאפשר להוסיף"), where: phone ? atBottom(W.add) : onePanel ? atRail(W.add) : atTop(`+ ${W.add}`), run: () => openPanel("add") });
     push({ id: "do:templates", icon: "▥", name: say("قوالب كاملة (معرض القوالب)|Whole templates (the gallery)|תבניות שלמות (הגלריה)"), where: whereOf(W.add, say("قوالب كاملة|Whole templates|תבניות שלמות")), disabled: !index || busy, run: () => setTemplatesOpen(true) });
     push({ id: "do:library", icon: "◈", name: say("مكتبة الثيمات|The theme library|ספריית העיצובים"), where: whereOf(W.add, say("مكتبة الثيمات|Theme library|ספריית העיצובים")), words: say("مواقع كاملة وأقسام|whole websites and sections|אתרים שלמים ומקטעים"), disabled: busy, run: () => setLibraryOpen(true) });
@@ -4906,6 +4973,11 @@ function StudioDocument() {
     push({ id: "do:deep", icon: "◎", name: deepSelection ? say("الكبسة بتختار العنصر كله، مش أجزاءه الصغيرة|A click picks the whole thing, not its small parts|לחיצה בוחרת את הכול, לא את החלקים הקטנים") : say("الكبسة بتختار الأجزاء الصغيرة|A click picks the small parts|לחיצה בוחרת את החלקים הקטנים"), where: phone ? atMore(W.page) : calm ? underPlace(!deepSelection) : atTop(say("التعديل|Editing|עריכה")), words: say("اختيار الأجزاء الصغيرة تحديد داخلي|pick small parts deep selection|בחירת חלקים קטנים בחירה עמוקה"), run: toggleDeep });
     push({ id: "do:shortcuts", icon: "⌨", keys: "?", name: say("اختصارات المحرر|Editor shortcuts|קיצורי העורך"), where: onePanel ? atRail(W.help) : calm ? atTop("⋯") : atTop(say("التعديل|Editing|עריכה")), run: () => setKeysOpen(true) });
     if (onePanel) push({ id: "do:help", icon: "؟", name: say("وين بلاقي كل إشي|Where everything is|איפה כל דבר"), where: atRail(W.help), run: () => openPanel("help") });
+    if (phone) {
+      // A phone's help is behind ⋯ at the top (plan ر8): the first-time card, and the editor «أساسي» or full.
+      push({ id: "do:welcome", icon: "✦", name: say("شو بدك تعمل اليوم؟ جولات قصيرة|What do you want to do today? Short tours|מה תרצו לעשות היום? סיורים קצרים"), where: atMore(), words: say("جولة بداية مساعدة شرح|tour start help guide|סיור התחלה עזרה הדרכה"), run: openWelcome });
+      push({ id: "do:editorMode", icon: mode === "full" ? "◔" : "◉", name: mode === "full" ? say("المحرر الأساسي|The basic editor|העורך הבסיסי") : say("المحرر بكل خياراته|The editor with all its options|העורך עם כל האפשרויות"), where: atMore(say("شكل المحرر|The editor's layout|פריסת העורך")), words: say("شكل المحرر أساسي بسيط كل الخيارات كامل|the editor's layout basic simple all options full|פריסת העורך בסיסי פשוט כל האפשרויות מלא"), run: () => chooseMode(mode === "full" ? "basic" : "full") });
+    }
     if (!phone) {
       const layoutAt = onePanel ? atRail(W.help, say("شكل المحرر|The editor's layout|פריסת העורך")) : calm ? atTop("⋯") : atTop();
       push({ id: "do:panels", icon: onePanel ? "▥" : "▯", name: onePanel ? say("لوحتين عالجنبين|Two panels at the sides|שני לוחות בצדדים") : say("لوحة وحدة وشريط أفعال|One panel and a rail of actions|לוח אחד וסרגל פעולות"), where: layoutAt, words: say("شكل المحرر|the editor's layout|פריסת העורך"), run: () => setPanelsStyle(onePanel ? "two" : "one") });
@@ -5570,7 +5642,7 @@ function StudioDocument() {
           })()}
           {keysOpen ? <ShortcutsDialog onClose={() => setKeysOpen(false)} /> : null}
           {/* A tour of the first-time card going on (Welcome.tsx): its note by the place it points at. */}
-          {tour && !phone ? <GuideTour task={tour} picked={selected} onEnd={(done) => { setTour(null); if (done) toast.success(say("هيك بتنعمل. الجولات بترجع من «؟ مساعدة».|That's how it's done. The tours come back from «? Help».|כך עושים את זה. הסיורים חוזרים מ«? עזרה».")); }} /> : null}
+          {tour ? <GuideTour task={tour} picked={selected} onEnd={(done) => { setTour(null); if (done) toast.success(phone ? say("هيك بتنعمل. الجولات بترجع من «⋯» فوق.|That's how it's done. The tours come back from «⋯» at the top.|כך עושים את זה. הסיורים חוזרים מ«⋯» למעלה.") : say("هيك بتنعمل. الجولات بترجع من «؟ مساعدة».|That's how it's done. The tours come back from «? Help».|כך עושים את זה. הסיורים חוזרים מ«? עזרה».")); }} /> : null}
           {cmdOpen ? (
             <CommandBar
               onClose={() => setCmdOpen(false)} commands={commandList()} settings={settingCommands} drawSettings={drawSettings} onMark={setCmdMark}
