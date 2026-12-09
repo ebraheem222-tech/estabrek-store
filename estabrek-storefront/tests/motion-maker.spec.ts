@@ -62,5 +62,20 @@ test("from the editor: a surprise moves the page's elements, one like it differs
   const quick = (await nodes()).filter((n) => moved.includes(n.id));
   expect(quick.length).toBe(moved.length);
   for (const n of quick) expect(n.motion?.enter, n.id).toMatchObject({ kind: "up", duration: 0.5, ease: "strong", distance: 24 });
+
+  // Or described in words: the store's AI picks pieces (the fixture's one take: fading in, slowly), and what the
+  // words said that the take left out stays (headings word by word).
+  const described = await motions();
+  await maker.getByTestId("studio-motion-maker-words").fill("هادية وفخمة، العناوين كلمة كلمة");
+  await maker.getByTestId("studio-motion-maker-describe").click();
+  await expect.poll(async () => (await motions()) !== described, { timeout: 60_000 }).toBe(true);
+  expect(await page.evaluate(() => (window as any).__aiAsked.at(-1))).toEqual({ words: "هادية وفخمة، العناوين كلمة كلمة" });
+  await expect(maker.getByTestId("studio-motion-maker-words-note")).toHaveCount(0);
+  for (const [layer, piece] of [["headings", "words"], ["pace", "slow"]]) await expect(maker.getByTestId(`studio-motion-maker-${layer}`)).toHaveValue(piece, { timeout: 60_000 });
+  const said = (await nodes()).filter((n) => moved.includes(n.id));
+  expect(said.filter((n) => n.type === "heading").length).toBeGreaterThan(0);
+  // The slow pace's time and curve on everything; headings by their words, the rest fading in.
+  for (const n of said) expect(n.motion?.enter, n.id).toMatchObject(n.type === "heading" ? { kind: "words", duration: 1.4, ease: "soft" } : { duration: 1.4, ease: "soft" });
+  await ready();
   expect(errors).toEqual([]);
 });

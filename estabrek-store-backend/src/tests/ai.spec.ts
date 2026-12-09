@@ -196,6 +196,43 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(3);
   });
 
+  test("the motion maker's words: takes of the maker's own pieces, one for a layer, behind the page writer's switch; the same words asked once", async () => {
+    const motion = (words: unknown) => request(app).post("/v1/admin/ai-pages/motion").send({ words });
+    expect((await motion("هادية وفخمة").expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+    await motion("x").expect(400);
+    await motion("ب".repeat(301)).expect(400);
+    await motion(7).expect(400);
+    expect(seen.length).toBe(0);
+
+    const calm = { entrance: "fade", headings: "lines", pictures: "shrink", pace: "slow", order: "wave", scroll: "drift", hover: "lift", accent: "none" };
+    answer = () => ({ options: [calm, { entrance: "<script>", pace: "slow" }, { ...calm, entrance: "rise", headings: "requestAnimationFrame(x)", pace: "9s", duration: 9 }] });
+    const made = await motion("  هادية وفخمة، العناوين سطر سطر ").expect(200);
+    expect(made.body).toEqual({
+      options: [
+        { pieces: calm },
+        { pieces: { entrance: "rise", pictures: "shrink", order: "wave", scroll: "drift", hover: "lift", accent: "none" } },
+      ],
+    });
+    expect(seen.at(-1)!.system).toContain("\n    typewriter: ");
+    expect(seen.at(-1)!.user).toContain("Description: هادية وفخمة، العناوين سطر سطر\n");
+    // The same words again (another press) cost nothing: the editor passes over a take the page moves by already.
+    expect((await motion("هادية وفخمة، العناوين سطر سطر").expect(200)).body).toEqual(made.body);
+    expect(seen.length).toBe(1);
+    // A particle scene asked for in the same words is another question.
+    answer = () => ({ options: [{ subject: "cloud" }] });
+    expect((await request(app).post("/v1/admin/ai-pages/particles").send({ words: "هادية وفخمة، العناوين سطر سطر" }).expect(200)).body.options).toEqual([{ pieces: { subject: "cloud" } }]);
+    expect(seen.length).toBe(2);
+
+    // Nothing usable back: said, and not kept, so the next press asks again.
+    answer = () => ({ options: [{ entrance: "teleport" }] });
+    expect((await motion("سحر").expect(502)).body.error).toBe("AI_EMPTY");
+    await motion("سحر").expect(502);
+    expect(seen.length).toBe(4);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
+  });
+
   test("a theme library piece's words in another of the store's languages: a batch in, the same keys out; off until switched on", async () => {
     const piece = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/piece").send(body);
     const texts = { "0": "Get notified", "1": "Bag [", "2": "Close ×", "3": "XL", "4": "014" };

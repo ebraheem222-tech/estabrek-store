@@ -21,10 +21,11 @@ import { AI_SERVER_KINDS, AiServerSchema, aiServerOf, aiServerView, ownEmbed, ow
 import { searchIndexStatus, startSearchIndex } from "../../lib/productTextEmbeddings.js";
 import { seal } from "../../lib/secretBox.js";
 import { needFeature } from "../ai/ai.guard.js";
-import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, glIdeas, orderFlags, pageWords, photoStudio, pictureAlt, pieceWords, recipeIdeas, replySuggestions, sceneIdeas, translateTexts, writeProduct } from "../ai/ai.service.js";
+import { STUDIO_SCENE_MAX, STUDIO_STYLES, askShop, glIdeas, motionIdeas, orderFlags, pageWords, photoStudio, pictureAlt, pieceWords, recipeIdeas, replySuggestions, sceneIdeas, translateTexts, writeProduct } from "../ai/ai.service.js";
 import { RECIPE_WORDS_MAX } from "../ai/recipeWords.js";
 import { SCENE_WORDS_MAX } from "../ai/sceneWords.js";
 import { GL_WORDS_MAX } from "../ai/glWords.js";
+import { MOTION_WORDS_MAX } from "../ai/motionWords.js";
 import { PAGE_WORD_ACTIONS, PAGE_WORD_KINDS, PIECE_WORDS_LIMIT } from "../ai/pageWords.js";
 import { PLATFORMS, POST_TONES } from "../ai/socialPosts.js";
 import { productUrl, seoApply, seoFix, seoScan, socialPosts, weekPlan } from "../ai/marketing.service.js";
@@ -374,6 +375,16 @@ aiPagesAdmin.post(
   asyncHandler(async (req, res) => {
     await needFeature("pageWriter");
     res.json(await glIdeas(req.body.words));
+  }),
+);
+
+/** A whole page's motion from the owner's description: the motion maker's pieces, one for a layer, a few takes. */
+aiPagesAdmin.post(
+  "/motion",
+  validate({ body: z.object({ words: z.string().trim().min(2).max(MOTION_WORDS_MAX) }) }),
+  asyncHandler(async (req, res) => {
+    await needFeature("pageWriter");
+    res.json(await motionIdeas(req.body.words));
   }),
 );
 
