@@ -163,6 +163,39 @@ describe("AI features", () => {
     expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(4);
   });
 
+  test("the particle-scene maker's words: takes of the maker's own pieces and three colours, behind the page writer's switch; the same words asked once", async () => {
+    const particles = (words: unknown) => request(app).post("/v1/admin/ai-pages/particles").send({ words });
+    expect((await particles("مجرّة بنفسجية").expect(404)).body.error).toBe("FEATURE_OFF");
+    setAiProvider(fake);
+    await setAi({ pageWriter: true }).expect(200);
+    await particles("x").expect(400);
+    await particles("ب".repeat(301)).expect(400);
+    await particles(7).expect(400);
+    expect(seen.length).toBe(0);
+
+    const galaxy = { subject: "galaxy", look: "glow", motion: "turning", company: "stars", camera: "tilted", hands: "flee", finish: "none", ground: "made", colouring: "blend", c1: "#a78bfa", c2: "#f0abfc", c3: "#ffffff" };
+    answer = () => ({ options: [galaxy, { subject: "<script>", look: "glow" }, { ...galaxy, subject: "heart", look: "void main(){}", c2: "pink", colouring: "plaid" }] });
+    const made = await particles("  مجرّة بنفسجية بتلف ").expect(200);
+    expect(made.body).toEqual({
+      options: [
+        { pieces: { subject: "galaxy", look: "glow", motion: "turning", company: "stars", camera: "tilted", hands: "flee", finish: "none", ground: "made" }, colours: { c1: "#a78bfa", c2: "#f0abfc", c3: "#ffffff" }, colouring: "blend" },
+        { pieces: { subject: "heart", motion: "turning", company: "stars", camera: "tilted", hands: "flee", finish: "none", ground: "made" } },
+      ],
+    });
+    expect(seen.at(-1)!.system).toContain("\n    fireflies: ");
+    expect(seen.at(-1)!.user).toContain("Description: مجرّة بنفسجية بتلف\n");
+    // The same words again (another press) cost nothing: the editor makes another scene of each take.
+    expect((await particles("مجرّة بنفسجية بتلف").expect(200)).body).toEqual(made.body);
+    expect(seen.length).toBe(1);
+
+    // Nothing usable back: said, and not kept, so the next press asks again.
+    answer = () => ({ options: [{ subject: "dragon" }] });
+    expect((await particles("تنين").expect(502)).body.error).toBe("AI_EMPTY");
+    await particles("تنين").expect(502);
+    expect(seen.length).toBe(3);
+    expect((await request(app).get("/v1/admin/ai").expect(200)).body.usage30.pageWriter).toBe(3);
+  });
+
   test("a theme library piece's words in another of the store's languages: a batch in, the same keys out; off until switched on", async () => {
     const piece = (body: Record<string, unknown>) => request(app).post("/v1/admin/ai-pages/piece").send(body);
     const texts = { "0": "Get notified", "1": "Bag [", "2": "Close ×", "3": "XL", "4": "014" };

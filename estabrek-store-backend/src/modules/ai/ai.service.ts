@@ -17,6 +17,7 @@ import { mainLanguage, type ContentLang } from "../../lib/translations.js";
 import { cleanAlt, cleanOptions, cleanPieceWords, pageWordsProblem, pageWordsPrompt, pictureAltPrompt, pieceWordsIn, pieceWordsPrompt, type PageWordsInput, type PieceWordsInput } from "./pageWords.js";
 import { cleanRecipeIdeas, recipeWordsPrompt, RECIPE_WORDS_MAX, type RecipeIdea } from "./recipeWords.js";
 import { cleanSceneIdeas, sceneWordsPrompt, SCENE_WORDS_MAX, type SceneIdea } from "./sceneWords.js";
+import { cleanGlIdeas, glWordsPrompt, GL_WORDS_MAX, type GlIdea } from "./glWords.js";
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
@@ -537,6 +538,22 @@ export async function sceneIdeas(words: string): Promise<{ options: SceneIdea[] 
   if (said.length < 2) throw new AppError(400, "NOTHING_TO_WRITE", "Describe the scene");
   return cached(cacheKey("scene-words", said.toLowerCase()), 24 * 30, async () => {
     const options = cleanSceneIdeas(await aiJson<unknown>("pageWriter", sceneWordsPrompt(said)));
+    // Thrown before it's kept, so the next press asks again.
+    if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no scene, try again");
+    return { options };
+  });
+}
+
+/**
+ * A WebGL particle scene from the owner's description (glWords.ts): a few takes, each a choice of the particle-scene
+ * maker's pieces and the particles' three colours. Nothing is saved here: the editor makes the scene from the pieces
+ * and looks at it first. The same words asked again within a month cost nothing.
+ */
+export async function glIdeas(words: string): Promise<{ options: GlIdea[] }> {
+  const said = clip(words, GL_WORDS_MAX);
+  if (said.length < 2) throw new AppError(400, "NOTHING_TO_WRITE", "Describe the scene");
+  return cached(cacheKey("gl-words", said.toLowerCase()), 24 * 30, async () => {
+    const options = cleanGlIdeas(await aiJson<unknown>("pageWriter", glWordsPrompt(said)));
     // Thrown before it's kept, so the next press asks again.
     if (!options.length) throw new AppError(502, "AI_EMPTY", "The AI gave no scene, try again");
     return { options };

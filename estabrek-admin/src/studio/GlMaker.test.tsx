@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PageDraft, PageDraftOp, PageTreeNode } from "../api/pages.api";
@@ -10,9 +10,18 @@ import { GlScenePanel } from "./GlScenePanel";
 import { GL_MAKER_LAYERS, GL_MAKER_LAYER_LIST, readGlMaker, type GlMakerLayer } from "./glMakerParts";
 import { GL_PRESETS } from "./glPresets";
 import { simulate } from "./draft";
+import { glIdeas, pagesAiStatus } from "../api/ai.api";
+
+// The store's AI: off unless a test switches it on.
+vi.mock("../api/ai.api", async (real) => ({ ...(await real<typeof import("../api/ai.api")>()), pagesAiStatus: vi.fn(), glIdeas: vi.fn() }));
 
 // The particle-scene maker in the builder of a WebGL scene (an element, and a section's background).
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(pagesAiStatus).mockReset();
+  vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+  vi.mocked(glIdeas).mockReset();
+});
 type Obj = Record<string, unknown>;
 function Editor({ node, mode, busy }: { node: PageTreeNode; mode: "element" | "bg"; busy: boolean }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { enabled: false } } }));
@@ -154,10 +163,12 @@ describe("the scene maker in the builder of a WebGL scene", () => {
       press("studio-gl-maker-recolour");
       expect(readGlMaker(gl())).toEqual(pieces);
       expect((gl().layers as Obj[])[0]).toMatchObject({ shapes: ["heart"], colouring: "three", count: 6000 });
-      colours.add(String((gl().layers as Obj[])[0].c1));
+      // All three: now and then the first is white (a pale palette), and two of those are still two palettes.
+      const main = (gl().layers as Obj[])[0];
+      colours.add(`${main.c1} ${main.c2} ${main.c3}`);
     }
     expect(colours.size).toBe(6);
-    expect(colours.has("#ff6699")).toBe(false);
+    expect([...colours].some((c) => c.startsWith("#ff6699"))).toBe(false);
     fireEvent.change(select("ground"), { target: { value: "made" } });
     const first = (gl().bg as Obj).recipe;
     expect(recipeOf(first)).toEqual(first);
@@ -195,7 +206,84 @@ describe("the scene maker in the builder of a WebGL scene", () => {
   it("nothing of it can be pressed while saving", () => {
     const view = editor({ gl: HEARTS, height: 480 }, "element", true);
     const fields = view.container.querySelectorAll('[data-testid="studio-gl-maker"] button, [data-testid="studio-gl-maker"] input, [data-testid="studio-gl-maker"] select');
-    expect(fields.length).toBe(2 + 1 + 8 + 1);
+    expect(fields.length).toBe(2 + 2 + 1 + 8 + 1);
     for (const field of fields) expect(field).toBeDisabled();
+  });
+});
+
+describe("the particle-scene maker from words", () => {
+  const hue = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    return ((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  };
+  const main = () => (gl().layers as Obj[])[0];
+  /** The words written and sent; the scene is then the one made from them. */
+  const say = async (words: string) => {
+    const sent = labels().length;
+    fireEvent.change(screen.getByTestId("studio-gl-maker-words"), { target: { value: words } });
+    fireEvent.submit(screen.getByTestId("studio-gl-maker-words-form"));
+    await waitFor(() => expect(labels().length).toBe(sent + 1));
+    return gl();
+  };
+
+  it("with the store's AI off, the words are read here: from nothing, a whole scene of the pieces and the colour named", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    editor({}, "bg");
+    expect(screen.getByTestId("studio-gl-maker-describe")).toBeDisabled();
+    const made = await say("مجرّة بنفسجية بتلف، ونجوم وراها");
+    expect(readGlMaker(made)).toMatchObject({ subject: "galaxy", motion: "turning", company: "stars" });
+    expect(Math.abs(hue(main().c1 as string) - 274)).toBeLessThanOrEqual(6);
+    expect(read(made)).not.toBeNull();
+    expect(labels().at(-1)).toBe("Scene maker: from your words");
+    expect(glIdeas).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("studio-gl-maker-words-note")).toBeNull();
+    // Its layers show what the words said, and none is the owner's own yet.
+    expect([select("subject").value, select("motion").value, select("company").value]).toEqual(["galaxy", "turning", "stars"]);
+    for (const layer of GL_MAKER_LAYER_LIST) expect(select(layer).value, layer).not.toBe("");
+    // The same words again: another scene of the same pieces.
+    const before = JSON.stringify(made);
+    const again = await say("مجرّة بنفسجية بتلف، ونجوم وراها");
+    expect(readGlMaker(again)).toMatchObject({ subject: "galaxy", motion: "turning", company: "stars" });
+    expect(JSON.stringify(again)).not.toBe(before);
+  });
+
+  it("with it on, its takes come first and the words fill in", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(glIdeas).mockResolvedValue({ options: [{ pieces: { subject: "rose", look: "sparkle", finish: "bloom" }, colours: { c1: "#ff5fa2", c2: "#ffd1e6", c3: "#ffffff" }, colouring: "three" }] });
+    editor({ gl: HEARTS, height: 480 });
+    const made = await say("وردة بتتنفس مع تلج");
+    expect(glIdeas).toHaveBeenCalledWith("وردة بتتنفس مع تلج");
+    expect(readGlMaker(made)).toMatchObject({ subject: "rose", look: "sparkle", finish: "bloom", motion: "breathing", company: "snow" });
+    expect(main()).toMatchObject({ shapes: ["rose"], colouring: "three", c1: "#ff5fa2", c2: "#ffd1e6", c3: "#ffffff" });
+    // The veil that keeps the section's words readable stays; the element's own settings too.
+    expect(made.veil).toBe(0.4);
+    expect(props().height).toBe(480);
+    expect(screen.queryByTestId("studio-gl-maker-words-note")).toBeNull();
+  });
+
+  it("when the AI doesn't answer, or nothing in the words is known, a scene is still made and a calm word says so", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(glIdeas).mockRejectedValue(new Error("502"));
+    editor({}, "bg");
+    expect(readGlMaker(await say("fireworks in neon"))).toMatchObject({ subject: "fireworks", finish: "neon" });
+    expect(screen.getByTestId("studio-gl-maker-words-note").textContent).toMatch(/AI/);
+    cleanup();
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: false });
+    editor({}, "bg");
+    expect(read(await say("مرحبا كيفك"))).not.toBeNull();
+    expect(screen.getByTestId("studio-gl-maker-words-note").textContent).toMatch(/galaxy/);
+  });
+
+  it("«in the colours I have»: only a colour the words name comes before the scene's own", async () => {
+    vi.mocked(pagesAiStatus).mockResolvedValue({ pageWriter: true });
+    vi.mocked(glIdeas).mockResolvedValue({ options: [{ pieces: { subject: "cube" }, colours: { c1: "#22d3ee", c2: "#a78bfa", c3: "#ffffff" }, colouring: "blend" }] });
+    editor({ gl: HEARTS, height: 480 });
+    fireEvent.click(screen.getByTestId("studio-gl-maker-keep"));
+    await say("a cube");
+    expect(main()).toMatchObject({ shapes: ["cube"], colouring: "three", c1: "#ff6699", c2: "#ffcc33", c3: "#66ddff" });
+    // A colour named is asked for: the take's colours answer it.
+    await say("a blue cube");
+    expect(main()).toMatchObject({ shapes: ["cube"], colouring: "blend", c1: "#22d3ee" });
   });
 });
